@@ -49,6 +49,8 @@ In the repository, open **Settings** → **Secrets and variables** → **Actions
 
 The workflow uses `github.run_number` and `github.run_attempt` as the build number, so each upload gets a new one. The first build can take a while to appear in TestFlight while App Store Connect processes it.
 
+If a run shows a red X before you add the secrets, open the **Check TestFlight secrets** step, add the four secrets above, and rerun the workflow. The workflow uploads an existing App Store Connect app record; create the record in step 1 first.
+
 ## 5. Install through TestFlight
 
 1. Open the **TestFlight** app on your iPhone or iPad and sign in with your Apple ID.
