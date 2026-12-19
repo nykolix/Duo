@@ -2,6 +2,7 @@ import SwiftUI
 
 struct DiscordRootView: View {
     @StateObject private var session = DiscordSession()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         ZStack {
@@ -21,6 +22,26 @@ struct DiscordRootView: View {
         .preferredColorScheme(.dark)
         .task {
             await session.restoreIfNeeded()
+
+            if scenePhase == .active {
+                session.startLiveGatewayIfNeeded()
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            switch phase {
+            case .active:
+                session.startLiveGatewayIfNeeded()
+            case .background:
+                session.stopLiveGateway()
+            case .inactive:
+                break
+            @unknown default:
+                break
+            }
+        }
+        .onChange(of: session.user?.id) { _, userID in
+            guard userID != nil, scenePhase == .active else { return }
+            session.startLiveGatewayIfNeeded()
         }
     }
 }

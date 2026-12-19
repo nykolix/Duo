@@ -47,6 +47,13 @@ struct DiscordChatView: View {
         .task {
             await session.loadMessages(for: conversation)
         }
+        .onAppear {
+            session.setActiveChannel(conversation.id)
+            session.startLiveGatewayIfNeeded()
+        }
+        .onDisappear {
+            session.clearActiveChannel(conversation.id)
+        }
     }
 
     private var header: some View {

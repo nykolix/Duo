@@ -17,6 +17,8 @@ final class DiscordSession: ObservableObject {
     @Published var channelError: String?
 
     private var client: DiscordAPIClient?
+    private var liveGateway: DiscordGatewayClient?
+    private var activeChannelID: String?
     private var hasRestored = false
 
     var visibleConversations: [DiscordConversation] {
@@ -47,6 +49,9 @@ final class DiscordSession: ObservableObject {
             errorMessage = "Paste a Discord user token."
             return false
         }
+
+        stopLiveGateway()
+        liveGateway = nil
 
         let client = DiscordAPIClient(token: trimmed)
 
@@ -222,12 +227,67 @@ final class DiscordSession: ObservableObject {
 
         guard let conversation = resolved else { return nil }
 
-        let gateway = DiscordGatewayTemporaryConnection()
-        _ = await gateway.connect(token: client.authToken)
-        defer { gateway.disconnect() }
-
+        startLiveGatewayIfNeeded()
         await loadMessages(for: conversation)
         return conversation
+    }
+
+    func startLiveGatewayIfNeeded() {
+        guard let client else { return }
+
+        if let liveGateway {
+            liveGateway.start()
+            return
+        }
+
+        let gateway = DiscordGatewayClient(token: client.authToken)
+        gateway.onMessageCreate = { [weak self] message in
+            self?.handleGatewayMessage(message)
+        }
+        liveGateway = gateway
+        gateway.start()
+    }
+
+    func stopLiveGateway() {
+        liveGateway?.disconnect()
+    }
+
+    func setActiveChannel(_ channelID: String) {
+        activeChannelID = channelID
+    }
+
+    func clearActiveChannel(_ channelID: String) {
+        if activeChannelID == channelID {
+            activeChannelID = nil
+        }
+    }
+
+    private func handleGatewayMessage(_ message: DiscordMessage) {
+        let channelID = message.channelId
+        let isActiveChannel = activeChannelID == channelID
+        let isOwnMessage = message.author.id == user?.id
+
+        if var existing = messagesByChannel[channelID] {
+            if !existing.contains(where: { $0.id == message.id }) {
+                existing.append(message)
+                messagesByChannel[channelID] = existing
+            }
+        } else if isActiveChannel {
+            messagesByChannel[channelID] = [message]
+        }
+
+        if isActiveChannel {
+            DiscordUnreadStore.shared.markSeen(
+                channelID: channelID,
+                lastMessageID: message.id
+            )
+        } else if isOwnMessage {
+            DiscordUnreadStore.shared.setBaseline(message.id, for: channelID)
+        } else {
+            DiscordUnreadStore.shared.setBaseline(message.id, for: channelID)
+            DiscordUnreadStore.shared.addUnread(count: 1, channelID: channelID)
+            DiscordUnreadStore.shared.updateBadge()
+        }
     }
 
     func messages(for channelID: String) -> [DiscordMessage] {
