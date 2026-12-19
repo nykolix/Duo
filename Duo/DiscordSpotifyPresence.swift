@@ -12,6 +12,7 @@ final class DiscordSpotifyPresence {
     private var userID = ""
     private var currentActivityPayload: [String: Any]?
     private var displayedActivity: DiscordPresenceActivity?
+    private var lastDiscordSignature: String?
     private var isPolling = false
     private var pollGeneration = 0
 
@@ -38,6 +39,7 @@ final class DiscordSpotifyPresence {
         stop()
         self.gateway = gateway
         lastSignature = nil
+        lastDiscordSignature = nil
 
         let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
             Task { @MainActor in
@@ -56,6 +58,7 @@ final class DiscordSpotifyPresence {
         timer = nil
         gateway = nil
         lastSignature = nil
+        lastDiscordSignature = nil
         currentActivityPayload = nil
         isPolling = false
         pollGeneration += 1
@@ -198,6 +201,69 @@ final class DiscordSpotifyPresence {
         if gateway.updatePresence(activity: activity, status: preferredStatus) {
             lastSignature = signature
         }
+    }
+
+    func acceptDiscordActivity(
+        details: String,
+        state: String,
+        album: String?,
+        startedAt: Date?,
+        endsAt: Date?
+    ) {
+        let start = startedAt ?? Date()
+        setDisplayedActivity(
+            DiscordPresenceActivity(
+                name: "Spotify",
+                details: details,
+                state: state,
+                album: album,
+                startedAt: start,
+                endsAt: endsAt
+            )
+        )
+        SpotifyAuthManager.shared.clearError()
+
+        let signature = "\(details)|\(state)|\(album ?? "")|\(Int(start.timeIntervalSince1970) / 10)"
+        guard signature != lastDiscordSignature else { return }
+        lastDiscordSignature = signature
+
+        guard let gateway, gateway.isReady else { return }
+
+        var activity: [String: Any] = [
+            "id": "spotify:1",
+            "name": "Spotify",
+            "type": 2,
+            "details": details,
+            "state": state,
+            "flags": 48,
+            "sync_id": "6l7PqWKsgm4NLomOE7Veou",
+            "created_at": 1561389854174,
+            "secrets": [
+                "join": "025ed05c71f639de8bfaa0d679d7c94b2fdce12f",
+                "spectate": "e7eb30d2ee025ed05c71ea495f770b76454ee4e0",
+                "match": "4b2fdce12f639de8bfa7e3591b71a0d679d7c93f"
+            ]
+        ]
+
+        if !userID.isEmpty {
+            activity["party"] = ["id": "spotify:\(userID)"]
+        }
+        if let sessionID = gateway.sessionID, !sessionID.isEmpty {
+            activity["session_id"] = sessionID
+        }
+
+        let end = endsAt ?? Date().addingTimeInterval(86_400)
+        activity["timestamps"] = [
+            "start": Int(start.timeIntervalSince1970 * 1000),
+            "end": Int(end.timeIntervalSince1970 * 1000)
+        ]
+
+        if let album, !album.isEmpty {
+            activity["assets"] = ["large_text": album]
+        }
+
+        currentActivityPayload = activity
+        gateway.updatePresence(activity: activity, status: preferredStatus)
     }
 
     private func setDisplayedActivity(_ activity: DiscordPresenceActivity?) {

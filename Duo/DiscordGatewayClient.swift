@@ -21,6 +21,7 @@ final class DiscordGatewayClient {
 
     private(set) var isReady = false
     var onMessageCreate: ((DiscordMessage) -> Void)?
+    var onPresenceUpdate: (([String: Any]) -> Void)?
     var onReady: (() -> Void)?
     var onReadyData: (([String: Any]) -> Void)?
     var onConnectionStateChange: ((Bool) -> Void)?
@@ -235,6 +236,11 @@ final class DiscordGatewayClient {
         case "MESSAGE_CREATE":
             guard let data, let message = decodeMessage(data) else { return }
             onMessageCreate?(message)
+
+        case "PRESENCE_UPDATE":
+            if let data = data as? [String: Any] {
+                onPresenceUpdate?(data)
+            }
 
         default:
             break

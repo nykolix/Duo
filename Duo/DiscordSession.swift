@@ -864,6 +864,9 @@ final class DiscordSession: ObservableObject {
         gateway.onMessageCreate = { [weak self] message in
             self?.handleGatewayMessage(message)
         }
+        gateway.onPresenceUpdate = { [weak self] presence in
+            self?.handleGatewayPresence(presence)
+        }
         gateway.onReady = {
             DiscordSpotifyPresence.shared.gatewayDidBecomeReady()
         }
@@ -905,6 +908,8 @@ final class DiscordSession: ObservableObject {
     }
 
     private func handleGatewayReady(_ ready: [String: Any]) {
+        scanDiscordPresence(in: ready, ownUserID: user?.id)
+
         guard !hasChosenStatus else { return }
 
         if let currentSessionID = ready["session_id"] as? String,
@@ -929,6 +934,127 @@ final class DiscordSession: ObservableObject {
         guard resolved != presenceStatus else { return }
         presenceStatus = resolved
         DiscordSpotifyPresence.shared.setPreferredStatus(resolved.gatewayValue)
+    }
+
+    private func handleGatewayPresence(_ presence: [String: Any]) {
+        guard let ownUserID = user?.id else { return }
+
+        if let userObject = presence["user"] as? [String: Any],
+           let userID = userObject["id"] as? String,
+           userID == ownUserID {
+            applySpotifyActivity(from: presence)
+            return
+        }
+
+        if let userID = presence["user_id"] as? String,
+           userID == ownUserID {
+            applySpotifyActivity(from: presence)
+        }
+    }
+
+    private func scanDiscordPresence(
+        in ready: [String: Any],
+        ownUserID: String?
+    ) {
+        if let sessions = ready["sessions"] as? [[String: Any]] {
+            for session in sessions {
+                if let activities = session["activities"] as? [[String: Any]],
+                   applySpotifyActivity(in: activities) {
+                    return
+                }
+                if let hidden = session["hidden_activities"] as? [[String: Any]],
+                   applySpotifyActivity(in: hidden) {
+                    return
+                }
+            }
+        }
+
+        if let presences = ready["presences"] as? [[String: Any]] {
+            for presence in presences {
+                if let userID = (presence["user"] as? [String: Any])?["id"] as? String,
+                   let ownUserID,
+                   userID == ownUserID {
+                    if applySpotifyActivity(from: presence) {
+                        return
+                    }
+                }
+            }
+        }
+
+        if let merged = ready["merged_presences"] as? [String: Any],
+           let friends = merged["friends"] as? [[String: Any]] {
+            for presence in friends {
+                if let userID = (presence["user"] as? [String: Any])?["id"] as? String,
+                   let ownUserID,
+                   userID == ownUserID {
+                    if applySpotifyActivity(from: presence) {
+                        return
+                    }
+                }
+            }
+        }
+    }
+
+    @discardableResult
+    private func applySpotifyActivity(from presence: [String: Any]) -> Bool {
+        guard let activities = presence["activities"] as? [[String: Any]] else {
+            return false
+        }
+        return applySpotifyActivity(in: activities)
+    }
+
+    @discardableResult
+    private func applySpotifyActivity(
+        in activities: [[String: Any]]
+    ) -> Bool {
+        guard let activity = activities.first(where: {
+            ($0["name"] as? String)?.lowercased() == "spotify"
+        }) else {
+            return false
+        }
+
+        let details = activity["details"] as? String ?? ""
+        let state = activity["state"] as? String ?? ""
+        guard !details.isEmpty, !state.isEmpty else { return false }
+
+        let assets = activity["assets"] as? [String: Any]
+        let album = assets?["large_text"] as? String
+
+        var startedAt: Date?
+        var endsAt: Date?
+        if let timestamps = activity["timestamps"] as? [String: Any] {
+            if let start = Self.millisecondDate(timestamps["start"]) {
+                startedAt = start
+            }
+            if let end = Self.millisecondDate(timestamps["end"]) {
+                endsAt = end
+            }
+        }
+
+        DiscordSpotifyPresence.shared.acceptDiscordActivity(
+            details: details,
+            state: state,
+            album: album,
+            startedAt: startedAt,
+            endsAt: endsAt
+        )
+        return true
+    }
+
+    private static func millisecondDate(_ value: Any?) -> Date? {
+        let milliseconds: Double?
+        if let double = value as? Double {
+            milliseconds = double
+        } else if let number = value as? NSNumber {
+            milliseconds = number.doubleValue
+        } else if let string = value as? String {
+            milliseconds = Double(string)
+        } else {
+            milliseconds = nil
+        }
+
+        guard let milliseconds, milliseconds > 0 else { return nil }
+        return Date(timeIntervalSince1970: milliseconds / 1000)
     }
 
     func prepareBackgroundAudio() {

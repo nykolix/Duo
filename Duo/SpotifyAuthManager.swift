@@ -53,6 +53,10 @@ final class SpotifyAuthManager: NSObject, ObservableObject {
         objectWillChange.send()
     }
 
+    func clearError() {
+        setError(nil)
+    }
+
     func connect() {
         lastError = nil
 

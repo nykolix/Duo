@@ -1578,7 +1578,10 @@ private struct DiscordAccountSheet: View {
                         DiscordProfileActivityCard(activity: activity)
                     }
 
-                    DiscordSpotifyConnectRow(spotify: spotify)
+                    DiscordSpotifyConnectRow(
+                        spotify: spotify,
+                        hideError: session.presenceActivity?.details != nil
+                    )
 
                     VStack(spacing: 0) {
                         HStack {
@@ -1668,6 +1671,7 @@ private struct DiscordAccountSheet: View {
 
 private struct DiscordSpotifyConnectRow: View {
     @ObservedObject var spotify: SpotifyAuthManager
+    var hideError: Bool = false
     @State private var clientIDInput = ""
 
     var body: some View {
@@ -1733,7 +1737,9 @@ private struct DiscordSpotifyConnectRow: View {
                     )
             }
 
-            if let error = spotify.lastError, !error.isEmpty {
+            if !hideError,
+               let error = spotify.lastError,
+               !error.isEmpty {
                 Text(error)
                     .font(.system(size: 12))
                     .foregroundStyle(DiscordTheme.danger)
