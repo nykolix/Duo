@@ -18,10 +18,38 @@ struct DiscordChatView: View {
     @State private var hasPositionedInitially = false
     @State private var isNearBottom = true
     @State private var showJumpToPresent = false
+    @State private var isSearching = false
+    @State private var searchText = ""
     @FocusState private var composerFocused: Bool
+    @FocusState private var searchFocused: Bool
 
     private var messages: [DiscordMessage] {
         session.messages(for: conversation.id)
+    }
+
+    private var searchQuery: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var isFiltering: Bool {
+        isSearching && !searchQuery.isEmpty
+    }
+
+    private var filteredMessages: [DiscordMessage] {
+        guard isFiltering else { return messages }
+
+        let query = searchQuery
+        return messages.filter { message in
+            message.content.range(
+                of: query,
+                options: [.caseInsensitive, .diacriticInsensitive]
+            ) != nil
+        }
+    }
+
+    private var searchResultLabel: String {
+        let count = filteredMessages.count
+        return count == 1 ? "1 result" : "\(count) results"
     }
 
     private var messageError: String? {
@@ -49,6 +77,10 @@ struct DiscordChatView: View {
             DiscordTheme.chat.ignoresSafeArea()
 
             VStack(spacing: 0) {
+                if isSearching {
+                    searchBar
+                }
+
                 messageList
 
                 if let error = messageError, !messages.isEmpty {
@@ -67,6 +99,23 @@ struct DiscordChatView: View {
         .toolbar {
             ToolbarItem(placement: .principal) {
                 header
+            }
+
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    if isSearching {
+                        closeSearch()
+                    } else {
+                        openSearch()
+                    }
+                } label: {
+                    Image(systemName: isSearching ? "xmark" : "magnifyingglass")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(DiscordTheme.muted)
+                }
+                .accessibilityLabel(
+                    isSearching ? "Close search" : "Search messages"
+                )
             }
         }
         .task {
@@ -160,6 +209,16 @@ struct DiscordChatView: View {
     }
 
     private var presentations: [DiscordMessagePresentation] {
+        if isFiltering {
+            return filteredMessages.map { message in
+                DiscordMessagePresentation(
+                    message: message,
+                    showsHeader: true,
+                    dayLabel: nil
+                )
+            }
+        }
+
         var result: [DiscordMessagePresentation] = []
         var previous: DiscordMessage?
 
@@ -235,6 +294,20 @@ struct DiscordChatView: View {
                             .foregroundStyle(DiscordTheme.muted)
                             .frame(maxWidth: .infinity)
                             .padding(.top, 48)
+                    } else if isFiltering, filteredMessages.isEmpty {
+                        VStack(spacing: 8) {
+                            Image(systemName: "magnifyingglass")
+                                .font(.title3)
+                                .foregroundStyle(DiscordTheme.subtle)
+
+                            Text("No messages match “\(searchQuery)”.")
+                                .font(.subheadline)
+                                .foregroundStyle(DiscordTheme.muted)
+                                .multilineTextAlignment(.center)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, 28)
+                        .padding(.top, 48)
                     } else {
                         ForEach(presentations) { item in
                             if let dayLabel = item.dayLabel {
@@ -244,6 +317,7 @@ struct DiscordChatView: View {
                             DiscordMessageRow(
                                 message: item.message,
                                 showsHeader: item.showsHeader,
+                                isHighlighted: isFiltering,
                                 onReply: {
                                     replyTarget = item.message
                                     composerFocused = true
@@ -283,7 +357,7 @@ struct DiscordChatView: View {
                 }
             }
             .onChange(of: messages.last?.id) { _, newID in
-                guard let newID else { return }
+                guard let newID, !isFiltering else { return }
 
                 let lastIsOwn = messages.last?.author.id == session.user?.id
 
@@ -344,6 +418,91 @@ struct DiscordChatView: View {
                 }
             }
         }
+    }
+
+    private var searchBar: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(DiscordTheme.subtle)
+
+                    TextField(
+                        "",
+                        text: $searchText,
+                        prompt: Text("Search messages")
+                            .foregroundStyle(DiscordTheme.subtle)
+                    )
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 15))
+                    .foregroundStyle(DiscordTheme.text)
+                    .tint(DiscordTheme.accent)
+                    .focused($searchFocused)
+                    .submitLabel(.search)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .onAppear {
+                        searchFocused = true
+                    }
+
+                    if !searchText.isEmpty {
+                        Button {
+                            searchText = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 15))
+                                .foregroundStyle(DiscordTheme.subtle)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Clear search")
+                    }
+                }
+                .padding(.horizontal, 10)
+                .frame(height: 36)
+                .background(
+                    DiscordTheme.input,
+                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                )
+
+                Button("Cancel") {
+                    closeSearch()
+                }
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(DiscordTheme.accent)
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+
+            if isFiltering {
+                HStack {
+                    Text(searchResultLabel)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(DiscordTheme.muted)
+                        .accessibilityLabel("Search results")
+
+                    Spacer()
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 6)
+            }
+
+            Rectangle()
+                .fill(DiscordTheme.divider)
+                .frame(height: 1)
+        }
+        .background(DiscordTheme.chat)
+    }
+
+    private func openSearch() {
+        isSearching = true
+    }
+
+    private func closeSearch() {
+        searchText = ""
+        searchFocused = false
+        isSearching = false
     }
 
     private func errorBanner(_ text: String) -> some View {
@@ -802,6 +961,7 @@ private struct DiscordBotTag: View {
 private struct DiscordMessageRow: View {
     let message: DiscordMessage
     let showsHeader: Bool
+    let isHighlighted: Bool
     let onReply: () -> Void
     let onToggleReaction: (String) -> Void
     let onAddReaction: () -> Void
@@ -870,6 +1030,14 @@ private struct DiscordMessageRow: View {
         .padding(.horizontal, 16)
         .padding(.top, showsHeader ? 13 : 3)
         .padding(.bottom, 1)
+        .background(isHighlighted ? DiscordTheme.accent.opacity(0.14) : Color.clear)
+        .overlay(alignment: .leading) {
+            if isHighlighted {
+                Rectangle()
+                    .fill(DiscordTheme.accent)
+                    .frame(width: 3)
+            }
+        }
         .contentShape(Rectangle())
         .contextMenu {
             Button {
