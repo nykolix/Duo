@@ -568,6 +568,95 @@ final class DiscordSession: ObservableObject {
         }
     }
 
+    func editMessage(
+        _ message: DiscordMessage,
+        content: String,
+        in conversation: DiscordConversation
+    ) async -> Bool {
+        guard let client else { return false }
+
+        let channelID = conversation.id
+        let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard var current = messagesByChannel[channelID],
+              let index = current.firstIndex(where: { $0.id == message.id }) else {
+            return false
+        }
+
+        let original = current[index]
+        current[index].content = trimmed
+        messagesByChannel[channelID] = current
+        messageErrors[channelID] = nil
+
+        do {
+            let updated = try await client.editMessage(
+                channelID: channelID,
+                messageID: message.id,
+                content: trimmed
+            )
+
+            var latest = messagesByChannel[channelID] ?? []
+            if let updatedIndex = latest.firstIndex(where: { $0.id == updated.id }) {
+                latest[updatedIndex] = updated
+                messagesByChannel[channelID] = latest
+            }
+            if dmPreviews[channelID]?.id == updated.id {
+                dmPreviews[channelID] = updated
+            }
+            messageErrors[channelID] = nil
+            return true
+        } catch {
+            var reverted = messagesByChannel[channelID] ?? []
+            if let revertedIndex = reverted.firstIndex(where: {
+                $0.id == original.id
+            }) {
+                reverted[revertedIndex] = original
+                messagesByChannel[channelID] = reverted
+            }
+            messageErrors[channelID] = error.localizedDescription
+            return false
+        }
+    }
+
+    func deleteMessage(
+        _ message: DiscordMessage,
+        in conversation: DiscordConversation
+    ) async -> Bool {
+        guard let client else { return false }
+
+        let channelID = conversation.id
+        guard var current = messagesByChannel[channelID],
+              let index = current.firstIndex(where: { $0.id == message.id }) else {
+            return false
+        }
+
+        let original = current[index]
+        let previousPreview = dmPreviews[channelID]
+        current.remove(at: index)
+        messagesByChannel[channelID] = current
+        if previousPreview?.id == message.id {
+            dmPreviews[channelID] = current.last
+        }
+        messageErrors[channelID] = nil
+
+        do {
+            try await client.deleteMessage(
+                channelID: channelID,
+                messageID: message.id
+            )
+            return true
+        } catch {
+            var reverted = messagesByChannel[channelID] ?? []
+            let insertIndex = min(index, reverted.count)
+            reverted.insert(original, at: insertIndex)
+            messagesByChannel[channelID] = reverted
+            if previousPreview?.id == message.id {
+                dmPreviews[channelID] = previousPreview
+            }
+            messageErrors[channelID] = error.localizedDescription
+            return false
+        }
+    }
+
     func toggleReaction(
         _ emoji: String,
         on message: DiscordMessage,

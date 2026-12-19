@@ -203,6 +203,28 @@ final class DiscordAPIClient: @unchecked Sendable {
         return body
     }
 
+    func editMessage(
+        channelID: String,
+        messageID: String,
+        content: String
+    ) async throws -> DiscordMessage {
+        try await request(
+            "channels/\(channelID)/messages/\(messageID)",
+            method: "PATCH",
+            body: ["content": content]
+        )
+    }
+
+    func deleteMessage(
+        channelID: String,
+        messageID: String
+    ) async throws {
+        try await requestEmpty(
+            "channels/\(channelID)/messages/\(messageID)",
+            method: "DELETE"
+        )
+    }
+
     func addReaction(
         channelID: String,
         messageID: String,

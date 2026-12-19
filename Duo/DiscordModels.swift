@@ -356,7 +356,7 @@ struct DiscordMessagePreview: Codable, Hashable {
 struct DiscordMessage: Codable, Identifiable, Hashable {
     let id: String
     let channelId: String
-    let content: String
+    var content: String
     let timestamp: String
     let author: DiscordUser
     var reactions: [DiscordReaction]?

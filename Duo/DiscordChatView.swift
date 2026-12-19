@@ -9,6 +9,7 @@ struct DiscordChatView: View {
     @State private var draft = ""
     @State private var isSending = false
     @State private var replyTarget: DiscordMessage?
+    @State private var editingTarget: DiscordMessage?
     @State private var emojiTarget: EmojiPickerTarget?
     @State private var photoItem: PhotosPickerItem?
     @State private var pendingPhoto: PendingPhoto?
@@ -81,7 +82,11 @@ struct DiscordChatView: View {
     }
 
     private var canSend: Bool {
-        !isSending && (!trimmedDraft.isEmpty || pendingPhoto != nil)
+        guard !isSending else { return false }
+        if editingTarget != nil {
+            return !trimmedDraft.isEmpty
+        }
+        return !trimmedDraft.isEmpty || pendingPhoto != nil
     }
 
     private var hasContent: Bool {
@@ -334,9 +339,35 @@ struct DiscordChatView: View {
                                 message: item.message,
                                 showsHeader: item.showsHeader,
                                 isHighlighted: isFiltering,
+                                isOwnMessage: item.message.author.id == session.user?.id,
                                 onReply: {
+                                    if editingTarget != nil {
+                                        editingTarget = nil
+                                        draft = ""
+                                    }
                                     replyTarget = item.message
                                     composerFocused = true
+                                },
+                                onEdit: {
+                                    replyTarget = nil
+                                    editingTarget = item.message
+                                    draft = item.message.content
+                                    composerFocused = true
+                                },
+                                onDelete: {
+                                    if editingTarget?.id == item.message.id {
+                                        editingTarget = nil
+                                        if draft == item.message.content {
+                                            draft = ""
+                                        }
+                                    }
+                                    let target = item.message
+                                    Task { @MainActor in
+                                        _ = await session.deleteMessage(
+                                            target,
+                                            in: conversation
+                                        )
+                                    }
                                 },
                                 onToggleReaction: { emoji in
                                     Task { @MainActor in
@@ -560,6 +591,11 @@ struct DiscordChatView: View {
                 .accessibilityLabel(typingLabel)
             }
 
+            if let editingTarget {
+                editingBanner(editingTarget)
+                    .padding(.horizontal, 12)
+            }
+
             if let replyTarget {
                 replyBanner(replyTarget)
                     .padding(.horizontal, 12)
@@ -683,6 +719,10 @@ struct DiscordChatView: View {
     }
 
     private var placeholder: String {
+        if editingTarget != nil {
+            return "Edit message"
+        }
+
         switch conversation.kind {
         case .textChannel:
             return "Message #\(conversation.title)"
@@ -787,6 +827,53 @@ struct DiscordChatView: View {
         )
     }
 
+    private func editingBanner(_ target: DiscordMessage) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "pencil")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(DiscordTheme.subtle)
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Editing message")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(DiscordTheme.text)
+                    .lineLimit(1)
+
+                let preview = target.previewText
+                if !preview.isEmpty {
+                    Text(preview)
+                        .font(.system(size: 12))
+                        .foregroundStyle(DiscordTheme.muted)
+                        .lineLimit(1)
+                }
+            }
+
+            Spacer()
+
+            Button {
+                editingTarget = nil
+                draft = ""
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(DiscordTheme.muted)
+                    .frame(width: 28, height: 28)
+                    .background(DiscordTheme.selected, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Cancel edit")
+        }
+        .padding(10)
+        .background(
+            DiscordTheme.surface,
+            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(Color.white.opacity(0.04), lineWidth: 1)
+        )
+    }
+
     private func handleDraftChange(_ newValue: String) {
         guard newValue.hasSuffix("\n") else { return }
 
@@ -799,6 +886,33 @@ struct DiscordChatView: View {
 
     private func send() {
         let text = trimmedDraft
+
+        if let target = editingTarget {
+            guard !text.isEmpty, !isSending else { return }
+
+            isSending = true
+            draft = ""
+
+            Task { @MainActor in
+                let edited = await session.editMessage(
+                    target,
+                    content: text,
+                    in: conversation
+                )
+
+                isSending = false
+
+                if edited {
+                    if editingTarget?.id == target.id {
+                        editingTarget = nil
+                    }
+                } else if draft.isEmpty {
+                    draft = text
+                }
+            }
+            return
+        }
+
         let photo = pendingPhoto
         let attachment = photo.map {
             DiscordPendingAttachment(
@@ -998,7 +1112,10 @@ private struct DiscordMessageRow: View {
     let message: DiscordMessage
     let showsHeader: Bool
     let isHighlighted: Bool
+    let isOwnMessage: Bool
     let onReply: () -> Void
+    let onEdit: () -> Void
+    let onDelete: () -> Void
     let onToggleReaction: (String) -> Void
     let onAddReaction: () -> Void
 
@@ -1080,6 +1197,20 @@ private struct DiscordMessageRow: View {
                 onReply()
             } label: {
                 Label("Reply", systemImage: "arrowshape.turn.up.left")
+            }
+
+            if isOwnMessage {
+                Button {
+                    onEdit()
+                } label: {
+                    Label("Edit Message", systemImage: "pencil")
+                }
+
+                Button(role: .destructive) {
+                    onDelete()
+                } label: {
+                    Label("Delete Message", systemImage: "trash")
+                }
             }
 
             Button {
