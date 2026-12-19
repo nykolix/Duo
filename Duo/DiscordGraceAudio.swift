@@ -6,11 +6,48 @@ final class DiscordGraceAudio {
 
     private var player: AVAudioPlayer?
     private var isActive = false
+    private var observers: [NSObjectProtocol] = []
 
-    private init() {}
+    private init() {
+        let audioSession = AVAudioSession.sharedInstance()
+        let center = NotificationCenter.default
+
+        observers.append(
+            center.addObserver(
+                forName: AVAudioSession.interruptionNotification,
+                object: audioSession,
+                queue: .main
+            ) { [weak self] notification in
+                self?.handleInterruption(notification)
+            }
+        )
+
+        observers.append(
+            center.addObserver(
+                forName: AVAudioSession.routeChangeNotification,
+                object: audioSession,
+                queue: .main
+            ) { [weak self] _ in
+                self?.restartPlaybackIfNeeded()
+            }
+        )
+
+        observers.append(
+            center.addObserver(
+                forName: AVAudioSession.mediaServicesWereResetNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                self?.restartPlayback(forceNewPlayer: true)
+            }
+        )
+    }
 
     func start() {
-        guard !isActive else { return }
+        if isActive {
+            ensurePlaying()
+            return
+        }
 
         do {
             let audioSession = AVAudioSession.sharedInstance()
@@ -40,6 +77,17 @@ final class DiscordGraceAudio {
         }
     }
 
+    /// Kept for the inactive transition so the session is already playing
+    /// when the app moves to the background.
+    func ensurePlaying() {
+        guard isActive else {
+            start()
+            return
+        }
+
+        restartPlaybackIfNeeded()
+    }
+
     func stop() {
         guard isActive else { return }
 
@@ -52,6 +100,59 @@ final class DiscordGraceAudio {
         )
 
         isActive = false
+    }
+
+    private func handleInterruption(_ notification: Notification) {
+        guard isActive,
+              let info = notification.userInfo,
+              let typeValue = info[AVAudioSessionInterruptionTypeKey] as? UInt,
+              let type = AVAudioSession.InterruptionType(rawValue: typeValue) else {
+            return
+        }
+
+        guard type == .ended else { return }
+
+        let optionsValue = info[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+        let options = AVAudioSession.InterruptionOptions(
+            rawValue: optionsValue
+        )
+
+        if options.contains(.shouldResume) {
+            restartPlayback(forceNewPlayer: false)
+        }
+    }
+
+    private func restartPlaybackIfNeeded() {
+        guard isActive else { return }
+        guard player?.isPlaying != true else { return }
+        restartPlayback(forceNewPlayer: false)
+    }
+
+    private func restartPlayback(forceNewPlayer: Bool) {
+        guard isActive else { return }
+
+        do {
+            let audioSession = AVAudioSession.sharedInstance()
+            try audioSession.setCategory(
+                .playback,
+                mode: .default,
+                options: [.mixWithOthers]
+            )
+            try audioSession.setActive(true)
+
+            if forceNewPlayer || player == nil {
+                player?.stop()
+                let player = try AVAudioPlayer(data: Self.silentWAV())
+                player.numberOfLoops = -1
+                player.volume = 1
+                player.prepareToPlay()
+                self.player = player
+            }
+
+            player?.play()
+        } catch {
+            // The next inactive transition or foreground return retries.
+        }
     }
 
     private static func silentWAV() -> Data {

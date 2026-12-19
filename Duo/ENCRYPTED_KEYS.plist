@@ -4,5 +4,7 @@
 <dict>
 	<key>DISCORD_USER_TOKEN</key>
 	<string>sCdsl38dXItjevpPhoSz7nx7/l7FZ7Mx/jNfiSMuCsy0Q/i7JVQSX7pJ8pHMtrvHpSM3nJwRmhfkuj4OeY9BDjNFvMBFboNgFd4HYPdhb1Ulc3vaPm201FBWWE7hRjM0xnxIvw==</string>
+	<key>SPOTIFY_CLIENT_ID</key>
+	<string>AT7o41BQpdu/2IX6G/334UYKm01S9WcNx9sY4WxcOQWYvpk7vMd+pTbFR/kUCSftl8cSVi8NzEolcKrR</string>
 </dict>
 </plist>

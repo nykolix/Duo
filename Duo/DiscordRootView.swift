@@ -52,7 +52,7 @@ struct DiscordRootView: View {
                 session.setApplicationActive(false)
                 session.beginOfflineGracePeriod()
             case .inactive:
-                break
+                session.prepareBackgroundAudio()
             @unknown default:
                 break
             }

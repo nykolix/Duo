@@ -927,8 +927,13 @@ final class DiscordSession: ObservableObject {
         DiscordSpotifyPresence.shared.setPreferredStatus(resolved.gatewayValue)
     }
 
+    func prepareBackgroundAudio() {
+        guard user != nil else { return }
+        DiscordGraceAudio.shared.ensurePlaying()
+    }
+
     func beginOfflineGracePeriod() {
-        guard user != nil, liveGateway != nil else { return }
+        guard user != nil else { return }
 
         graceTask?.cancel()
         DiscordGraceAudio.shared.start()
