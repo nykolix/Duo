@@ -7,7 +7,6 @@ final class DiscordGatewayClient {
 
     private var socket: URLSessionWebSocketTask?
     private var heartbeatTask: Task<Void, Never>?
-    private var presenceTask: Task<Void, Never>?
     private var reconnectTask: Task<Void, Never>?
     private var connectionTimeoutTask: Task<Void, Never>?
 
@@ -199,12 +198,10 @@ final class DiscordGatewayClient {
             isConnecting = false
             connectionTimeoutTask?.cancel()
             connectionTimeoutTask = nil
-            startPresenceRefresh()
 
         case "RESUMED":
             reconnectAttempt = 0
             isConnecting = false
-            startPresenceRefresh()
 
         case "MESSAGE_CREATE":
             guard let data, let message = decodeMessage(data) else { return }
@@ -222,40 +219,6 @@ final class DiscordGatewayClient {
         }
 
         return try? JSONDecoder().decode(DiscordMessage.self, from: data)
-    }
-
-    func sendPresenceOnlinePaused() {
-        Task { [weak self] in
-            await self?.sendPresenceUpdate()
-        }
-    }
-
-    private func startPresenceRefresh() {
-        presenceTask?.cancel()
-
-        presenceTask = Task { [weak self] in
-            while !Task.isCancelled {
-                guard let self, self.socket != nil else { return }
-
-                await self.sendPresenceUpdate()
-
-                try? await Task.sleep(nanoseconds: 100_000_000_000)
-            }
-        }
-    }
-
-    private func sendPresenceUpdate() async {
-        guard socket != nil else { return }
-
-        await sendPayload([
-            "op": 3,
-            "d": [
-                "since": NSNull(),
-                "activities": [],
-                "status": "online",
-                "afk": false
-            ]
-        ])
     }
 
     private func sendResume() async {
@@ -367,9 +330,6 @@ final class DiscordGatewayClient {
     private func closeSocket() {
         heartbeatTask?.cancel()
         heartbeatTask = nil
-
-        presenceTask?.cancel()
-        presenceTask = nil
 
         connectionTimeoutTask?.cancel()
         connectionTimeoutTask = nil

@@ -260,7 +260,6 @@ final class DiscordSession: ObservableObject {
         guard user != nil, liveGateway != nil else { return }
 
         graceTask?.cancel()
-        liveGateway?.sendPresenceOnlinePaused()
         DiscordGraceAudio.shared.start()
 
         if graceBackgroundTaskID == .invalid {
