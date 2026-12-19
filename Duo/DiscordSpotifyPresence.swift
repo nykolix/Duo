@@ -133,7 +133,13 @@ final class DiscordSpotifyPresence {
             externalIdentifier: spotify.trackID.map { "spotify:track:\($0)" },
             bundleIdentifier: "com.spotify.client",
             isMusicApp: false,
-            sourceHints: hints
+            sourceHints: hints,
+            albumID: spotify.albumID,
+            artistIDs: spotify.artistIDs,
+            artistNames: spotify.artistNames,
+            albumType: spotify.albumType,
+            contentType: spotify.contentType,
+            albumImageURL: spotify.albumArtURL
         )
     }
 
@@ -175,10 +181,8 @@ final class DiscordSpotifyPresence {
             "id": "spotify:1",
             "name": "Spotify",
             "type": 2,
-            "details": snapshot.title,
-            "state": snapshot.artist,
+            "platform": "ios",
             "flags": 48,
-            "sync_id": "6l7PqWKsgm4NLomOE7Veou",
             "created_at": 1561389854174,
             "secrets": [
                 "join": "025ed05c71f639de8bfaa0d679d7c94b2fdce12f",
@@ -186,6 +190,34 @@ final class DiscordSpotifyPresence {
                 "match": "4b2fdce12f639de8bfa7e3591b71a0d679d7c93f"
             ]
         ]
+
+        let details = snapshot.title.count > 128
+            ? String(snapshot.title.prefix(125)) + "..."
+            : snapshot.title
+        activity["details"] = details
+
+        let stateArtists = snapshot.artistNames.isEmpty
+            ? snapshot.artist
+            : snapshot.artistNames.prefix(5)
+                .map { $0.replacingOccurrences(of: ";", with: "") }
+                .joined(separator: "; ")
+        activity["state"] = String(stateArtists.prefix(128))
+
+        var metadata: [String: Any] = [
+            "type": snapshot.contentType,
+            "button_urls": []
+        ]
+        if let albumID = snapshot.albumID, !albumID.isEmpty {
+            metadata["album_id"] = albumID
+        }
+        if !snapshot.artistIDs.isEmpty {
+            metadata["artist_ids"] = Array(snapshot.artistIDs.prefix(5))
+        }
+        activity["metadata"] = metadata
+
+        if let syncID = syncIdentifier(snapshot) {
+            activity["sync_id"] = syncID
+        }
 
         if !userID.isEmpty {
             activity["party"] = ["id": "spotify:\(userID)"]
@@ -200,14 +232,54 @@ final class DiscordSpotifyPresence {
         ]
         activity["timestamps"] = timestamps
 
-        if !snapshot.album.isEmpty {
-            activity["assets"] = ["large_text": snapshot.album]
+        var assets: [String: Any] = [:]
+        if let imageID = spotifyArtworkID(snapshot) {
+            assets["large_image"] = "spotify:\(imageID)"
+        }
+        if !snapshot.album.isEmpty,
+           snapshot.albumType?.lowercased() != "single" {
+            assets["large_text"] = String(snapshot.album.prefix(128))
+        }
+        if !assets.isEmpty {
+            activity["assets"] = assets
         }
 
         currentActivityPayload = activity
         if gateway.updatePresence(activity: activity, status: preferredStatus) {
             lastSignature = signature
         }
+    }
+
+    private func syncIdentifier(
+        _ snapshot: DiscordNowPlayingSnapshot
+    ) -> String? {
+        guard let external = snapshot.externalIdentifier, !external.isEmpty else {
+            return nil
+        }
+
+        if external.lowercased().hasPrefix("spotify:track:") {
+            let id = String(external.dropFirst("spotify:track:".count))
+            return id.isEmpty ? nil : id
+        }
+
+        if external.range(of: "^[A-Za-z0-9]{22}$", options: .regularExpression) != nil {
+            return external
+        }
+
+        return nil
+    }
+
+    private func spotifyArtworkID(
+        _ snapshot: DiscordNowPlayingSnapshot
+    ) -> String? {
+        guard let url = snapshot.albumImageURL?.absoluteString else { return nil }
+
+        let prefix = "https://i.scdn.co/image/"
+        guard url.hasPrefix(prefix) else { return nil }
+
+        let id = String(url.dropFirst(prefix.count))
+        guard !id.isEmpty else { return nil }
+        return id.split(separator: "?").first.map(String.init)
     }
 
     func acceptDiscordActivity(
@@ -229,48 +301,6 @@ final class DiscordSpotifyPresence {
             )
         )
         SpotifyAuthManager.shared.clearError()
-
-        let signature = "\(details)|\(state)|\(album ?? "")|\(Int(start.timeIntervalSince1970) / 10)"
-        guard signature != lastDiscordSignature else { return }
-        lastDiscordSignature = signature
-
-        guard let gateway, gateway.isReady else { return }
-
-        var activity: [String: Any] = [
-            "id": "spotify:1",
-            "name": "Spotify",
-            "type": 2,
-            "details": details,
-            "state": state,
-            "flags": 48,
-            "sync_id": "6l7PqWKsgm4NLomOE7Veou",
-            "created_at": 1561389854174,
-            "secrets": [
-                "join": "025ed05c71f639de8bfaa0d679d7c94b2fdce12f",
-                "spectate": "e7eb30d2ee025ed05c71ea495f770b76454ee4e0",
-                "match": "4b2fdce12f639de8bfa7e3591b71a0d679d7c93f"
-            ]
-        ]
-
-        if !userID.isEmpty {
-            activity["party"] = ["id": "spotify:\(userID)"]
-        }
-        if let sessionID = gateway.sessionID, !sessionID.isEmpty {
-            activity["session_id"] = sessionID
-        }
-
-        let end = endsAt ?? Date().addingTimeInterval(86_400)
-        activity["timestamps"] = [
-            "start": Int(start.timeIntervalSince1970 * 1000),
-            "end": Int(end.timeIntervalSince1970 * 1000)
-        ]
-
-        if let album, !album.isEmpty {
-            activity["assets"] = ["large_text": album]
-        }
-
-        currentActivityPayload = activity
-        gateway.updatePresence(activity: activity, status: preferredStatus)
     }
 
     private func setDisplayedActivity(_ activity: DiscordPresenceActivity?) {

@@ -8,7 +8,7 @@ enum DiscordClientProperties {
 
     private static let base: [String: Any] = [
         "os": "iOS",
-        "browser": "Mobile Safari",
+        "browser": "Discord iOS",
         "device": "iPhone",
         "system_locale": "en-US",
         "browser_user_agent": userAgent,

@@ -174,7 +174,12 @@ final class DiscordSpotifyWeb {
                     duration: Double(item.durationMs ?? 0) / 1000,
                     elapsed: Double(state.progressMs ?? 0) / 1000,
                     trackID: item.id,
-                    albumArtURL: artURL
+                    albumArtURL: artURL,
+                    albumID: item.album?.id,
+                    artistIDs: item.artists?.compactMap(\.id) ?? [],
+                    artistNames: item.artists?.map(\.name) ?? [],
+                    albumType: item.album?.albumType,
+                    contentType: item.type ?? "track"
                 )
             )
         } catch {
@@ -198,6 +203,7 @@ private struct SpotifyPlayerState: Decodable {
 private struct SpotifyWebItem: Decodable {
     let name: String
     let id: String?
+    let type: String?
     let durationMs: Int?
     let artists: [SpotifyWebArtist]?
     let album: SpotifyWebAlbum?
@@ -206,6 +212,7 @@ private struct SpotifyWebItem: Decodable {
     private enum CodingKeys: String, CodingKey {
         case name
         case id
+        case type
         case durationMs = "duration_ms"
         case artists
         case album
@@ -214,12 +221,22 @@ private struct SpotifyWebItem: Decodable {
 }
 
 private struct SpotifyWebArtist: Decodable {
+    let id: String?
     let name: String
 }
 
 private struct SpotifyWebAlbum: Decodable {
+    let id: String?
     let name: String?
+    let albumType: String?
     let images: [SpotifyWebImage]?
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case name
+        case albumType = "album_type"
+        case images
+    }
 }
 
 private struct SpotifyWebImage: Decodable {

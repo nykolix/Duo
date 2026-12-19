@@ -11,6 +11,11 @@ struct SpotifyNowPlayingSnapshot {
     let elapsed: Double
     let trackID: String?
     let albumArtURL: URL?
+    let albumID: String?
+    let artistIDs: [String]
+    let artistNames: [String]
+    let albumType: String?
+    let contentType: String
 }
 
 @MainActor
@@ -223,7 +228,12 @@ final class SpotifyAuthManager: NSObject, ObservableObject {
                 duration: duration,
                 elapsed: elapsed,
                 trackID: item.id,
-                albumArtURL: artURL
+                albumArtURL: artURL,
+                albumID: item.album?.id,
+                artistIDs: item.artists?.compactMap(\.id) ?? [],
+                artistNames: item.artists?.map(\.name) ?? [],
+                albumType: item.album?.albumType,
+                contentType: item.type ?? "track"
             )
         } catch {
             setError("Spotify returned data Uno couldn’t read.")
@@ -506,6 +516,7 @@ private struct SpotifyCurrentlyPlaying: Decodable {
 private struct SpotifyItem: Decodable {
     let name: String
     let id: String?
+    let type: String?
     let durationMs: Int?
     let artists: [SpotifyArtist]?
     let album: SpotifyAlbum?
@@ -514,6 +525,7 @@ private struct SpotifyItem: Decodable {
     private enum CodingKeys: String, CodingKey {
         case name
         case id
+        case type
         case durationMs = "duration_ms"
         case artists
         case album
@@ -522,12 +534,22 @@ private struct SpotifyItem: Decodable {
 }
 
 private struct SpotifyArtist: Decodable {
+    let id: String?
     let name: String
 }
 
 private struct SpotifyAlbum: Decodable {
+    let id: String?
     let name: String?
+    let albumType: String?
     let images: [SpotifyImage]?
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case name
+        case albumType = "album_type"
+        case images
+    }
 }
 
 private struct SpotifyImage: Decodable {

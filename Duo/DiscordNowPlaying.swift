@@ -12,6 +12,12 @@ struct DiscordNowPlayingSnapshot {
     let bundleIdentifier: String?
     let isMusicApp: Bool
     let sourceHints: [String]
+    var albumID: String? = nil
+    var artistIDs: [String] = []
+    var artistNames: [String] = []
+    var albumType: String? = nil
+    var contentType: String = "track"
+    var albumImageURL: URL? = nil
 }
 
 @MainActor
