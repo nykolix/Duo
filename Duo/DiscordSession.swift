@@ -214,7 +214,11 @@ final class DiscordSession: ObservableObject {
             refreshUnreadSnapshot()
             loadDMPreviewsSoon()
             await refreshPresenceStatus()
-            startLiveGatewayIfNeeded()
+
+            Task { @MainActor [weak self] in
+                await Task.yield()
+                self?.startLiveGatewayIfNeeded()
+            }
 
             return true
         } catch {
