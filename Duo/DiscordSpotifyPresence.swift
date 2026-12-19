@@ -9,6 +9,7 @@ final class DiscordSpotifyPresence {
     private var timer: Timer?
     private var lastSignature: String?
     private var preferredStatus = "online"
+    private var userID = ""
     private var currentActivityPayload: [String: Any]?
     private var displayedActivity: DiscordPresenceActivity?
     private var isPolling = false
@@ -16,6 +17,10 @@ final class DiscordSpotifyPresence {
     var onActivityChange: ((DiscordPresenceActivity?) -> Void)?
 
     private init() {}
+
+    func configure(userID: String) {
+        self.userID = userID
+    }
 
     func setPreferredStatus(_ status: String) {
         guard preferredStatus != status else { return }
@@ -121,19 +126,26 @@ final class DiscordSpotifyPresence {
             "details": snapshot.title,
             "state": snapshot.artist,
             "flags": 48,
-            "application_id": "1192453917473259650"
+            "sync_id": "6l7PqWKsgm4NLomOE7Veou",
+            "created_at": 1561389854174,
+            "secrets": [
+                "join": "025ed05c71f639de8bfaa0d679d7c94b2fdce12f",
+                "spectate": "e7eb30d2ee025ed05c71ea495f770b76454ee4e0",
+                "match": "4b2fdce12f639de8bfa7e3591b71a0d679d7c93f"
+            ]
         ]
 
-        if let trackID = spotifyTrackID(snapshot) {
-            activity["sync_id"] = trackID
+        if !userID.isEmpty {
+            activity["party"] = ["id": "spotify:\(userID)"]
+        }
+        if let sessionID = gateway.sessionID, !sessionID.isEmpty {
+            activity["session_id"] = sessionID
         }
 
         var timestamps: [String: Any] = [
-            "start": Int(start.timeIntervalSince1970 * 1000)
+            "start": Int(start.timeIntervalSince1970 * 1000),
+            "end": Int((end ?? Date().addingTimeInterval(86_400)).timeIntervalSince1970 * 1000)
         ]
-        if let end {
-            timestamps["end"] = Int(end.timeIntervalSince1970 * 1000)
-        }
         activity["timestamps"] = timestamps
 
         if !snapshot.album.isEmpty {

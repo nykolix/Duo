@@ -11,7 +11,7 @@ final class DiscordGatewayClient {
     private var connectionTimeoutTask: Task<Void, Never>?
 
     private var sequence: Int?
-    private var sessionID: String?
+    private(set) var sessionID: String?
     private var resumeGatewayURL: String?
     private var heartbeatInterval: Double = 41.25
     private var awaitingHeartbeatAck = false
@@ -71,7 +71,24 @@ final class DiscordGatewayClient {
         setReady(false)
         awaitingHeartbeatAck = false
 
-        let socket = session.webSocketTask(with: url)
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 10
+        request.setValue(
+            DiscordClientProperties.userAgent,
+            forHTTPHeaderField: "User-Agent"
+        )
+        request.setValue(
+            DiscordClientProperties.header,
+            forHTTPHeaderField: "X-Super-Properties"
+        )
+        request.setValue("en-US", forHTTPHeaderField: "X-Discord-Locale")
+        request.setValue(
+            "en-US,en;q=0.9",
+            forHTTPHeaderField: "Accept-Language"
+        )
+        request.setValue("https://discord.com", forHTTPHeaderField: "Origin")
+
+        let socket = session.webSocketTask(with: request)
         socket.maximumMessageSize = 8 * 1024 * 1024
         self.socket = socket
         socket.resume()
@@ -260,6 +277,7 @@ final class DiscordGatewayClient {
                 "properties": DiscordClientProperties.gatewayProperties,
                 "compress": false,
                 "large_threshold": 250,
+                "capabilities": 22013,
                 "presence": [
                     "since": 0,
                     "activities": [],

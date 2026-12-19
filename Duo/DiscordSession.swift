@@ -840,6 +840,10 @@ final class DiscordSession: ObservableObject {
     func startLiveGatewayIfNeeded() {
         guard let client else { return }
 
+        if let userID = user?.id {
+            DiscordSpotifyPresence.shared.configure(userID: userID)
+        }
+
         DiscordSpotifyPresence.shared.onActivityChange = { [weak self] activity in
             self?.presenceActivity = activity
         }
@@ -898,14 +902,27 @@ final class DiscordSession: ObservableObject {
 
     private func handleGatewayReady(_ ready: [String: Any]) {
         guard !hasChosenStatus else { return }
-        guard let settings = ready["user_settings"] as? [String: Any],
-              let status = settings["status"] as? String else {
+
+        if let currentSessionID = ready["session_id"] as? String,
+           let sessions = ready["sessions"] as? [[String: Any]],
+           let current = sessions.first(where: {
+               ($0["session_id"] as? String) == currentSessionID
+           }),
+           let status = current["status"] as? String,
+           status.lowercased() != "unknown" {
+            applyPresenceStatus(DiscordPresenceStatus(settingsValue: status))
             return
         }
 
-        let resolved = DiscordPresenceStatus(settingsValue: status)
-        guard resolved != presenceStatus else { return }
+        if let settings = ready["user_settings"] as? [String: Any],
+           let status = settings["status"] as? String,
+           status.lowercased() != "unknown" {
+            applyPresenceStatus(DiscordPresenceStatus(settingsValue: status))
+        }
+    }
 
+    private func applyPresenceStatus(_ resolved: DiscordPresenceStatus) {
+        guard resolved != presenceStatus else { return }
         presenceStatus = resolved
         DiscordSpotifyPresence.shared.setPreferredStatus(resolved.gatewayValue)
     }

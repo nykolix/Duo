@@ -999,8 +999,7 @@ private struct DiscordYouBar: View {
                                 .fill(session.effectivePresenceStatus.color)
                                 .frame(width: 7, height: 7)
 
-                            if session.gatewayReady,
-                               let activity = session.presenceActivity,
+                            if let activity = session.presenceActivity,
                                let details = activity.details,
                                !details.isEmpty {
                                 Image(systemName: "music.note")
@@ -1573,7 +1572,6 @@ private struct DiscordAccountSheet: View {
                     .frame(maxWidth: .infinity)
 
                     if let activity = session.presenceActivity,
-                       session.gatewayReady,
                        let title = activity.details,
                        !title.isEmpty {
                         DiscordProfileActivityCard(activity: activity)
