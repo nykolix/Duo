@@ -13,6 +13,7 @@ final class DiscordSpotifyPresence {
     private var currentActivityPayload: [String: Any]?
     private var displayedActivity: DiscordPresenceActivity?
     private var isPolling = false
+    private var pollGeneration = 0
 
     var onActivityChange: ((DiscordPresenceActivity?) -> Void)?
 
@@ -57,6 +58,7 @@ final class DiscordSpotifyPresence {
         lastSignature = nil
         currentActivityPayload = nil
         isPolling = false
+        pollGeneration += 1
         setDisplayedActivity(nil)
     }
 
@@ -70,6 +72,8 @@ final class DiscordSpotifyPresence {
 
     func refresh() {
         lastSignature = nil
+        isPolling = false
+        pollGeneration += 1
         pushPresence()
         poll()
     }
@@ -78,8 +82,11 @@ final class DiscordSpotifyPresence {
         guard gateway != nil, !isPolling else { return }
         isPolling = true
 
+        pollGeneration += 1
+        let generation = pollGeneration
+
         DiscordNowPlayingReader.current { [weak self] snapshot in
-            guard let self else { return }
+            guard let self, self.pollGeneration == generation else { return }
             self.isPolling = false
             self.handle(snapshot: snapshot)
         }
