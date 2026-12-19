@@ -1494,6 +1494,7 @@ private struct DiscordNewMessageSheet: View {
 
 private struct DiscordAccountSheet: View {
     @ObservedObject var session: DiscordSession
+    @ObservedObject private var spotify = SpotifyAuthManager.shared
     let user: DiscordUser
     @Environment(\.dismiss) private var dismiss
     @State private var confirmLogout = false
@@ -1576,6 +1577,8 @@ private struct DiscordAccountSheet: View {
                        !title.isEmpty {
                         DiscordProfileActivityCard(activity: activity)
                     }
+
+                    DiscordSpotifyConnectRow(spotify: spotify)
 
                     VStack(spacing: 0) {
                         HStack {
@@ -1660,6 +1663,80 @@ private struct DiscordAccountSheet: View {
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .preferredColorScheme(.dark)
+    }
+}
+
+private struct DiscordSpotifyConnectRow: View {
+    @ObservedObject var spotify: SpotifyAuthManager
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 12) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(DiscordTheme.green.opacity(0.16))
+                        .frame(width: 44, height: 44)
+
+                    Image(systemName: "music.note")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(DiscordTheme.green)
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(spotify.isConnected ? "Spotify connected" : "Connect Spotify")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(DiscordTheme.text)
+
+                    Text(subtitle)
+                        .font(.system(size: 12))
+                        .foregroundStyle(DiscordTheme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Spacer(minLength: 0)
+
+                if spotify.isConnected {
+                    Button("Disconnect") {
+                        spotify.disconnect()
+                    }
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(DiscordTheme.muted)
+                    .buttonStyle(.plain)
+                } else {
+                    Button("Connect") {
+                        spotify.connect()
+                    }
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(DiscordTheme.accent)
+                    .buttonStyle(.plain)
+                }
+            }
+
+            if let error = spotify.lastError, !error.isEmpty {
+                Text(error)
+                    .font(.system(size: 12))
+                    .foregroundStyle(DiscordTheme.danger)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(14)
+        .background(
+            DiscordTheme.surface,
+            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+        )
+    }
+
+    private var subtitle: String {
+        if spotify.isConnected {
+            if let name = spotify.accountName, !name.isEmpty {
+                return "Signed in as \(name). Your song is used for the Discord activity."
+            }
+            return "Your song is used for the Discord activity."
+        }
+        if !spotify.hasClientID {
+            return "Add your Spotify Client ID first, then connect with Spotify."
+        }
+        return "Sign in to Spotify so Uno can read the song you’re playing."
     }
 }
 

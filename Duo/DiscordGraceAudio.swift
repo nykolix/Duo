@@ -73,14 +73,23 @@ final class DiscordGraceAudio {
         data.appendLittleEndian(UInt16(16))
         data.append(contentsOf: "data".utf8)
         data.appendLittleEndian(dataSize)
-        data.append(Data(count: Int(dataSize)))
+
+        // A barely audible 60 Hz tone keeps the audio session considered active.
+        var samples = Data(capacity: Int(dataSize))
+        for index in 0..<Int(sampleCount) {
+            let phase = Double(index) / Double(sampleRate)
+            let value = Int16(sin(phase * 2 * Double.pi * 60) * 4)
+            samples.appendLittleEndian(value)
+        }
+        data.append(samples)
+
         return data
     }
 }
 
 private extension Data {
     mutating func appendLittleEndian<T: FixedWidthInteger>(_ value: T) {
-        var remaining = UInt64(value)
+        var remaining = UInt64(truncatingIfNeeded: value)
 
         for _ in 0..<MemoryLayout<T>.size {
             append(UInt8(remaining & 0xFF))

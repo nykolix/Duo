@@ -85,11 +85,45 @@ final class DiscordSpotifyPresence {
         pollGeneration += 1
         let generation = pollGeneration
 
+        if SpotifyAuthManager.shared.isConnected {
+            Task { @MainActor [weak self] in
+                let snapshot = await SpotifyAuthManager.shared.nowPlaying()
+                guard let self, self.pollGeneration == generation else { return }
+                self.isPolling = false
+                self.handle(snapshot: Self.snapshot(from: snapshot))
+            }
+            return
+        }
+
         DiscordNowPlayingReader.current { [weak self] snapshot in
             guard let self, self.pollGeneration == generation else { return }
             self.isPolling = false
             self.handle(snapshot: snapshot)
         }
+    }
+
+    private static func snapshot(
+        from spotify: SpotifyNowPlayingSnapshot?
+    ) -> DiscordNowPlayingSnapshot? {
+        guard let spotify else { return nil }
+
+        var hints = ["Spotify", "com.spotify.client"]
+        if let art = spotify.albumArtURL?.absoluteString {
+            hints.append(art)
+        }
+
+        return DiscordNowPlayingSnapshot(
+            title: spotify.title,
+            artist: spotify.artist,
+            album: spotify.album,
+            duration: spotify.duration,
+            elapsed: spotify.elapsed,
+            playbackRate: 1,
+            externalIdentifier: spotify.trackID.map { "spotify:track:\($0)" },
+            bundleIdentifier: "com.spotify.client",
+            isMusicApp: false,
+            sourceHints: hints
+        )
     }
 
     private func handle(snapshot: DiscordNowPlayingSnapshot?) {
