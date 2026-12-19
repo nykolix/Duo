@@ -61,6 +61,9 @@ jobs:
 
           /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Uno" "$APP_BUNDLE/Info.plist"
           /usr/libexec/PlistBuddy -c "Set :CFBundleName Uno" "$APP_BUNDLE/Info.plist"
+          SHORT_SHA="$(printf '%s' "$GITHUB_SHA" | cut -c1-7)"
+          /usr/libexec/PlistBuddy -c "Delete :UnoBuildCommit" "$APP_BUNDLE/Info.plist" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :UnoBuildCommit string ${SHORT_SHA}" "$APP_BUNDLE/Info.plist"
           /usr/libexec/PlistBuddy -c "Delete :CFBundleIcons" "$APP_BUNDLE/Info.plist" 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Add :CFBundleIcons dict" "$APP_BUNDLE/Info.plist"
           /usr/libexec/PlistBuddy -c "Add :CFBundleIcons:CFBundlePrimaryIcon dict" "$APP_BUNDLE/Info.plist"
