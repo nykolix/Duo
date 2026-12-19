@@ -50,6 +50,30 @@ jobs:
           test -d "$APP_PATH"
           mkdir -p "$RUNNER_TEMP/ipa/Payload"
           cp -R "$APP_PATH" "$RUNNER_TEMP/ipa/Payload/Duo.app"
+          APP_BUNDLE="$RUNNER_TEMP/ipa/Payload/Duo.app"
+
+          ICON_SRC="$GITHUB_WORKSPACE/Duo/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
+          test -f "$ICON_SRC"
+          sips -z 120 120 "$ICON_SRC" --out "$APP_BUNDLE/AppIcon60x60@2x.png" >/dev/null
+          sips -z 180 180 "$ICON_SRC" --out "$APP_BUNDLE/AppIcon60x60@3x.png" >/dev/null
+          sips -z 152 152 "$ICON_SRC" --out "$APP_BUNDLE/AppIcon76x76@2x~ipad.png" >/dev/null
+          sips -z 167 167 "$ICON_SRC" --out "$APP_BUNDLE/AppIcon83.5x83.5@2x~ipad.png" >/dev/null
+
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Uno" "$APP_BUNDLE/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleName Uno" "$APP_BUNDLE/Info.plist"
+          /usr/libexec/PlistBuddy -c "Delete :CFBundleIcons" "$APP_BUNDLE/Info.plist" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :CFBundleIcons dict" "$APP_BUNDLE/Info.plist"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleIcons:CFBundlePrimaryIcon dict" "$APP_BUNDLE/Info.plist"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconFiles array" "$APP_BUNDLE/Info.plist"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconFiles:0 string AppIcon60x60" "$APP_BUNDLE/Info.plist"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconName string AppIcon" "$APP_BUNDLE/Info.plist"
+          /usr/libexec/PlistBuddy -c "Delete :CFBundleIcons~ipad" "$APP_BUNDLE/Info.plist" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :CFBundleIcons~ipad dict" "$APP_BUNDLE/Info.plist"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleIcons~ipad:CFBundlePrimaryIcon dict" "$APP_BUNDLE/Info.plist"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleIcons~ipad:CFBundlePrimaryIcon:CFBundleIconFiles array" "$APP_BUNDLE/Info.plist"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleIcons~ipad:CFBundlePrimaryIcon:CFBundleIconFiles:0 string AppIcon76x76" "$APP_BUNDLE/Info.plist"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleIcons~ipad:CFBundlePrimaryIcon:CFBundleIconName string AppIcon" "$APP_BUNDLE/Info.plist"
+
           find "$RUNNER_TEMP/ipa/Payload" -name .DS_Store -delete
           cd "$RUNNER_TEMP/ipa"
           zip -q -r -X "$RUNNER_TEMP/Duo-unsigned.ipa" Payload
@@ -70,17 +94,19 @@ jobs:
         run: |
           set -e
           ASSET="$RUNNER_TEMP/Uno-unsigned.ipa"
+          NAMED_ASSET="$RUNNER_TEMP/Uno.ipa"
           cp "$RUNNER_TEMP/Duo-unsigned.ipa" "$ASSET"
+          cp "$RUNNER_TEMP/Duo-unsigned.ipa" "$NAMED_ASSET"
           TAG="unsigned-ipa"
 
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$ASSET" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release upload "$TAG" "$ASSET" "$NAMED_ASSET" --repo "$GITHUB_REPOSITORY" --clobber
           else
-            gh release create "$TAG" "$ASSET" \
+            gh release create "$TAG" "$ASSET" "$NAMED_ASSET" \
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
               --title "Uno unsigned IPA" \
-              --notes "Unsigned IPA built from $GITHUB_SHA for free Apple ID sideloading. Download Uno-unsigned.ipa and open it in ZeeSigner." \
+              --notes "Unsigned IPA built from $GITHUB_SHA for free Apple ID sideloading. Download Uno.ipa and open it in ZeeSigner." \
               --latest
           fi
 
