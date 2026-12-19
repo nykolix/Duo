@@ -37,7 +37,6 @@ final class DiscordGatewayClient {
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         configuration.urlCache = nil
         configuration.timeoutIntervalForRequest = 10
-        configuration.timeoutIntervalForResource = 15
 
         self.session = URLSession(configuration: configuration)
     }
