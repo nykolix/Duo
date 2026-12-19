@@ -1,11 +1,13 @@
 # TestFlight setup
 
-The app is built and ready. The workflow in `.github/workflows/testflight.yml` archives `Duo`, exports an IPA, uploads it to App Store Connect, and sends the build to TestFlight.
+The app is built and ready. The workflow in `.github/workflows/testflight.yml` archives the `Duo` scheme, exports an IPA, uploads it to App Store Connect, and sends the build to TestFlight.
+
+The app’s display name is **Uno**. The project folder, scheme, target and bundle identifier keep the name `Duo` so signing and the existing workflows stay unchanged.
 
 ## What you need
 
 - An Apple Developer Program membership.
-- An App Store Connect app record for Duo with a bundle identifier that matches the Xcode project.
+- An App Store Connect app record for Uno with a bundle identifier that matches the Xcode project.
 - A GitHub repository with Actions enabled. The workflow uses a macOS 26 runner.
 
 The project’s bundle identifier is currently `com.duowebviewer.ios`. If that identifier is already taken by another team, change the project’s bundle identifier before creating the app record, and create the app record with the new identifier.
@@ -14,7 +16,7 @@ The project’s bundle identifier is currently `com.duowebviewer.ios`. If that i
 
 1. Go to [App Store Connect](https://appstoreconnect.apple.com) → **Apps** → **+** → **New App**.
 2. Choose **iOS**.
-3. Enter **Duo** as the name and **Duo Web Viewer** as the SKU.
+3. Enter **Uno** as the name and **Uno Web Viewer** as the SKU.
 4. Choose the bundle identifier that matches the project.
 5. Set **1.0** as the version and choose your primary language.
 6. Create the app.
@@ -24,7 +26,7 @@ If the bundle identifier does not appear, register it first in [Certificates, Id
 ## 2. Create an App Store Connect API key
 
 1. In App Store Connect, open **Users and Access** → **Integrations** → **App Store Connect API** → **Team Keys**.
-2. Create a key named `Duo TestFlight`.
+2. Create a key named `Uno TestFlight`.
 3. Give it **App Manager** access. If automatic signing has trouble, use an **Admin** key instead.
 4. Download the `.p8` file once and copy its full contents.
 5. Copy the **Key ID** and **Issuer ID**.
@@ -54,7 +56,7 @@ If a run shows a red X before you add the secrets, open the **Check TestFlight s
 ## 5. Install through TestFlight
 
 1. Open the **TestFlight** app on your iPhone or iPad and sign in with your Apple ID.
-2. Select **Duo** once App Store Connect finishes processing the build.
+2. Select **Uno** once App Store Connect finishes processing the build.
 3. Install the build.
 
 You can also add yourself as an internal tester in App Store Connect → your app → **TestFlight** → **Internal Testing**.

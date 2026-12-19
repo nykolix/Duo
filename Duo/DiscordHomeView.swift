@@ -1564,7 +1564,7 @@ private struct DiscordAccountSheet: View {
                 }
             }
             .confirmationDialog(
-                "Log out of Duo?",
+                "Log out of Uno?",
                 isPresented: $confirmLogout,
                 titleVisibility: .visible
             ) {
@@ -1684,13 +1684,13 @@ private struct DiscordNotificationsSheet: View {
     private var statusDetail: String {
         switch status {
         case .authorized:
-            return "Duo can notify you about new Discord messages when iOS runs a background check. Background checks are best-effort."
+            return "Uno can notify you about new Discord messages when iOS runs a background check. Background checks are best-effort."
         case .denied:
-            return "Allow notifications for Duo in iOS Settings to get message alerts and badge counts."
+            return "Allow notifications for Uno in iOS Settings to get message alerts and badge counts."
         case .provisional, .ephemeral:
-            return "Duo can deliver notifications quietly. Allow them in iOS Settings to see banners and hear sounds."
+            return "Uno can deliver notifications quietly. Allow them in iOS Settings to see banners and hear sounds."
         case .notDetermined:
-            return "Duo alerts you when a background check finds new Discord messages. iOS decides when background checks run."
+            return "Uno alerts you when a background check finds new Discord messages. iOS decides when background checks run."
         @unknown default:
             return ""
         }

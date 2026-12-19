@@ -244,7 +244,7 @@ final class DiscordGatewayClient {
                 "token": token,
                 "properties": [
                     "os": "iOS",
-                    "browser": "Duo",
+                    "browser": "Uno",
                     "device": "iPhone"
                 ],
                 "compress": false,

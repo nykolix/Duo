@@ -16,13 +16,13 @@ struct DiscordTokenView: View {
                         ZStack {
                             Circle()
                                 .fill(DiscordTheme.accent)
-                            Image(systemName: "bubble.left.and.bubble.right.fill")
-                                .font(.system(size: 22, weight: .semibold))
+                            Image(systemName: "bubble.left.fill")
+                                .font(.system(size: 24, weight: .bold))
                                 .foregroundStyle(.white)
                         }
                         .frame(width: 48, height: 48)
 
-                        Text("Duo")
+                        Text("Uno")
                             .font(.largeTitle.bold())
                             .foregroundStyle(DiscordTheme.text)
                     }

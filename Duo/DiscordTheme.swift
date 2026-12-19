@@ -13,22 +13,22 @@ extension Color {
 }
 
 enum DiscordTheme {
-    // Current Discord dark theme (2026) colours.
-    static let rail = Color(hex: 0x121214)
-    static let sidebar = Color(hex: 0x1A1A1E)
-    static let chat = Color(hex: 0x1A1A1E)
-    static let surface = Color(hex: 0x242429)
-    static let input = Color(hex: 0x28282D)
-    static let elevated = Color(hex: 0x2D2D32)
-    static let selected = Color(hex: 0x35353A)
-    static let text = Color(hex: 0xF2F2F3)
-    static let muted = Color(hex: 0xB5BAC1)
-    static let subtle = Color(hex: 0x8E9199)
+    // Uno's dark violet palette, drawn from the Discord iOS app.
+    static let rail = Color(hex: 0x0B0813)
+    static let sidebar = Color(hex: 0x1C1730)
+    static let chat = Color(hex: 0x1C1730)
+    static let surface = Color(hex: 0x2A2243)
+    static let input = Color(hex: 0x332A52)
+    static let elevated = Color(hex: 0x3A3060)
+    static let selected = Color(hex: 0x473A73)
+    static let text = Color(hex: 0xF2F0F7)
+    static let muted = Color(hex: 0xB8B1CC)
+    static let subtle = Color(hex: 0x8F87A8)
     static let accent = Color(hex: 0x5865F2)
     static let green = Color(hex: 0x23A55A)
     static let yellow = Color(hex: 0xF0B232)
     static let danger = Color(hex: 0xF23F43)
-    static let divider = Color.white.opacity(0.06)
+    static let divider = Color.white.opacity(0.07)
     static let badge = Color(hex: 0xF23F43)
 
     static let panelCornerRadius: CGFloat = 20

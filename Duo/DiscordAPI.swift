@@ -41,7 +41,7 @@ enum DiscordAPIError: LocalizedError {
             }
             return "Couldn’t reach Discord. \(error.localizedDescription)"
         case .decoding:
-            return "Discord returned data Duo couldn’t read."
+            return "Discord returned data Uno couldn’t read."
         }
     }
 }
@@ -132,7 +132,7 @@ final class DiscordAPIClient: @unchecked Sendable {
                 ]
             ]
 
-            let boundary = "DuoBoundary-\(UUID().uuidString)"
+            let boundary = "UnoBoundary-\(UUID().uuidString)"
             let body = try multipartBody(
                 payload: payload,
                 attachment: attachment,
@@ -349,7 +349,7 @@ final class DiscordAPIClient: @unchecked Sendable {
         var request = URLRequest(url: url)
         request.httpMethod = method
         request.setValue(token, forHTTPHeaderField: "Authorization")
-        request.setValue("Duo/1.0 (iOS)", forHTTPHeaderField: "User-Agent")
+        request.setValue("Uno/1.0 (iOS)", forHTTPHeaderField: "User-Agent")
 
         if let rawBody {
             request.httpBody = rawBody

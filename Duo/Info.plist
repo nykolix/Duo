@@ -2,6 +2,12 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>com.duowebviewer.ios.unread-check</string>
+	</array>
+	<key>CFBundleDisplayName</key>
+	<string>Uno</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -14,18 +20,14 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
-	<key>BGTaskSchedulerPermittedIdentifiers</key>
-	<array>
-		<string>com.duowebviewer.ios.unread-check</string>
-	</array>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>NSCameraUsageDescription</key>
-	<string>Duo uses the camera when Discord asks to turn on your camera.</string>
+	<string>Uno uses the camera when Discord asks to turn on your camera.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Duo uses the microphone when Discord asks to use your mic.</string>
+	<string>Uno uses the microphone when Discord asks to use your mic.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Duo accesses your photo library when you choose a photo to upload to Discord.</string>
+	<string>Uno accesses your photo library when you choose a photo to upload to Discord.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
