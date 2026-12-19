@@ -141,8 +141,10 @@ final class SpotifyAuthManager: NSObject, ObservableObject {
         lastError = nil
     }
 
-    func nowPlaying() async -> SpotifyNowPlayingSnapshot? {
-        guard let token = await validAccessToken() else { return nil }
+    func nowPlaying(retrying: Bool = true) async -> SpotifyNowPlayingSnapshot? {
+        guard let token = await validAccessToken() else {
+            return nil
+        }
 
         guard var components = URLComponents(
             string: "https://api.spotify.com/v1/me/player/currently-playing"
@@ -159,18 +161,22 @@ final class SpotifyAuthManager: NSObject, ObservableObject {
 
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse else { return nil }
-
-            if http.statusCode == 204 {
+            guard let http = response as? HTTPURLResponse else {
                 return nil
             }
 
-            if http.statusCode == 401 {
+            if http.statusCode == 204 {
+                setError(nil)
+                return nil
+            }
+
+            if http.statusCode == 401, retrying {
                 _ = await refreshAccessToken()
-                return await nowPlaying()
+                return await nowPlaying(retrying: false)
             }
 
             guard (200..<300).contains(http.statusCode) else {
+                reportHTTPError(status: http.statusCode, data: data)
                 return nil
             }
 
@@ -180,6 +186,7 @@ final class SpotifyAuthManager: NSObject, ObservableObject {
             )
 
             guard playing.isPlaying == true, let item = playing.item else {
+                setError(nil)
                 return nil
             }
 
@@ -199,6 +206,7 @@ final class SpotifyAuthManager: NSObject, ObservableObject {
             let album = item.album?.name ?? ""
             let artURLString = item.album?.images?.first?.url
             let artURL = artURLString.flatMap(URL.init(string:))
+            setError(nil)
 
             return SpotifyNowPlayingSnapshot(
                 title: item.name,
@@ -210,7 +218,39 @@ final class SpotifyAuthManager: NSObject, ObservableObject {
                 albumArtURL: artURL
             )
         } catch {
+            setError("Spotify returned data Uno couldn’t read.")
             return nil
+        }
+    }
+
+    private func reportHTTPError(status: Int, data: Data) {
+        let envelope = try? JSONDecoder().decode(
+            SpotifyErrorEnvelope.self,
+            from: data
+        )
+        let message = envelope?.error?.message ?? ""
+        let reason = envelope?.error?.reason ?? ""
+
+        if status == 403 {
+            let detail = message.isEmpty ? "" : " \(message)"
+            setError(
+                "Spotify refused access (403).\(detail) Check that the app owner has Premium, and that your account is allowed in the app’s User Management."
+            )
+        } else if status == 429 {
+            setError(
+                reason == "QUOTA_EXCEEDED"
+                    ? "Spotify quota exceeded. Try again later."
+                    : "Spotify is rate limiting requests."
+            )
+        } else {
+            let detail = message.isEmpty ? "" : " \(message)"
+            setError("Spotify error (\(status)).\(detail)")
+        }
+    }
+
+    private func setError(_ message: String?) {
+        if lastError != message {
+            lastError = message
         }
     }
 
@@ -254,10 +294,10 @@ final class SpotifyAuthManager: NSObject, ObservableObject {
                 from: data
             )
             save(token)
+            setError(nil)
             await loadAccountName()
-            lastError = nil
         } catch {
-            lastError = error.localizedDescription
+            setError(error.localizedDescription)
         }
     }
 
@@ -324,8 +364,12 @@ final class SpotifyAuthManager: NSObject, ObservableObject {
 
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse,
-                  (200..<300).contains(http.statusCode) else {
+            guard let http = response as? HTTPURLResponse else {
+                return
+            }
+
+            guard (200..<300).contains(http.statusCode) else {
+                reportHTTPError(status: http.statusCode, data: data)
                 return
             }
 
@@ -402,6 +446,16 @@ extension SpotifyAuthManager: ASWebAuthenticationPresentationContextProviding {
                 .first(where: \.isKeyWindow)
                 ?? ASPresentationAnchor()
         }
+    }
+}
+
+private struct SpotifyErrorEnvelope: Decodable {
+    let error: SpotifyAPIError?
+
+    struct SpotifyAPIError: Decodable {
+        let status: Int?
+        let message: String?
+        let reason: String?
     }
 }
 

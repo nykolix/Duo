@@ -85,17 +85,18 @@ final class DiscordSpotifyPresence {
         pollGeneration += 1
         let generation = pollGeneration
 
-        if SpotifyAuthManager.shared.isConnected {
-            Task { @MainActor [weak self] in
-                let snapshot = await SpotifyAuthManager.shared.nowPlaying()
-                guard let self, self.pollGeneration == generation else { return }
-                self.isPolling = false
-                self.handle(snapshot: Self.snapshot(from: snapshot))
-            }
-            return
-        }
+        Task { @MainActor [weak self] in
+            var snapshot: DiscordNowPlayingSnapshot?
 
-        DiscordNowPlayingReader.current { [weak self] snapshot in
+            if SpotifyAuthManager.shared.isConnected {
+                let spotify = await SpotifyAuthManager.shared.nowPlaying()
+                snapshot = Self.snapshot(from: spotify)
+            }
+
+            if snapshot == nil {
+                snapshot = await DiscordNowPlayingReader.read()
+            }
+
             guard let self, self.pollGeneration == generation else { return }
             self.isPolling = false
             self.handle(snapshot: snapshot)

@@ -58,6 +58,14 @@ enum DiscordNowPlayingReader {
         registerForNotifications?(DispatchQueue.main)
     }
 
+    static func read() async -> DiscordNowPlayingSnapshot? {
+        await withCheckedContinuation { continuation in
+            current { snapshot in
+                continuation.resume(returning: snapshot)
+            }
+        }
+    }
+
     static func current(
         completion: @escaping (DiscordNowPlayingSnapshot?) -> Void
     ) {
