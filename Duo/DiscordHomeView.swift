@@ -1588,6 +1588,14 @@ private struct DiscordAccountSheet: View {
                         .foregroundStyle(DiscordTheme.subtle)
                         .frame(maxWidth: .infinity, alignment: .center)
 
+                    if !session.gatewayLastClose.isEmpty {
+                        Text("Last close: \(session.gatewayLastClose)")
+                            .font(.system(size: 10))
+                            .foregroundStyle(DiscordTheme.subtle)
+                            .frame(maxWidth: .infinity, alignment: .center)
+                            .textSelection(.enabled)
+                    }
+
                     VStack(spacing: 0) {
                         HStack {
                             Text("User ID")

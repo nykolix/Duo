@@ -26,6 +26,7 @@ final class DiscordGatewayClient {
     var onReadyData: (([String: Any]) -> Void)?
     var onConnectionStateChange: ((Bool) -> Void)?
     var onStatusChange: ((String) -> Void)?
+    var onCloseDetail: ((String) -> Void)?
     var initialPresenceStatus = "unknown"
     private var hasIdentified = false
 
@@ -155,8 +156,10 @@ final class DiscordGatewayClient {
                 await handlePayload(payload)
             } catch {
                 guard self.socket === socket else { return }
-                self.onStatusChange?("Error: \(error.localizedDescription)")
-                handleSocketClosed()
+                let detail = self.closeDescription()
+                self.handleSocketClosed(
+                    detail: detail.isEmpty ? "Error: \(error.localizedDescription)" : detail
+                )
                 return
             }
         }
@@ -183,11 +186,13 @@ final class DiscordGatewayClient {
             awaitingHeartbeatAck = false
 
             startHeartbeat()
-            onStatusChange?("Identifying…")
+            await sendHeartbeat()
 
             if sessionID != nil, sequence != nil {
+                onStatusChange?("Resuming…")
                 await sendResume()
             } else {
+                onStatusChange?("Identifying…")
                 await sendIdentify()
             }
 
@@ -368,12 +373,47 @@ final class DiscordGatewayClient {
         }
     }
 
-    private func handleSocketClosed() {
+    private func handleSocketClosed(detail: String? = nil) {
+        let code = socket?.closeCode.rawValue ?? 0
+        let description = detail ?? closeDescription()
+
+        let nonResumable: Set<Int> = [4003, 4004, 4007, 4009, 4010, 4011, 4012, 4013, 4014]
+        if nonResumable.contains(code) {
+            clearSession()
+        }
+
         closeSocket()
+        let status = description.isEmpty ? "Socket closed" : description
+        onStatusChange?(status)
+        onCloseDetail?(status)
 
         if shouldRun {
             scheduleReconnect()
         }
+    }
+
+    private func closeDescription() -> String {
+        guard let socket else { return "" }
+
+        let code = socket.closeCode.rawValue
+        let reasonData = socket.closeReason
+        let reason = reasonData.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+
+        var text = "Socket closed (\(code)"
+        if !reason.isEmpty {
+            text += " \(reason)"
+        }
+        text += ")"
+
+        if code == 0 {
+            if let response = socket.response as? HTTPURLResponse {
+                text += " HTTP \(response.statusCode)"
+            } else {
+                text += " no close frame"
+            }
+        }
+
+        return text
     }
 
     private func reconnect() {

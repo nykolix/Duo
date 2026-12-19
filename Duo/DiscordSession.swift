@@ -93,6 +93,7 @@ final class DiscordSession: ObservableObject {
     @Published private(set) var presenceActivity: DiscordPresenceActivity?
     @Published private(set) var gatewayReady = false
     @Published private(set) var gatewayStatus = "Not started"
+    @Published private(set) var gatewayLastClose = ""
     private var hasChosenStatus = false
 
     var effectivePresenceStatus: DiscordPresenceStatus {
@@ -864,6 +865,9 @@ final class DiscordSession: ObservableObject {
         let gateway = DiscordGatewayClient(token: client.authToken)
         gateway.onStatusChange = { [weak self] status in
             self?.gatewayStatus = status
+        }
+        gateway.onCloseDetail = { [weak self] detail in
+            self?.gatewayLastClose = detail
         }
         gateway.onMessageCreate = { [weak self] message in
             self?.handleGatewayMessage(message)
