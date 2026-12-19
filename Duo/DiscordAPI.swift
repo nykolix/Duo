@@ -57,11 +57,15 @@ private struct DiscordErrorPayload: Decodable {
 }
 
 final class DiscordAPIClient: @unchecked Sendable {
-    private let token: String
+    private var token: String
     private let session: URLSession
 
     var authToken: String {
         token
+    }
+
+    func updateToken(_ newToken: String) {
+        token = newToken
     }
 
     init(token: String, session: URLSession = .shared) {

@@ -2,7 +2,7 @@ import Foundation
 
 @MainActor
 final class DiscordGatewayClient {
-    private let token: String
+    private var token: String
     private let session: URLSession
 
     private var socket: URLSessionWebSocketTask?
@@ -39,6 +39,10 @@ final class DiscordGatewayClient {
         configuration.timeoutIntervalForResource = 15
 
         self.session = URLSession(configuration: configuration)
+    }
+
+    func updateToken(_ newToken: String) {
+        token = newToken
     }
 
     func start() {

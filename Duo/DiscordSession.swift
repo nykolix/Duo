@@ -913,6 +913,18 @@ final class DiscordSession: ObservableObject {
     }
 
     private func handleGatewayReady(_ ready: [String: Any]) {
+        if let freshToken = ready["auth_token"] as? String {
+            let normalized = DiscordConfig.normalizedToken(freshToken)
+            if !normalized.isEmpty {
+                ApiKeyManager.shared.set(
+                    key: DiscordConfig.userTokenKey,
+                    value: normalized
+                )
+                client?.updateToken(normalized)
+                liveGateway?.updateToken(normalized)
+            }
+        }
+
         scanDiscordPresence(in: ready, ownUserID: user?.id)
 
         guard !hasChosenStatus else { return }
