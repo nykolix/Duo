@@ -1499,6 +1499,11 @@ private struct DiscordAccountSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var confirmLogout = false
 
+    private var graceClock: String {
+        let remaining = max(0, session.graceSecondsRemaining)
+        return String(format: "%d:%02d", remaining / 60, remaining % 60)
+    }
+
     private var buildLabel: String {
         if let commit = Bundle.main.object(forInfoDictionaryKey: "UnoBuildCommit") as? String,
            !commit.isEmpty {
@@ -1607,6 +1612,13 @@ private struct DiscordAccountSheet: View {
                         .font(.system(size: 11))
                         .foregroundStyle(DiscordTheme.subtle)
                         .frame(maxWidth: .infinity, alignment: .center)
+
+                    if session.isInGracePeriod {
+                        Text("Away grace: \(graceClock) · Gateway frozen")
+                            .font(.system(size: 11, weight: .medium).monospacedDigit())
+                            .foregroundStyle(DiscordTheme.muted)
+                            .frame(maxWidth: .infinity, alignment: .center)
+                    }
 
                     if !session.gatewayLastClose.isEmpty {
                         Text("Last close: \(session.gatewayLastClose)")

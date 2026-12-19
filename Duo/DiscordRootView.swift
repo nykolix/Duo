@@ -39,6 +39,7 @@ struct DiscordRootView: View {
                 session.startLiveGatewayIfNeeded()
             } else if scenePhase == .background {
                 session.setApplicationActive(false)
+                session.beginOfflineGracePeriod()
             }
         }
         .onChange(of: scenePhase) { _, phase in
@@ -53,6 +54,7 @@ struct DiscordRootView: View {
                 session.beginOfflineGracePeriod()
             case .inactive:
                 session.prepareBackgroundAudio()
+                session.beginOfflineGracePeriod()
             @unknown default:
                 break
             }

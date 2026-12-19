@@ -84,7 +84,10 @@ final class DiscordSession: ObservableObject {
     private var activeConversation: DiscordConversation?
     private var isApplicationActive = true
     private var graceTask: Task<Void, Never>?
+    private var graceDeadline: Date?
     private var graceBackgroundTaskID: UIBackgroundTaskIdentifier = .invalid
+    @Published private(set) var isInGracePeriod = false
+    @Published private(set) var graceSecondsRemaining = 0
     private var hasRestored = false
     private var messagesLoadedAt: [String: Date] = [:]
     private var channelGuildCache: [String: String] = [:]
@@ -1086,7 +1089,17 @@ final class DiscordSession: ObservableObject {
     func beginOfflineGracePeriod() {
         guard user != nil else { return }
 
+        if isInGracePeriod, graceTask != nil {
+            DiscordGraceAudio.shared.start()
+            return
+        }
+
         DiscordSpotifyPresence.shared.freeze()
+
+        let now = Date()
+        graceDeadline = now.addingTimeInterval(300)
+        graceSecondsRemaining = 300
+        isInGracePeriod = true
 
         graceTask?.cancel()
         DiscordGraceAudio.shared.start()
@@ -1098,28 +1111,60 @@ final class DiscordSession: ObservableObject {
         }
 
         graceTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 5 * 60 * 1_000_000_000)
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
 
-            guard !Task.isCancelled, let self else { return }
-            self.finishOfflineGrace()
+                guard !Task.isCancelled, let self else { return }
+                self.tickOfflineGrace()
+            }
+        }
+    }
+
+    private func tickOfflineGrace() {
+        guard isInGracePeriod, let graceDeadline else { return }
+
+        let remaining = Int(ceil(graceDeadline.timeIntervalSinceNow))
+        if remaining <= 0 {
+            graceSecondsRemaining = 0
+            finishOfflineGrace()
+            return
+        }
+
+        if graceSecondsRemaining != remaining {
+            graceSecondsRemaining = remaining
         }
     }
 
     func cancelOfflineGracePeriod() {
         graceTask?.cancel()
         graceTask = nil
+        graceDeadline = nil
+        graceSecondsRemaining = 0
+
+        if isInGracePeriod {
+            isInGracePeriod = false
+            DiscordSpotifyPresence.shared.refresh()
+        }
+
         DiscordGraceAudio.shared.stop()
         endGraceBackgroundTask()
     }
 
     private func finishOfflineGrace() {
         graceTask = nil
-        DiscordGraceAudio.shared.stop()
-        endGraceBackgroundTask()
+        graceDeadline = nil
+        graceSecondsRemaining = 0
+        isInGracePeriod = false
 
         DiscordSpotifyPresence.shared.stop()
         liveGateway?.disconnect()
         liveGateway = nil
+        gatewayReady = false
+        presenceActivity = nil
+        gatewayStatus = "Offline (grace ended)"
+
+        DiscordGraceAudio.shared.stop()
+        endGraceBackgroundTask()
     }
 
     private func endGraceBackgroundTask() {

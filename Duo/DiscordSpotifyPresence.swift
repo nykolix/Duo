@@ -26,10 +26,10 @@ final class DiscordSpotifyPresence {
     }
 
     func setPreferredStatus(_ status: String) {
+        guard !isFrozen else { return }
         guard preferredStatus != status else { return }
         preferredStatus = status
         lastSignature = nil
-        guard !isFrozen else { return }
         pushPresence()
     }
 
