@@ -25,6 +25,10 @@ enum DiscordConfig {
     }
 }
 
+struct DiscordUserSettings: Codable {
+    let status: String?
+}
+
 struct DiscordPrimaryGuild: Codable, Hashable {
     let identityGuildID: String?
     let identityEnabled: Bool?

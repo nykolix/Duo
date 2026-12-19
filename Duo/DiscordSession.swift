@@ -89,6 +89,7 @@ final class DiscordSession: ObservableObject {
     private var messagesLoadedAt: [String: Date] = [:]
     private var channelGuildCache: [String: String] = [:]
     private var connectGeneration = 0
+    private var presenceStatus = "online"
 
     var guildConversations: [DiscordConversation] {
         guildSections.flatMap { section in
@@ -189,6 +190,7 @@ final class DiscordSession: ObservableObject {
             self.dmPreviews = [:]
             self.channelError = nil
             self.errorMessage = nil
+            self.presenceStatus = "online"
 
             let unreadStore = DiscordUnreadStore.shared
             unreadStore.activate(userID: user.id)
@@ -201,6 +203,7 @@ final class DiscordSession: ObservableObject {
             }
             refreshUnreadSnapshot()
             loadDMPreviewsSoon()
+            await refreshPresenceStatus()
 
             return true
         } catch {
@@ -233,6 +236,8 @@ final class DiscordSession: ObservableObject {
         channelError = nil
         errorMessage = nil
         unreadSnapshot = DiscordUnreadSnapshot(counts: [:], channelGuilds: [:])
+        presenceStatus = "online"
+        DiscordSpotifyPresence.shared.setPreferredStatus("online")
 
         ApiKeyManager.shared.remove(key: DiscordConfig.userTokenKey)
     }
@@ -823,6 +828,7 @@ final class DiscordSession: ObservableObject {
 
         if let liveGateway {
             liveGateway.start()
+            DiscordSpotifyPresence.shared.start(gateway: liveGateway)
             return
         }
 
@@ -830,11 +836,17 @@ final class DiscordSession: ObservableObject {
         gateway.onMessageCreate = { [weak self] message in
             self?.handleGatewayMessage(message)
         }
+        gateway.onReady = {
+            DiscordSpotifyPresence.shared.gatewayDidBecomeReady()
+        }
         liveGateway = gateway
+        DiscordSpotifyPresence.shared.setPreferredStatus(presenceStatus)
+        DiscordSpotifyPresence.shared.start(gateway: gateway)
         gateway.start()
     }
 
     func stopLiveGateway() {
+        DiscordSpotifyPresence.shared.stop()
         liveGateway?.disconnect()
     }
 
@@ -870,6 +882,7 @@ final class DiscordSession: ObservableObject {
         DiscordGraceAudio.shared.stop()
         endGraceBackgroundTask()
 
+        DiscordSpotifyPresence.shared.stop()
         liveGateway?.disconnect()
         liveGateway = nil
     }
@@ -888,6 +901,9 @@ final class DiscordSession: ObservableObject {
         guard active else { return }
 
         refreshUnreadSnapshot()
+        Task { [weak self] in
+            await self?.refreshPresenceStatus()
+        }
 
         if let conversation = activeConversation {
             if let lastMessageID = messagesByChannel[conversation.id]?.last?.id {
@@ -902,6 +918,28 @@ final class DiscordSession: ObservableObject {
             Task { [weak self] in
                 await self?.loadMessages(for: conversation)
             }
+        }
+    }
+
+    private func refreshPresenceStatus() async {
+        guard let client else { return }
+        guard let settings = try? await client.userSettings() else { return }
+
+        let status = Self.normalizedPresenceStatus(settings.status)
+        presenceStatus = status
+        DiscordSpotifyPresence.shared.setPreferredStatus(status)
+    }
+
+    private static func normalizedPresenceStatus(_ value: String?) -> String {
+        switch value?.lowercased() {
+        case "idle":
+            return "idle"
+        case "dnd":
+            return "dnd"
+        case "invisible":
+            return "invisible"
+        default:
+            return "online"
         }
     }
 
