@@ -1,17 +1,78 @@
 import Combine
 import Foundation
 import UIKit
+import UserNotifications
+
+struct DiscordChannelEntry: Identifiable, Hashable {
+    let conversation: DiscordConversation
+    let type: Int
+
+    var id: String {
+        conversation.id
+    }
+
+    var isText: Bool {
+        type == 0 || type == 5
+    }
+
+    var isVoice: Bool {
+        type == 2 || type == 13
+    }
+
+    var isForum: Bool {
+        type == 15 || type == 16
+    }
+
+    var iconName: String {
+        if isVoice {
+            return "speaker.wave.2.fill"
+        }
+        if isForum {
+            return "list.bullet"
+        }
+        return "number"
+    }
+}
+
+struct DiscordChannelSection: Identifiable {
+    let id: String
+    let title: String?
+    let position: Int
+    let channels: [DiscordChannelEntry]
+}
+
+enum DiscordSessionError: LocalizedError {
+    case notConnected
+    case invalidInvite
+    case emptyUsername
+    case invalidConversation
+
+    var errorDescription: String? {
+        switch self {
+        case .notConnected:
+            return "Connect to Discord first."
+        case .invalidInvite:
+            return "Paste a Discord invite link or code."
+        case .emptyUsername:
+            return "Enter a Discord username."
+        case .invalidConversation:
+            return "Discord didn’t return a conversation."
+        }
+    }
+}
 
 @MainActor
 final class DiscordSession: ObservableObject {
     @Published private(set) var user: DiscordUser?
     @Published private(set) var guilds: [DiscordGuild] = []
     @Published private(set) var dmConversations: [DiscordConversation] = []
-    @Published private(set) var guildConversations: [DiscordConversation] = []
+    @Published private(set) var guildSections: [DiscordChannelSection] = []
     @Published private(set) var selectedGuildID: String?
     @Published private(set) var messagesByChannel: [String: [DiscordMessage]] = [:]
     @Published private(set) var loadingMessageIDs: Set<String> = []
     @Published private(set) var messageErrors: [String: String] = [:]
+    @Published private(set) var dmPreviews: [String: DiscordMessage] = [:]
+    @Published private(set) var unreadSnapshot = DiscordUnreadSnapshot(counts: [:], channelGuilds: [:])
     @Published private(set) var isLoadingChannels = false
     @Published private(set) var isRestoring = true
     @Published var errorMessage: String?
@@ -20,9 +81,20 @@ final class DiscordSession: ObservableObject {
     private var client: DiscordAPIClient?
     private var liveGateway: DiscordGatewayClient?
     private var activeChannelID: String?
+    private var activeConversation: DiscordConversation?
+    private var isApplicationActive = true
     private var graceTask: Task<Void, Never>?
     private var graceBackgroundTaskID: UIBackgroundTaskIdentifier = .invalid
     private var hasRestored = false
+    private var messagesLoadedAt: [String: Date] = [:]
+    private var channelGuildCache: [String: String] = [:]
+    private var connectGeneration = 0
+
+    var guildConversations: [DiscordConversation] {
+        guildSections.flatMap { section in
+            section.channels.filter(\.isText).map(\.conversation)
+        }
+    }
 
     var visibleConversations: [DiscordConversation] {
         selectedGuildID == nil ? dmConversations : guildConversations
@@ -31,6 +103,31 @@ final class DiscordSession: ObservableObject {
     var selectedGuildName: String? {
         guard let selectedGuildID else { return nil }
         return guilds.first(where: { $0.id == selectedGuildID })?.name
+    }
+
+    var selectedGuild: DiscordGuild? {
+        guard let selectedGuildID else { return nil }
+        return guilds.first(where: { $0.id == selectedGuildID })
+    }
+
+    var dmUnread: Int {
+        unreadSnapshot.dmUnread
+    }
+
+    func unreadCount(for channelID: String) -> Int {
+        unreadSnapshot.counts[channelID] ?? 0
+    }
+
+    func guildUnreadCount(_ guildID: String) -> Int {
+        unreadSnapshot.guildUnread(guildID)
+    }
+
+    func preview(for conversation: DiscordConversation) -> DiscordMessage? {
+        dmPreviews[conversation.id]
+    }
+
+    func refreshUnreadSnapshot() {
+        unreadSnapshot = DiscordUnreadStore.shared.snapshot()
     }
 
     func restoreIfNeeded() async {
@@ -60,31 +157,50 @@ final class DiscordSession: ObservableObject {
         let client = DiscordAPIClient(token: trimmed)
 
         do {
-            let user = try await client.currentUser()
-            let guilds = try await client.guilds()
-            let dmChannels = try await client.dmChannels()
+            async let currentUserRequest = client.currentUser()
+            async let guildsRequest = client.guilds()
+            async let dmChannelsRequest = client.dmChannels()
 
+            let (user, guilds, dmChannels) = try await (
+                currentUserRequest,
+                guildsRequest,
+                dmChannelsRequest
+            )
+
+            connectGeneration += 1
             self.client = client
             self.user = user
             self.guilds = guilds
-            self.dmConversations = dmChannels.compactMap { DiscordConversation(dm: $0) }
+            self.activeChannelID = nil
+            self.activeConversation = nil
+            self.dmConversations = dmChannels
+                .compactMap { DiscordConversation(dm: $0) }
+                .sorted { lhs, rhs in
+                    DiscordSnowflake.sortKey(lhs.lastMessageID ?? "0") >
+                        DiscordSnowflake.sortKey(rhs.lastMessageID ?? "0")
+                }
             self.selectedGuildID = nil
-            self.guildConversations = []
+            self.guildSections = []
             self.messagesByChannel = [:]
             self.loadingMessageIDs = []
             self.messageErrors = [:]
+            self.messagesLoadedAt = [:]
+            self.channelGuildCache = [:]
+            self.dmPreviews = [:]
             self.channelError = nil
             self.errorMessage = nil
 
             let unreadStore = DiscordUnreadStore.shared
             unreadStore.activate(userID: user.id)
             for dmChannel in dmChannels {
-                guard let conversation = DiscordConversation(dm: dmChannel),
-                      let lastMessageID = dmChannel.lastMessageId else {
-                    continue
+                guard let conversation = DiscordConversation(dm: dmChannel) else { continue }
+                unreadStore.setGuildID(nil, for: conversation.id)
+                if let lastMessageID = dmChannel.lastMessageId {
+                    unreadStore.seedBaselineIfMissing(lastMessageID, for: conversation.id)
                 }
-                unreadStore.seedBaselineIfMissing(lastMessageID, for: conversation.id)
             }
+            refreshUnreadSnapshot()
+            loadDMPreviewsSoon()
 
             return true
         } catch {
@@ -93,36 +209,128 @@ final class DiscordSession: ObservableObject {
         }
     }
 
+    func logout() {
+        stopLiveGateway()
+        liveGateway = nil
+        cancelOfflineGracePeriod()
+        connectGeneration += 1
+
+        client = nil
+        user = nil
+        activeChannelID = nil
+        activeConversation = nil
+        guilds = []
+        dmConversations = []
+        guildSections = []
+        selectedGuildID = nil
+        messagesByChannel = [:]
+        loadingMessageIDs = []
+        messageErrors = [:]
+        messagesLoadedAt = [:]
+        channelGuildCache = [:]
+        dmPreviews = [:]
+        isLoadingChannels = false
+        channelError = nil
+        errorMessage = nil
+        unreadSnapshot = DiscordUnreadSnapshot(counts: [:], channelGuilds: [:])
+
+        ApiKeyManager.shared.remove(key: DiscordConfig.userTokenKey)
+    }
+
+    private func loadDMPreviewsSoon() {
+        let conversations = Array(dmConversations.prefix(20))
+        guard !conversations.isEmpty else { return }
+
+        let generation = connectGeneration
+        Task { [weak self] in
+            await self?.loadDMPreviews(for: conversations, generation: generation)
+        }
+    }
+
+    private func loadDMPreviews(
+        for conversations: [DiscordConversation],
+        generation: Int
+    ) async {
+        guard let client else { return }
+
+        for start in stride(from: 0, to: conversations.count, by: 4) {
+            guard !Task.isCancelled else { return }
+
+            let end = min(start + 4, conversations.count)
+            let batch = Array(conversations[start..<end])
+
+            let results: [(String, DiscordMessage?)] = await withTaskGroup(
+                of: (String, DiscordMessage?).self
+            ) { group in
+                for conversation in batch {
+                    group.addTask {
+                        let message = try? await client.lastMessage(
+                            channelID: conversation.id
+                        )
+                        return (conversation.id, message)
+                    }
+                }
+
+                var collected: [(String, DiscordMessage?)] = []
+                for await result in group {
+                    collected.append(result)
+                }
+                return collected
+            }
+
+            guard generation == connectGeneration, self.client != nil else { return }
+
+            for (channelID, message) in results {
+                guard let message else { continue }
+
+                if let existing = dmPreviews[channelID] {
+                    if DiscordSnowflake.isNewer(message.id, than: existing.id) {
+                        dmPreviews[channelID] = message
+                    }
+                } else {
+                    dmPreviews[channelID] = message
+                }
+            }
+        }
+    }
+
     func selectGuild(_ id: String?) {
         guard id != selectedGuildID else { return }
         selectedGuildID = id
-        guildConversations = []
+        guildSections = []
         channelError = nil
+        isLoadingChannels = false
+        messagesLoadedAt = [:]
     }
 
     func loadGuildChannels(id: String) async {
-        guard let client else { return }
+        guard let client, selectedGuildID == id else { return }
 
         isLoadingChannels = true
         channelError = nil
-        defer { isLoadingChannels = false }
+        defer {
+            if selectedGuildID == id {
+                isLoadingChannels = false
+            }
+        }
 
         do {
             let channels = try await client.guildChannels(guildID: id)
             guard selectedGuildID == id else { return }
 
-            let textChannels = channels
-                .filter { $0.type == 0 }
-                .sorted { ($0.position ?? 0) < ($1.position ?? 0) }
-
             let unreadStore = DiscordUnreadStore.shared
-            for channel in textChannels {
+            for channel in channels {
+                channelGuildCache[channel.id] = id
+            }
+            for channel in channels where channel.isTextBased {
+                unreadStore.setGuildID(id, for: channel.id)
                 if let lastMessageID = channel.lastMessageId {
                     unreadStore.seedBaselineIfMissing(lastMessageID, for: channel.id)
                 }
             }
 
-            guildConversations = textChannels.map(DiscordConversation.init(channel:))
+            guildSections = Self.makeSections(from: channels)
+            refreshUnreadSnapshot()
         } catch is CancellationError {
             return
         } catch {
@@ -134,25 +342,112 @@ final class DiscordSession: ObservableObject {
         }
     }
 
+    private static func makeSections(from channels: [DiscordChannel]) -> [DiscordChannelSection] {
+        let categories = channels
+            .filter(\.isCategory)
+            .sorted { ($0.position ?? 0) < ($1.position ?? 0) }
+
+        let categoryIDs = Set(categories.map(\.id))
+        let visible = channels.filter { channel in
+            channel.type == 0 ||
+            channel.type == 2 ||
+            channel.type == 5 ||
+            channel.type == 13 ||
+            channel.type == 15 ||
+            channel.type == 16
+        }
+
+        func entry(_ channel: DiscordChannel) -> DiscordChannelEntry {
+            DiscordChannelEntry(
+                conversation: DiscordConversation(channel: channel),
+                type: channel.type
+            )
+        }
+
+        var sections: [DiscordChannelSection] = []
+
+        let uncategorized = visible
+            .filter { channel in
+                guard let parentID = channel.parentId else { return true }
+                return !categoryIDs.contains(parentID)
+            }
+            .sorted { ($0.position ?? 0) < ($1.position ?? 0) }
+
+        if !uncategorized.isEmpty {
+            sections.append(
+                DiscordChannelSection(
+                    id: "uncategorized",
+                    title: nil,
+                    position: -1,
+                    channels: uncategorized.map(entry)
+                )
+            )
+        }
+
+        for category in categories {
+            let children = visible
+                .filter { $0.parentId == category.id }
+                .sorted { ($0.position ?? 0) < ($1.position ?? 0) }
+
+            guard !children.isEmpty else { continue }
+
+            sections.append(
+                DiscordChannelSection(
+                    id: category.id,
+                    title: category.name ?? "Category",
+                    position: category.position ?? 0,
+                    channels: children.map(entry)
+                )
+            )
+        }
+
+        return sections
+    }
+
     func loadMessages(for conversation: DiscordConversation) async {
         guard let client else { return }
 
         let channelID = conversation.id
+
+        if let loadedAt = messagesLoadedAt[channelID],
+           Date().timeIntervalSince(loadedAt) < 5,
+           messagesByChannel[channelID] != nil {
+            return
+        }
+
         guard !loadingMessageIDs.contains(channelID) else { return }
 
-        loadingMessageIDs = loadingMessageIDs.union([channelID])
+        loadingMessageIDs.insert(channelID)
         messageErrors[channelID] = nil
-        defer { loadingMessageIDs = loadingMessageIDs.subtracting([channelID]) }
+        defer { loadingMessageIDs.remove(channelID) }
 
         do {
-            let messages = try await client.messages(channelID: channelID, limit: 50)
-            messagesByChannel[channelID] = Array(messages.reversed())
+            let fetched = try await client.messages(channelID: channelID, limit: 50)
+            guard self.client != nil else { return }
 
-            if let latestMessageID = messages.first?.id ?? conversation.lastMessageID {
+            let chronological = Array(fetched.reversed())
+            let existing = messagesByChannel[channelID] ?? []
+            messagesByChannel[channelID] = Self.mergeMessages(
+                existing: existing,
+                fetched: chronological
+            )
+            messagesLoadedAt[channelID] = Date()
+
+            if let latest = fetched.first ?? chronological.last {
+                if conversation.kind != .textChannel {
+                    dmPreviews[channelID] = latest
+                }
                 DiscordUnreadStore.shared.markSeen(
                     channelID: channelID,
-                    lastMessageID: latestMessageID
+                    lastMessageID: latest.id
                 )
+                refreshUnreadSnapshot()
+            } else if let lastMessageID = conversation.lastMessageID {
+                DiscordUnreadStore.shared.markSeen(
+                    channelID: channelID,
+                    lastMessageID: lastMessageID
+                )
+                refreshUnreadSnapshot()
             }
         } catch is CancellationError {
             return
@@ -161,6 +456,37 @@ final class DiscordSession: ObservableObject {
                 return
             }
             messageErrors[channelID] = error.localizedDescription
+        }
+    }
+
+    private static func mergeMessages(
+        existing: [DiscordMessage],
+        fetched: [DiscordMessage]
+    ) -> [DiscordMessage] {
+        var byID: [String: DiscordMessage] = [:]
+
+        for message in fetched {
+            byID[message.id] = message
+        }
+
+        for message in existing {
+            if var current = byID[message.id] {
+                if let reactions = message.reactions {
+                    current.reactions = reactions
+                }
+                byID[message.id] = current
+            } else {
+                byID[message.id] = message
+            }
+        }
+
+        return byID.values.sorted { lhs, rhs in
+            let lhsKey = DiscordSnowflake.sortKey(lhs.id)
+            let rhsKey = DiscordSnowflake.sortKey(rhs.id)
+            if lhsKey != rhsKey {
+                return lhsKey < rhsKey
+            }
+            return lhs.timestamp < rhs.timestamp
         }
     }
 
@@ -182,14 +508,27 @@ final class DiscordSession: ObservableObject {
                 replyToMessageID: replyTarget?.id,
                 attachment: attachment
             )
+
             var current = messagesByChannel[channelID] ?? []
-            current.append(message)
+            if let index = current.firstIndex(where: { $0.id == message.id }) {
+                current[index] = message
+            } else {
+                current.append(message)
+            }
             messagesByChannel[channelID] = current
+            messagesLoadedAt[channelID] = Date()
             messageErrors[channelID] = nil
+
+            if conversation.kind != .textChannel {
+                dmPreviews[channelID] = message
+                moveDMToTop(channelID)
+            }
+
             DiscordUnreadStore.shared.markSeen(
                 channelID: channelID,
                 lastMessageID: message.id
             )
+            refreshUnreadSnapshot()
             return true
         } catch {
             messageErrors[channelID] = error.localizedDescription
@@ -202,7 +541,8 @@ final class DiscordSession: ObservableObject {
         on message: DiscordMessage,
         in conversation: DiscordConversation
     ) async -> Bool {
-        guard !emoji.isEmpty, let client else { return false }
+        let trimmed = emoji.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let client else { return false }
 
         let channelID = conversation.id
         guard var currentMessages = messagesByChannel[channelID],
@@ -212,13 +552,13 @@ final class DiscordSession: ObservableObject {
 
         let originalReactions = currentMessages[index].reactions
         let isRemoving = originalReactions?.first(where: {
-            $0.emoji.apiValue == emoji
+            $0.emoji.apiValue == trimmed
         })?.me == true
 
         var updatedReactions = originalReactions ?? []
 
         if let reactionIndex = updatedReactions.firstIndex(where: {
-            $0.emoji.apiValue == emoji
+            $0.emoji.apiValue == trimmed
         }) {
             if isRemoving {
                 updatedReactions[reactionIndex].count -= 1
@@ -235,7 +575,7 @@ final class DiscordSession: ObservableObject {
                 DiscordReaction(
                     count: 1,
                     me: true,
-                    emoji: DiscordEmoji(id: nil, name: emoji)
+                    emoji: Self.parsedEmoji(trimmed)
                 )
             )
         }
@@ -251,13 +591,13 @@ final class DiscordSession: ObservableObject {
                 try await client.removeReaction(
                     channelID: channelID,
                     messageID: message.id,
-                    emoji: emoji
+                    emoji: trimmed
                 )
             } else {
                 try await client.addReaction(
                     channelID: channelID,
                     messageID: message.id,
-                    emoji: emoji
+                    emoji: trimmed
                 )
             }
             return true
@@ -272,6 +612,18 @@ final class DiscordSession: ObservableObject {
             messageErrors[channelID] = error.localizedDescription
             return false
         }
+    }
+
+    private static func parsedEmoji(_ value: String) -> DiscordEmoji {
+        let parts = value.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
+        if parts.count == 2 {
+            let name = String(parts[0])
+            let id = String(parts[1])
+            if !name.isEmpty, !id.isEmpty, UInt64(id) != nil {
+                return DiscordEmoji(id: id, name: name)
+            }
+        }
+        return DiscordEmoji(id: nil, name: value)
     }
 
     func openConversation(for route: DiscordNotificationRoute) async -> DiscordConversation? {
@@ -295,17 +647,25 @@ final class DiscordSession: ObservableObject {
         } else {
             do {
                 let dmChannels = try await client.dmChannels()
-                dmConversations = dmChannels.compactMap { DiscordConversation(dm: $0) }
+                dmConversations = dmChannels
+                    .compactMap { DiscordConversation(dm: $0) }
+                    .sorted { lhs, rhs in
+                        DiscordSnowflake.sortKey(lhs.lastMessageID ?? "0") >
+                            DiscordSnowflake.sortKey(rhs.lastMessageID ?? "0")
+                    }
                 for dmChannel in dmChannels {
-                    guard let conversation = DiscordConversation(dm: dmChannel),
-                          let lastMessageID = dmChannel.lastMessageId else {
+                    guard let conversation = DiscordConversation(dm: dmChannel) else {
                         continue
                     }
-                    DiscordUnreadStore.shared.seedBaselineIfMissing(
-                        lastMessageID,
-                        for: conversation.id
-                    )
+                    DiscordUnreadStore.shared.setGuildID(nil, for: conversation.id)
+                    if let lastMessageID = dmChannel.lastMessageId {
+                        DiscordUnreadStore.shared.seedBaselineIfMissing(
+                            lastMessageID,
+                            for: conversation.id
+                        )
+                    }
                 }
+                refreshUnreadSnapshot()
                 resolved = dmConversations.first(where: { $0.id == route.channelID })
             } catch {
                 resolved = nil
@@ -320,6 +680,141 @@ final class DiscordSession: ObservableObject {
 
         startLiveGatewayIfNeeded()
         await loadMessages(for: conversation)
+        return conversation
+    }
+
+    func joinInvite(_ input: String) async throws -> String {
+        guard let code = Self.inviteCode(from: input) else {
+            throw DiscordSessionError.invalidInvite
+        }
+        guard let client else {
+            throw DiscordSessionError.notConnected
+        }
+
+        let invite = try await client.joinInvite(code: code)
+        guilds = try await client.guilds()
+
+        if let guildID = invite.guild?.id {
+            if selectedGuildID != guildID {
+                selectGuild(guildID)
+            }
+            await loadGuildChannels(id: guildID)
+        }
+
+        return invite.guild?.name ?? "the server"
+    }
+
+    private static func inviteCode(from input: String) -> String? {
+        var value = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty else { return nil }
+
+        let prefixes = [
+            "discord.gg/",
+            "discord.com/invite/",
+            "discordapp.com/invite/"
+        ]
+
+        for prefix in prefixes {
+            if let range = value.range(of: prefix, options: .caseInsensitive) {
+                value = String(value[range.upperBound...])
+                break
+            }
+        }
+
+        if let queryIndex = value.firstIndex(of: "?") {
+            value = String(value[..<queryIndex])
+        }
+        if let hashIndex = value.firstIndex(of: "#") {
+            value = String(value[..<hashIndex])
+        }
+
+        value = value.trimmingCharacters(in: CharacterSet(charactersIn: "/ "))
+        return value.isEmpty ? nil : value
+    }
+
+    func loadFriends() async throws -> [DiscordUser] {
+        guard let client else {
+            throw DiscordSessionError.notConnected
+        }
+
+        let relationships = try await client.relationships()
+        var seen = Set<String>()
+
+        return relationships
+            .filter(\.isFriend)
+            .compactMap { relationship -> DiscordUser? in
+                guard let user = relationship.user, seen.insert(user.id).inserted else {
+                    return nil
+                }
+                return user
+            }
+            .sorted { lhs, rhs in
+                lhs.displayName.localizedCaseInsensitiveCompare(rhs.displayName) == .orderedAscending
+            }
+    }
+
+    func sendFriendRequest(_ username: String) async throws {
+        let trimmed = username
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "@"))
+
+        guard !trimmed.isEmpty else {
+            throw DiscordSessionError.emptyUsername
+        }
+        guard let client else {
+            throw DiscordSessionError.notConnected
+        }
+
+        try await client.sendFriendRequest(username: trimmed)
+    }
+
+    func createInvite(channelID: String) async throws -> String {
+        guard let client else {
+            throw DiscordSessionError.notConnected
+        }
+
+        let invite = try await client.createInvite(channelID: channelID)
+        return invite.code
+    }
+
+    func loadScheduledEvents(guildID: String) async throws -> [DiscordScheduledEvent] {
+        guard let client else {
+            throw DiscordSessionError.notConnected
+        }
+
+        let events = try await client.scheduledEvents(guildID: guildID)
+        return events.sorted { lhs, rhs in
+            lhs.scheduledStartTime < rhs.scheduledStartTime
+        }
+    }
+
+    func startDirectMessage(with friend: DiscordUser) async throws -> DiscordConversation {
+        guard let client else {
+            throw DiscordSessionError.notConnected
+        }
+
+        let channel = try await client.createDM(recipientID: friend.id)
+
+        let conversation: DiscordConversation
+        if let existing = dmConversations.first(where: { $0.id == channel.id }) {
+            conversation = existing
+        } else if let resolved = DiscordConversation(dm: channel),
+                  resolved.title != "Direct Message" {
+            conversation = resolved
+        } else {
+            conversation = DiscordConversation(
+                directMessageID: channel.id,
+                recipient: friend
+            )
+        }
+
+        if let index = dmConversations.firstIndex(where: { $0.id == conversation.id }) {
+            dmConversations.remove(at: index)
+        }
+        dmConversations.insert(conversation, at: 0)
+        DiscordUnreadStore.shared.setGuildID(nil, for: conversation.id)
+        refreshUnreadSnapshot()
+
         return conversation
     }
 
@@ -386,31 +881,94 @@ final class DiscordSession: ObservableObject {
         graceBackgroundTaskID = .invalid
     }
 
-    func setActiveChannel(_ channelID: String) {
-        activeChannelID = channelID
+    func setApplicationActive(_ active: Bool) {
+        guard isApplicationActive != active else { return }
+        isApplicationActive = active
+
+        guard active else { return }
+
+        refreshUnreadSnapshot()
+
+        if let conversation = activeConversation {
+            if let lastMessageID = messagesByChannel[conversation.id]?.last?.id {
+                DiscordUnreadStore.shared.markSeen(
+                    channelID: conversation.id,
+                    lastMessageID: lastMessageID
+                )
+            }
+            clearDeliveredNotifications(for: conversation.id)
+            refreshUnreadSnapshot()
+
+            Task { [weak self] in
+                await self?.loadMessages(for: conversation)
+            }
+        }
+    }
+
+    func setActiveChannel(_ conversation: DiscordConversation) {
+        activeChannelID = conversation.id
+        activeConversation = conversation
+        clearDeliveredNotifications(for: conversation.id)
+    }
+
+    private func clearDeliveredNotifications(for channelID: String) {
+        let center = UNUserNotificationCenter.current()
+
+        center.getDeliveredNotifications { notifications in
+            let identifiers = notifications
+                .filter { notification in
+                    (notification.request.content.userInfo["channelID"] as? String) == channelID
+                }
+                .map(\.request.identifier)
+
+            guard !identifiers.isEmpty else { return }
+            center.removeDeliveredNotifications(withIdentifiers: identifiers)
+        }
     }
 
     func clearActiveChannel(_ channelID: String) {
         if activeChannelID == channelID {
             activeChannelID = nil
+            activeConversation = nil
         }
     }
 
     private func handleGatewayMessage(_ message: DiscordMessage) {
         let channelID = message.channelId
-        let isActiveChannel = activeChannelID == channelID
+        let isViewingChannel = activeChannelID == channelID
+        let isActivelyViewing = isViewingChannel && isApplicationActive
         let isOwnMessage = message.author.id == user?.id
+        let isDirectMessage = dmConversations.contains(where: { $0.id == channelID })
+        let guildID: String? = isDirectMessage ? nil : (
+            guildConversations.first(where: { $0.id == channelID })?.guildID ??
+            channelGuildCache[channelID] ??
+            DiscordUnreadStore.shared.guildID(forChannel: channelID)
+        )
 
         if var existing = messagesByChannel[channelID] {
-            if !existing.contains(where: { $0.id == message.id }) {
+            if let index = existing.firstIndex(where: { $0.id == message.id }) {
+                existing[index] = message
+            } else {
                 existing.append(message)
-                messagesByChannel[channelID] = existing
             }
-        } else if isActiveChannel {
+            messagesByChannel[channelID] = existing
+        } else if isViewingChannel {
             messagesByChannel[channelID] = [message]
         }
 
-        if isActiveChannel {
+        if isDirectMessage {
+            if let existing = dmPreviews[channelID] {
+                if DiscordSnowflake.isNewer(message.id, than: existing.id) {
+                    dmPreviews[channelID] = message
+                    moveDMToTop(channelID)
+                }
+            } else {
+                dmPreviews[channelID] = message
+                moveDMToTop(channelID)
+            }
+        }
+
+        if isActivelyViewing {
             DiscordUnreadStore.shared.markSeen(
                 channelID: channelID,
                 lastMessageID: message.id
@@ -418,10 +976,49 @@ final class DiscordSession: ObservableObject {
         } else if isOwnMessage {
             DiscordUnreadStore.shared.setBaseline(message.id, for: channelID)
         } else {
+            DiscordUnreadStore.shared.setGuildID(guildID ?? "unknown", for: channelID)
             DiscordUnreadStore.shared.setBaseline(message.id, for: channelID)
             DiscordUnreadStore.shared.addUnread(count: 1, channelID: channelID)
             DiscordUnreadStore.shared.updateBadge()
+
+            if !isApplicationActive,
+               let conversation = activeConversationForNotifications(channelID) {
+                let guildName = conversation.guildID.flatMap { id in
+                    guilds.first(where: { $0.id == id })?.name
+                }
+                Task {
+                    await DiscordBackgroundNotifications.schedule(
+                        messages: [message],
+                        conversation: conversation,
+                        guildName: guildName
+                    )
+                }
+            }
         }
+
+        refreshUnreadSnapshot()
+    }
+
+    private func activeConversationForNotifications(
+        _ channelID: String
+    ) -> DiscordConversation? {
+        if let active = activeConversation, active.id == channelID {
+            return active
+        }
+        if let dm = dmConversations.first(where: { $0.id == channelID }) {
+            return dm
+        }
+        return guildConversations.first(where: { $0.id == channelID })
+    }
+
+    private func moveDMToTop(_ channelID: String) {
+        guard let index = dmConversations.firstIndex(where: { $0.id == channelID }),
+              index != 0 else {
+            return
+        }
+
+        let conversation = dmConversations.remove(at: index)
+        dmConversations.insert(conversation, at: 0)
     }
 
     func messages(for channelID: String) -> [DiscordMessage] {

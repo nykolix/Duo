@@ -19,6 +19,8 @@ enum DiscordAPIError: LocalizedError {
                 return "Discord rejected that token. Make sure it’s a user token, not a bot token."
             case 403:
                 return message ?? "Discord denied access to that content."
+            case 404:
+                return message ?? "That Discord item doesn’t exist anymore."
             case 429:
                 return "Discord is rate limiting requests. Try again in a moment."
             default:
@@ -46,12 +48,17 @@ enum DiscordAPIError: LocalizedError {
 
 private struct DiscordErrorPayload: Decodable {
     let message: String
+    let retryAfter: Double?
+
+    private enum CodingKeys: String, CodingKey {
+        case message
+        case retryAfter = "retry_after"
+    }
 }
 
-final class DiscordAPIClient {
+final class DiscordAPIClient: @unchecked Sendable {
     private let token: String
     private let session: URLSession
-    private let decoder = JSONDecoder()
 
     var authToken: String {
         token
@@ -67,7 +74,10 @@ final class DiscordAPIClient {
     }
 
     func guilds() async throws -> [DiscordGuild] {
-        try await request("users/@me/guilds")
+        try await request(
+            "users/@me/guilds",
+            query: [URLQueryItem(name: "with_counts", value: "true")]
+        )
     }
 
     func dmChannels() async throws -> [DiscordDMChannel] {
@@ -83,6 +93,14 @@ final class DiscordAPIClient {
             "channels/\(channelID)/messages",
             query: [URLQueryItem(name: "limit", value: String(limit))]
         )
+    }
+
+    func lastMessage(channelID: String) async throws -> DiscordMessage? {
+        let messages: [DiscordMessage] = try await request(
+            "channels/\(channelID)/messages",
+            query: [URLQueryItem(name: "limit", value: "1")]
+        )
+        return messages.first
     }
 
     func sendMessage(
@@ -193,6 +211,76 @@ final class DiscordAPIClient {
         )
     }
 
+    func joinInvite(code: String) async throws -> DiscordInviteCode {
+        try await request(
+            "invites/\(code)",
+            method: "POST",
+            body: [:]
+        )
+    }
+
+    func resolveInvite(code: String) async throws -> DiscordInviteCode {
+        try await request(
+            "invites/\(code)",
+            query: [
+                URLQueryItem(name: "with_counts", value: "true"),
+                URLQueryItem(name: "with_expiration", value: "true")
+            ]
+        )
+    }
+
+    func createInvite(channelID: String) async throws -> DiscordInviteCode {
+        try await request(
+            "channels/\(channelID)/invites",
+            method: "POST",
+            body: [
+                "max_age": 86400,
+                "max_uses": 0,
+                "temporary": false,
+                "unique": false
+            ]
+        )
+    }
+
+    func relationships() async throws -> [DiscordRelationship] {
+        try await request("users/@me/relationships")
+    }
+
+    func sendFriendRequest(username: String) async throws {
+        var payload: [String: Any] = [:]
+
+        if let hashIndex = username.lastIndex(of: "#") {
+            let name = String(username[..<hashIndex])
+            let discriminator = String(username[username.index(after: hashIndex)...])
+            payload["username"] = name
+            payload["discriminator"] = discriminator.isEmpty ? "0" : discriminator
+        } else {
+            payload["username"] = username
+            payload["discriminator"] = "0"
+        }
+
+        try await requestEmpty(
+            "users/@me/relationships",
+            method: "POST",
+            body: payload
+        )
+    }
+
+    func createDM(recipientID: String) async throws -> DiscordDMChannel {
+        try await request(
+            "users/@me/channels",
+            method: "POST",
+            body: ["recipient_id": recipientID]
+        )
+    }
+
+    func scheduledEvents(guildID: String) async throws -> [DiscordScheduledEvent] {
+        try await request(
+            "guilds/\(guildID)/scheduled-events",
+            query: [URLQueryItem(name: "with_user_count", value: "true")]
+        )
+    }
+
     private func encodeEmoji(_ emoji: String) throws -> String {
         var allowed = CharacterSet.urlPathAllowed
         allowed.remove(charactersIn: "/:")
@@ -221,7 +309,7 @@ final class DiscordAPIClient {
         )
 
         do {
-            return try decoder.decode(T.self, from: data)
+            return try JSONDecoder().decode(T.self, from: data)
         } catch {
             throw DiscordAPIError.decoding(error)
         }
@@ -261,37 +349,50 @@ final class DiscordAPIClient {
         var request = URLRequest(url: url)
         request.httpMethod = method
         request.setValue(token, forHTTPHeaderField: "Authorization")
-        request.setValue(contentType, forHTTPHeaderField: "Content-Type")
         request.setValue("Duo/1.0 (iOS)", forHTTPHeaderField: "User-Agent")
 
         if let rawBody {
             request.httpBody = rawBody
+            request.setValue(contentType, forHTTPHeaderField: "Content-Type")
         } else if let body {
             do {
                 request.httpBody = try JSONSerialization.data(withJSONObject: body)
             } catch {
                 throw DiscordAPIError.network(error)
             }
+            request.setValue(contentType, forHTTPHeaderField: "Content-Type")
         }
 
-        let data: Data
-        let response: URLResponse
+        var attempt = 0
+        while true {
+            let data: Data
+            let response: URLResponse
 
-        do {
-            (data, response) = try await session.data(for: request)
-        } catch {
-            throw DiscordAPIError.network(error)
+            do {
+                (data, response) = try await session.data(for: request)
+            } catch {
+                throw DiscordAPIError.network(error)
+            }
+
+            guard let http = response as? HTTPURLResponse else {
+                throw DiscordAPIError.invalidResponse
+            }
+
+            if http.statusCode == 429, attempt == 0 {
+                let payload = try? JSONDecoder().decode(DiscordErrorPayload.self, from: data)
+                let delay = min(max(payload?.retryAfter ?? 1, 0), 5)
+
+                attempt += 1
+                try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                continue
+            }
+
+            guard (200..<300).contains(http.statusCode) else {
+                let message = (try? JSONDecoder().decode(DiscordErrorPayload.self, from: data))?.message
+                throw DiscordAPIError.http(http.statusCode, message)
+            }
+
+            return data
         }
-
-        guard let http = response as? HTTPURLResponse else {
-            throw DiscordAPIError.invalidResponse
-        }
-
-        guard (200..<300).contains(http.statusCode) else {
-            let message = (try? decoder.decode(DiscordErrorPayload.self, from: data))?.message
-            throw DiscordAPIError.http(http.statusCode, message)
-        }
-
-        return data
     }
 }

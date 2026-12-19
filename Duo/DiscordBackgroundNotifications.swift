@@ -71,7 +71,7 @@ enum DiscordBackgroundNotifications {
         messages: [DiscordMessage],
         latest: DiscordMessage
     ) -> String {
-        let content = latest.content.trimmingCharacters(in: .whitespacesAndNewlines)
+        let content = latest.previewText
 
         if messages.count > 1 {
             if content.isEmpty {

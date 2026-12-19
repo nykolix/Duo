@@ -4,17 +4,40 @@ enum DiscordConfig {
     static let userTokenKey = "DISCORD_USER_TOKEN"
 }
 
+struct DiscordPrimaryGuild: Codable, Hashable {
+    let identityGuildID: String?
+    let identityEnabled: Bool?
+    let tag: String?
+    let badge: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case identityGuildID = "identity_guild_id"
+        case identityEnabled = "identity_enabled"
+        case tag
+        case badge
+    }
+
+    var displayTag: String? {
+        guard let tag, !tag.isEmpty else { return nil }
+        return tag
+    }
+}
+
 struct DiscordUser: Codable, Identifiable, Hashable {
     let id: String
     let username: String
     let globalName: String?
     let avatar: String?
+    let bot: Bool?
+    let primaryGuild: DiscordPrimaryGuild?
 
     private enum CodingKeys: String, CodingKey {
         case id
         case username
         case globalName = "global_name"
         case avatar
+        case bot
+        case primaryGuild = "primary_guild"
     }
 
     var displayName: String {
@@ -33,9 +56,37 @@ struct DiscordGuild: Codable, Identifiable, Hashable {
     let id: String
     let name: String
     let icon: String?
+    let banner: String?
+    let description: String?
+    let features: [String]?
+    let approximateMemberCount: Int?
+    let approximatePresenceCount: Int?
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case name
+        case icon
+        case banner
+        case description
+        case features
+        case approximateMemberCount = "approximate_member_count"
+        case approximatePresenceCount = "approximate_presence_count"
+    }
 
     var iconURL: URL? {
         DiscordCDN.guildIconURL(for: self)
+    }
+
+    var bannerURL: URL? {
+        DiscordCDN.guildBannerURL(for: self)
+    }
+
+    var isVerified: Bool {
+        features?.contains("VERIFIED") == true
+    }
+
+    var isCommunity: Bool {
+        features?.contains("COMMUNITY") == true
     }
 }
 
@@ -44,6 +95,7 @@ struct DiscordDMChannel: Codable, Identifiable, Hashable {
     let type: Int
     let recipients: [DiscordUser]?
     let name: String?
+    let icon: String?
     let lastMessageId: String?
 
     private enum CodingKeys: String, CodingKey {
@@ -51,6 +103,7 @@ struct DiscordDMChannel: Codable, Identifiable, Hashable {
         case type
         case recipients
         case name
+        case icon
         case lastMessageId = "last_message_id"
     }
 }
@@ -60,6 +113,7 @@ struct DiscordChannel: Codable, Identifiable, Hashable {
     let type: Int
     let name: String?
     let guildId: String?
+    let parentId: String?
     let position: Int?
     let lastMessageId: String?
 
@@ -68,8 +122,25 @@ struct DiscordChannel: Codable, Identifiable, Hashable {
         case type
         case name
         case guildId = "guild_id"
+        case parentId = "parent_id"
         case position
         case lastMessageId = "last_message_id"
+    }
+
+    var isTextBased: Bool {
+        type == 0 || type == 5
+    }
+
+    var isVoice: Bool {
+        type == 2 || type == 13
+    }
+
+    var isCategory: Bool {
+        type == 4
+    }
+
+    var isForum: Bool {
+        type == 15 || type == 16
     }
 }
 
@@ -86,6 +157,11 @@ struct DiscordEmoji: Codable, Hashable {
             return "\(name):\(id)"
         }
         return name ?? ""
+    }
+
+    var imageURL: URL? {
+        guard let id, !id.isEmpty else { return nil }
+        return URL(string: "https://cdn.discordapp.com/emojis/\(id).png?size=48")
     }
 }
 
@@ -139,6 +215,40 @@ struct DiscordPendingAttachment {
     let mimeType: String
 }
 
+struct DiscordMessageReference: Codable, Hashable {
+    let type: Int?
+    let messageID: String?
+    let channelID: String?
+    let guildID: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case type
+        case messageID = "message_id"
+        case channelID = "channel_id"
+        case guildID = "guild_id"
+    }
+}
+
+struct DiscordMessagePreview: Codable, Hashable {
+    let id: String
+    let content: String
+    let author: DiscordUser
+    let attachments: [DiscordAttachment]?
+
+    var previewText: String {
+        let trimmed = content
+            .replacingOccurrences(of: "\n", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty {
+            return trimmed
+        }
+        if let attachments, !attachments.isEmpty {
+            return attachments.contains(where: { $0.isImage }) ? "Photo" : "Attachment"
+        }
+        return ""
+    }
+}
+
 struct DiscordMessage: Codable, Identifiable, Hashable {
     let id: String
     let channelId: String
@@ -147,6 +257,8 @@ struct DiscordMessage: Codable, Identifiable, Hashable {
     let author: DiscordUser
     var reactions: [DiscordReaction]?
     let attachments: [DiscordAttachment]?
+    let messageReference: DiscordMessageReference?
+    let referencedMessage: DiscordMessagePreview?
 
     private enum CodingKeys: String, CodingKey {
         case id
@@ -156,6 +268,46 @@ struct DiscordMessage: Codable, Identifiable, Hashable {
         case author
         case reactions
         case attachments
+        case messageReference = "message_reference"
+        case referencedMessage = "referenced_message"
+    }
+
+    var date: Date? {
+        DiscordTimestamp.date(from: timestamp)
+    }
+
+    var previewText: String {
+        let trimmed = content.discordSanitizedText
+            .replacingOccurrences(of: "\n", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if !trimmed.isEmpty {
+            return trimmed
+        }
+
+        if let attachments, !attachments.isEmpty {
+            if attachments.contains(where: { $0.isImage }) {
+                return "Photo"
+            }
+            return attachments.first?.filename ?? "Attachment"
+        }
+
+        return ""
+    }
+
+    func listPreview(currentUserID: String?, conversation: DiscordConversation) -> String {
+        let text = previewText
+        guard !text.isEmpty else { return "" }
+
+        if let currentUserID, author.id == currentUserID {
+            return "You: \(text)"
+        }
+
+        if conversation.kind == .groupDM {
+            return "\(author.displayName): \(text)"
+        }
+
+        return text
     }
 }
 
@@ -174,6 +326,7 @@ struct DiscordConversation: Identifiable, Hashable {
     let symbol: String?
     let guildID: String?
     let lastMessageID: String?
+    let primaryTag: String?
 
     init?(dm: DiscordDMChannel) {
         guard dm.type == 1 || dm.type == 3 else { return nil }
@@ -190,14 +343,22 @@ struct DiscordConversation: Identifiable, Hashable {
             self.kind = .directMessage
             self.avatarURL = recipient?.avatarURL
             self.symbol = nil
+            self.primaryTag = recipient?.primaryGuild?.displayTag
         } else {
             let groupName = dm.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            self.title = groupName.isEmpty ? "Group DM" : groupName
             let names = recipients.map(\.displayName).joined(separator: ", ")
-            self.detail = names.isEmpty ? "Group DM" : names
+            let fallbackTitle = names.isEmpty ? "Group DM" : names
+
+            self.title = groupName.isEmpty ? fallbackTitle : groupName
+            self.detail = groupName.isEmpty ? "Group DM" : names
             self.kind = .groupDM
-            self.avatarURL = recipients.first?.avatarURL
+            if let icon = dm.icon, !icon.isEmpty {
+                self.avatarURL = DiscordCDN.dmIconURL(channelID: dm.id, icon: icon)
+            } else {
+                self.avatarURL = recipients.first?.avatarURL
+            }
             self.symbol = "person.2.fill"
+            self.primaryTag = nil
         }
     }
 
@@ -207,16 +368,30 @@ struct DiscordConversation: Identifiable, Hashable {
         self.detail = ""
         self.kind = .textChannel
         self.avatarURL = nil
-        self.symbol = "number"
+        self.symbol = channel.isTextBased ? "number" : "speaker.wave.2.fill"
         self.guildID = channel.guildId
         self.lastMessageID = channel.lastMessageId
+        self.primaryTag = nil
+    }
+
+    init(directMessageID: String, recipient: DiscordUser) {
+        self.id = directMessageID
+        self.title = recipient.displayName
+        self.detail = "Direct Message"
+        self.kind = .directMessage
+        self.avatarURL = recipient.avatarURL
+        self.symbol = nil
+        self.guildID = nil
+        self.lastMessageID = nil
+        self.primaryTag = recipient.primaryGuild?.displayTag
     }
 }
 
 enum DiscordCDN {
     static func avatarURL(for user: DiscordUser) -> URL? {
         if let avatar = user.avatar, !avatar.isEmpty {
-            return URL(string: "https://cdn.discordapp.com/avatars/\(user.id)/\(avatar).png?size=128")
+            let ext = avatar.hasPrefix("a_") ? "gif" : "png"
+            return URL(string: "https://cdn.discordapp.com/avatars/\(user.id)/\(avatar).\(ext)?size=256")
         }
 
         let index = ((UInt64(user.id) ?? 0) >> 22) % 6
@@ -225,7 +400,19 @@ enum DiscordCDN {
 
     static func guildIconURL(for guild: DiscordGuild) -> URL? {
         guard let icon = guild.icon, !icon.isEmpty else { return nil }
-        return URL(string: "https://cdn.discordapp.com/icons/\(guild.id)/\(icon).png?size=128")
+        let ext = icon.hasPrefix("a_") ? "gif" : "png"
+        return URL(string: "https://cdn.discordapp.com/icons/\(guild.id)/\(icon).\(ext)?size=256")
+    }
+
+    static func guildBannerURL(for guild: DiscordGuild) -> URL? {
+        guard let banner = guild.banner, !banner.isEmpty else { return nil }
+        let ext = banner.hasPrefix("a_") ? "gif" : "png"
+        return URL(string: "https://cdn.discordapp.com/banners/\(guild.id)/\(banner).\(ext)?size=1024")
+    }
+
+    static func dmIconURL(channelID: String, icon: String) -> URL? {
+        let ext = icon.hasPrefix("a_") ? "gif" : "png"
+        return URL(string: "https://cdn.discordapp.com/channel-icons/\(channelID)/\(icon).\(ext)?size=256")
     }
 }
 
@@ -249,15 +436,201 @@ enum DiscordTimestamp {
         return formatter
     }()
 
+    private static let dayFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.setLocalizedDateFormatFromTemplate("MMMMd yyyy")
+        return formatter
+    }()
+
+    private static let shortDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.setLocalizedDateFormatFromTemplate("MMMd yyyy")
+        return formatter
+    }()
+
+    private static let eventFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
+        return formatter
+    }()
+
+    static func date(from timestamp: String) -> Date? {
+        fractionalFormatter.date(from: timestamp) ?? plainFormatter.date(from: timestamp)
+    }
+
     static func shortTime(_ timestamp: String) -> String {
-        guard let date = fractionalFormatter.date(from: timestamp) ?? plainFormatter.date(from: timestamp) else {
-            return ""
-        }
+        guard let date = date(from: timestamp) else { return "" }
         return timeFormatter.string(from: date)
+    }
+
+    static func timestampLabel(_ timestamp: String) -> String {
+        guard let date = date(from: timestamp) else { return "" }
+        let time = timeFormatter.string(from: date)
+
+        if Calendar.current.isDateInToday(date) {
+            return "Today at \(time)"
+        }
+        if Calendar.current.isDateInYesterday(date) {
+            return "Yesterday at \(time)"
+        }
+
+        let day = shortDateFormatter.string(from: date)
+        return "\(day) \(time)"
+    }
+
+    static func dayLabel(_ date: Date) -> String {
+        if Calendar.current.isDateInToday(date) {
+            return "Today"
+        }
+        if Calendar.current.isDateInYesterday(date) {
+            return "Yesterday"
+        }
+        return dayFormatter.string(from: date)
+    }
+
+    static func relativeShort(_ timestamp: String) -> String {
+        guard let date = date(from: timestamp) else { return "" }
+        return relativeShort(date)
+    }
+
+    static func eventLabel(_ timestamp: String) -> String {
+        guard let date = date(from: timestamp) else { return "" }
+        return eventFormatter.string(from: date)
+    }
+
+    static func relativeShort(_ date: Date) -> String {
+        let seconds = max(0, Date().timeIntervalSince(date))
+
+        if seconds < 60 {
+            return "now"
+        }
+
+        let minutes = Int(seconds / 60)
+        if minutes < 60 {
+            return "\(minutes)m"
+        }
+
+        let hours = minutes / 60
+        if hours < 24 {
+            return "\(hours)h"
+        }
+
+        let days = hours / 24
+        if days < 7 {
+            return "\(days)d"
+        }
+        if days < 30 {
+            return "\(days / 7)w"
+        }
+        if days < 365 {
+            return "\(days / 30)mo"
+        }
+        return "\(days / 365)y"
     }
 }
 
+struct DiscordRelationship: Codable, Identifiable, Hashable {
+    let id: String
+    let type: Int
+    let user: DiscordUser?
+
+    var isFriend: Bool {
+        type == 1
+    }
+
+    var displayUser: DiscordUser? {
+        if let user {
+            return user
+        }
+        return nil
+    }
+}
+
+struct DiscordInviteCode: Codable {
+    let code: String
+    let guild: DiscordInviteGuild?
+    let approximateMemberCount: Int?
+
+    private enum CodingKeys: String, CodingKey {
+        case code
+        case guild
+        case approximateMemberCount = "approximate_member_count"
+    }
+}
+
+struct DiscordInviteGuild: Codable, Hashable {
+    let id: String
+    let name: String?
+    let icon: String?
+}
+
+struct DiscordScheduledEvent: Codable, Identifiable, Hashable {
+    let id: String
+    let name: String
+    let description: String?
+    let scheduledStartTime: String
+    let scheduledEndTime: String?
+    let status: Int?
+    let entityType: Int?
+    let location: String?
+    let channelId: String?
+    let entityMetadata: DiscordEventMetadata?
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case name
+        case description
+        case scheduledStartTime = "scheduled_start_time"
+        case scheduledEndTime = "scheduled_end_time"
+        case status
+        case entityType = "entity_type"
+        case location
+        case channelId = "channel_id"
+        case entityMetadata = "entity_metadata"
+    }
+
+    var locationText: String? {
+        if let location, !location.isEmpty {
+            return location
+        }
+        if let metadataLocation = entityMetadata?.location, !metadataLocation.isEmpty {
+            return metadataLocation
+        }
+        return nil
+    }
+}
+
+struct DiscordEventMetadata: Codable, Hashable {
+    let location: String?
+}
+
 extension String {
+    var discordSanitizedText: String {
+        var text = self
+        text = text.replacingOccurrences(
+            of: "<a?:([A-Za-z0-9_]+):\\d+>",
+            with: ":$1:",
+            options: .regularExpression
+        )
+        text = text.replacingOccurrences(
+            of: "<@!?\\d+>",
+            with: "@user",
+            options: .regularExpression
+        )
+        text = text.replacingOccurrences(
+            of: "<@&\\d+>",
+            with: "@role",
+            options: .regularExpression
+        )
+        text = text.replacingOccurrences(
+            of: "<#\\d+>",
+            with: "#channel",
+            options: .regularExpression
+        )
+        return text
+    }
+
     var discordInitials: String {
         let parts = split(whereSeparator: { $0.isWhitespace || $0 == "_" || $0 == "." }).prefix(2)
         let letters = parts.compactMap { $0.first }

@@ -8,6 +8,10 @@ enum DiscordSnowflake {
         }
         return candidate > baseline
     }
+
+    static func sortKey(_ id: String) -> UInt64 {
+        UInt64(id) ?? 0
+    }
 }
 
 final class DiscordUnreadStore {
@@ -18,6 +22,7 @@ final class DiscordUnreadStore {
     private let baselinesKey = "discord.unread.baselines"
     private let unreadCountsKey = "discord.unread.counts"
     private let currentUserIDKey = "discord.unread.currentUserID"
+    private let channelGuildsKey = "discord.unread.channelGuilds"
 
     private init() {}
 
@@ -31,6 +36,16 @@ final class DiscordUnreadStore {
         lock.lock()
         defer { lock.unlock() }
         return storedCounts().values.reduce(0, +)
+    }
+
+    var dmUnread: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        let counts = storedCounts()
+        let guilds = storedChannelGuilds()
+        return counts.reduce(0) { result, entry in
+            result + (guilds[entry.key] == nil ? entry.value : 0)
+        }
     }
 
     private func storedBaselines() -> [String: String] {
@@ -51,6 +66,11 @@ final class DiscordUnreadStore {
         }
     }
 
+    private func storedChannelGuilds() -> [String: String] {
+        let raw = defaults.dictionary(forKey: channelGuildsKey) ?? [:]
+        return raw.compactMapValues { $0 as? String }
+    }
+
     @discardableResult
     func activate(userID: String) -> Bool {
         var changedAccount = false
@@ -60,6 +80,7 @@ final class DiscordUnreadStore {
         if let previous, previous != userID {
             defaults.removeObject(forKey: baselinesKey)
             defaults.removeObject(forKey: unreadCountsKey)
+            defaults.removeObject(forKey: channelGuildsKey)
             changedAccount = true
         }
         defaults.set(userID, forKey: currentUserIDKey)
@@ -75,6 +96,49 @@ final class DiscordUnreadStore {
         lock.lock()
         defer { lock.unlock() }
         return storedBaselines()[channelID]
+    }
+
+    func unreadCount(for channelID: String) -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return storedCounts()[channelID] ?? 0
+    }
+
+    func hasUnread(channelID: String) -> Bool {
+        unreadCount(for: channelID) > 0
+    }
+
+    func guildUnreadCount(_ guildID: String) -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        let counts = storedCounts()
+        let guilds = storedChannelGuilds()
+        return counts.reduce(0) { result, entry in
+            result + (guilds[entry.key] == guildID ? entry.value : 0)
+        }
+    }
+
+    func guildID(forChannel channelID: String) -> String? {
+        lock.lock()
+        defer { lock.unlock() }
+        return storedChannelGuilds()[channelID]
+    }
+
+    func setGuildID(_ guildID: String?, for channelID: String) {
+        guard !channelID.isEmpty else { return }
+
+        lock.lock()
+        var values = storedChannelGuilds()
+        if let guildID, !guildID.isEmpty {
+            if values[channelID] != guildID {
+                values[channelID] = guildID
+                defaults.set(values, forKey: channelGuildsKey)
+            }
+        } else if values[channelID] != nil {
+            values.removeValue(forKey: channelID)
+            defaults.set(values, forKey: channelGuildsKey)
+        }
+        lock.unlock()
     }
 
     func seedBaselineIfMissing(_ lastMessageID: String, for channelID: String) {
@@ -126,8 +190,34 @@ final class DiscordUnreadStore {
         updateBadge()
     }
 
+    func snapshot() -> DiscordUnreadSnapshot {
+        lock.lock()
+        defer { lock.unlock() }
+        return DiscordUnreadSnapshot(
+            counts: storedCounts(),
+            channelGuilds: storedChannelGuilds()
+        )
+    }
+
     func updateBadge() {
         let count = totalUnread
         UNUserNotificationCenter.current().setBadgeCount(count) { _ in }
+    }
+}
+
+struct DiscordUnreadSnapshot {
+    let counts: [String: Int]
+    let channelGuilds: [String: String]
+
+    var dmUnread: Int {
+        counts.reduce(0) { result, entry in
+            result + (channelGuilds[entry.key] == nil ? entry.value : 0)
+        }
+    }
+
+    func guildUnread(_ guildID: String) -> Int {
+        counts.reduce(0) { result, entry in
+            result + (channelGuilds[entry.key] == guildID ? entry.value : 0)
+        }
     }
 }

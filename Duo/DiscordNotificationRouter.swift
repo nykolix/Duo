@@ -77,5 +77,6 @@ extension DiscordConversation {
             : (resolvedKind == .groupDM ? "person.2.fill" : nil)
         self.guildID = route.guildID
         self.lastMessageID = route.messageID
+        self.primaryTag = nil
     }
 }

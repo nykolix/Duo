@@ -24,16 +24,23 @@ struct DiscordRootView: View {
             await session.restoreIfNeeded()
 
             if scenePhase == .active {
+                session.setApplicationActive(true)
                 session.cancelOfflineGracePeriod()
+                session.refreshUnreadSnapshot()
                 session.startLiveGatewayIfNeeded()
+            } else if scenePhase == .background {
+                session.setApplicationActive(false)
             }
         }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .active:
+                session.setApplicationActive(true)
                 session.cancelOfflineGracePeriod()
+                session.refreshUnreadSnapshot()
                 session.startLiveGatewayIfNeeded()
             case .background:
+                session.setApplicationActive(false)
                 session.beginOfflineGracePeriod()
             case .inactive:
                 break
@@ -43,6 +50,8 @@ struct DiscordRootView: View {
         }
         .onChange(of: session.user?.id) { _, userID in
             guard userID != nil, scenePhase == .active else { return }
+            session.setApplicationActive(true)
+            session.refreshUnreadSnapshot()
             session.startLiveGatewayIfNeeded()
         }
     }

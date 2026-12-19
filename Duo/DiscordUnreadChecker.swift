@@ -71,6 +71,7 @@ enum DiscordUnreadChecker {
                 channelID: dm.id,
                 lastMessageID: dm.lastMessageId,
                 conversation: conversation,
+                guildID: nil,
                 guildName: nil,
                 client: client,
                 currentUserID: currentUserID
@@ -104,6 +105,7 @@ enum DiscordUnreadChecker {
                                     channelID: channel.id,
                                     lastMessageID: channel.lastMessageId,
                                     conversation: DiscordConversation(channel: channel),
+                                    guildID: guild.id,
                                     guildName: guild.name,
                                     client: client,
                                     currentUserID: currentUserID
@@ -124,13 +126,15 @@ enum DiscordUnreadChecker {
         channelID: String,
         lastMessageID: String?,
         conversation: DiscordConversation,
+        guildID: String?,
         guildName: String?,
         client: DiscordAPIClient,
         currentUserID: String
     ) async {
-        guard let lastMessageID, !lastMessageID.isEmpty else { return }
-
         let store = DiscordUnreadStore.shared
+        store.setGuildID(guildID, for: channelID)
+
+        guard let lastMessageID, !lastMessageID.isEmpty else { return }
 
         guard let baseline = store.baseline(for: channelID) else {
             store.seedBaselineIfMissing(lastMessageID, for: channelID)

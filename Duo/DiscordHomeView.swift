@@ -1,17 +1,50 @@
 import SwiftUI
+import UIKit
+import UserNotifications
 
 struct DiscordHomeView: View {
     @ObservedObject var session: DiscordSession
     @ObservedObject private var notificationRouter = DiscordNotificationRouter.shared
     @State private var path: [DiscordConversation] = []
+    @State private var showJoinSheet = false
+    @State private var showAccountSheet = false
+    @State private var showNotificationsSheet = false
 
     var body: some View {
         NavigationStack(path: $path) {
-            HStack(spacing: 0) {
-                DiscordServerRailView(session: session)
-                DiscordConversationListView(session: session)
+            ZStack(alignment: .bottom) {
+                DiscordTheme.rail.ignoresSafeArea()
+
+                HStack(spacing: 0) {
+                    DiscordServerRailView(
+                        session: session,
+                        onAddServer: { showJoinSheet = true }
+                    )
+                    .frame(width: 72)
+
+                    DiscordConversationPanel(
+                        session: session,
+                        openConversation: { conversation in
+                            path.append(conversation)
+                        }
+                    )
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(DiscordTheme.sidebar)
+                    .clipShape(DiscordPanelShape())
+                }
+                .ignoresSafeArea(edges: .bottom)
+
+                if let user = session.user {
+                    DiscordYouBar(
+                        session: session,
+                        user: user,
+                        onAccount: { showAccountSheet = true },
+                        onNotifications: { showNotificationsSheet = true }
+                    )
+                    .padding(.horizontal, 10)
+                    .padding(.bottom, 4)
+                }
             }
-            .background(DiscordTheme.rail.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: DiscordConversation.self) { conversation in
                 DiscordChatView(session: session, conversation: conversation)
@@ -32,6 +65,17 @@ struct DiscordHomeView: View {
                 await openPendingNotificationRoute()
             }
         }
+        .sheet(isPresented: $showJoinSheet) {
+            DiscordJoinServerSheet(session: session)
+        }
+        .sheet(isPresented: $showAccountSheet) {
+            if let user = session.user {
+                DiscordAccountSheet(session: session, user: user)
+            }
+        }
+        .sheet(isPresented: $showNotificationsSheet) {
+            DiscordNotificationsSheet()
+        }
     }
 
     @MainActor
@@ -46,63 +90,130 @@ struct DiscordHomeView: View {
 
 private struct DiscordServerRailView: View {
     @ObservedObject var session: DiscordSession
+    let onAddServer: () -> Void
 
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
-            VStack(spacing: 10) {
-                homeButton
-
-                if !session.guilds.isEmpty {
-                    Rectangle()
-                        .fill(DiscordTheme.divider)
-                        .frame(width: 32, height: 1)
-                        .padding(.vertical, 2)
+            VStack(spacing: 8) {
+                DiscordRailButton(
+                    selected: session.selectedGuildID == nil,
+                    unreadCount: session.dmUnread,
+                    label: "Direct Messages",
+                    action: { session.selectGuild(nil) }
+                ) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 15, style: .continuous)
+                            .fill(DiscordTheme.accent)
+                        Image(systemName: "bubble.left.fill")
+                            .font(.system(size: 24, weight: .bold))
+                            .foregroundStyle(.white)
+                    }
+                    .frame(width: 48, height: 48)
                 }
 
                 ForEach(session.guilds) { guild in
-                    Button {
-                        session.selectGuild(guild.id)
-                    } label: {
-                        DiscordGuildIcon(
-                            guild: guild,
-                            selected: session.selectedGuildID == guild.id
+                    DiscordRailButton(
+                        selected: session.selectedGuildID == guild.id,
+                        unreadCount: session.guildUnreadCount(guild.id),
+                        label: guild.name,
+                        action: { session.selectGuild(guild.id) }
+                    ) {
+                        DiscordGuildIconView(
+                            url: guild.iconURL,
+                            name: guild.name,
+                            size: 48,
+                            cornerRadius: 15
                         )
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(guild.name)
                 }
-            }
-            .padding(.vertical, 10)
-        }
-        .frame(width: 72)
-        .background(DiscordTheme.rail)
-    }
 
-    private var homeButton: some View {
-        Button {
-            session.selectGuild(nil)
-        } label: {
-            ZStack {
-                Circle()
-                    .fill(session.selectedGuildID == nil ? DiscordTheme.accent : DiscordTheme.sidebar)
-                Image(systemName: "bubble.left.and.bubble.right.fill")
-                    .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(session.selectedGuildID == nil ? Color.white : DiscordTheme.text)
+                Button(action: onAddServer) {
+                    Image(systemName: "plus")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(DiscordTheme.muted)
+                        .frame(width: 48, height: 48)
+                        .background(
+                            DiscordTheme.surface,
+                            in: RoundedRectangle(cornerRadius: 15, style: .continuous)
+                        )
+                        .frame(width: 72, height: 52)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Add a Server")
             }
-            .frame(width: 48, height: 48)
+            .padding(.top, 8)
+            .padding(.bottom, 104)
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Direct Messages")
+        .background(DiscordTheme.rail)
     }
 }
 
-private struct DiscordGuildIcon: View {
-    let guild: DiscordGuild
+private struct DiscordRailButton<Content: View>: View {
     let selected: Bool
+    let unreadCount: Int
+    let label: String
+    let action: () -> Void
+    let content: Content
+
+    init(
+        selected: Bool,
+        unreadCount: Int,
+        label: String,
+        action: @escaping () -> Void,
+        @ViewBuilder content: () -> Content
+    ) {
+        self.selected = selected
+        self.unreadCount = unreadCount
+        self.label = label
+        self.action = action
+        self.content = content()
+    }
+
+    var body: some View {
+        Button(action: action) {
+            ZStack(alignment: .leading) {
+                content
+                    .frame(width: 48, height: 48)
+                    .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+                    .overlay(alignment: .bottomTrailing) {
+                        if unreadCount > 0 {
+                            Text(unreadCount > 99 ? "99+" : "\(unreadCount)")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 5)
+                                .frame(minWidth: 20, minHeight: 20)
+                                .background(DiscordTheme.badge, in: Capsule())
+                                .offset(x: 6, y: 6)
+                        }
+                    }
+                    .frame(width: 72, height: 52)
+
+                if selected {
+                    Capsule()
+                        .fill(Color.white)
+                        .frame(width: 4, height: 36)
+                } else if unreadCount > 0 {
+                    Capsule()
+                        .fill(Color.white)
+                        .frame(width: 4, height: 10)
+                }
+            }
+            .frame(width: 72, height: 52)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+}
+
+struct DiscordGuildIconView: View {
+    let url: URL?
+    let name: String
+    let size: CGFloat
+    let cornerRadius: CGFloat
 
     var body: some View {
         ZStack {
-            if let url = guild.iconURL {
+            if let url {
                 AsyncImage(url: url) { phase in
                     if let image = phase.image {
                         image
@@ -116,168 +227,811 @@ private struct DiscordGuildIcon: View {
                 fallback
             }
         }
-        .frame(width: 48, height: 48)
-        .background(selected ? DiscordTheme.accent : DiscordTheme.sidebar)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(selected ? Color.white : Color.clear, lineWidth: 2)
-        )
+        .frame(width: size, height: size)
+        .background(DiscordTheme.surface)
+        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
     }
 
     private var fallback: some View {
-        Text(guild.name.discordInitials)
-            .font(.headline.weight(.semibold))
+        Text(name.discordInitials)
+            .font(.system(size: max(13, size * 0.32), weight: .bold))
             .foregroundStyle(DiscordTheme.text)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(DiscordTheme.surface)
     }
 }
 
-private struct DiscordConversationListView: View {
+private struct DiscordConversationPanel: View {
     @ObservedObject var session: DiscordSession
+    let openConversation: (DiscordConversation) -> Void
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            Rectangle()
-                .fill(DiscordTheme.divider)
-                .frame(height: 1)
-            content
-            if let user = session.user {
-                userFooter(user)
+        Group {
+            if let guild = session.selectedGuild {
+                DiscordGuildSidebarView(
+                    session: session,
+                    guild: guild,
+                    openConversation: openConversation
+                )
+            } else {
+                DiscordDirectMessagesSidebarView(
+                    session: session,
+                    openConversation: openConversation
+                )
             }
         }
         .background(DiscordTheme.sidebar)
     }
+}
 
-    private var header: some View {
-        HStack {
-            Text(session.selectedGuildID == nil ? "Messages" : (session.selectedGuildName ?? "Channels"))
-                .font(.title2.bold())
-                .foregroundStyle(DiscordTheme.text)
-                .lineLimit(1)
-            Spacer()
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 14)
-        .padding(.bottom, 12)
+private struct DiscordDirectMessagesSidebarView: View {
+    @ObservedObject var session: DiscordSession
+    let openConversation: (DiscordConversation) -> Void
+
+    @State private var isSearching = false
+    @State private var query = ""
+    @State private var showAddFriend = false
+    @State private var showNewMessage = false
+    @FocusState private var searchFocused: Bool
+
+    private var trimmedQuery: String {
+        query.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    @ViewBuilder
-    private var content: some View {
-        if session.isLoadingChannels {
-            VStack {
-                ProgressView()
-                    .tint(DiscordTheme.accent)
-                Spacer()
+    private var displayedConversations: [DiscordConversation] {
+        guard !trimmedQuery.isEmpty else { return session.dmConversations }
+
+        return session.dmConversations.filter { conversation in
+            if conversation.title.localizedCaseInsensitiveContains(trimmedQuery) {
+                return true
             }
-            .padding(.top, 28)
-        } else if let error = session.channelError {
-            VStack(spacing: 12) {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.title2)
-                    .foregroundStyle(DiscordTheme.danger)
-                Text(error)
-                    .font(.subheadline)
-                    .foregroundStyle(DiscordTheme.muted)
-                    .multilineTextAlignment(.center)
-                Button("Retry") {
-                    if let id = session.selectedGuildID {
-                        Task {
-                            await session.loadGuildChannels(id: id)
-                        }
-                    }
+
+            if let preview = session.preview(for: conversation) {
+                let text = preview.listPreview(
+                    currentUserID: session.user?.id,
+                    conversation: conversation
+                )
+                if text.localizedCaseInsensitiveContains(trimmedQuery) {
+                    return true
                 }
-                .buttonStyle(.bordered)
-                .tint(DiscordTheme.accent)
-                Spacer()
             }
-            .padding(24)
-        } else {
+
+            return conversation.detail.localizedCaseInsensitiveContains(trimmedQuery)
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+
             ScrollView {
                 LazyVStack(spacing: 2) {
-                    ForEach(session.visibleConversations) { conversation in
+                    ForEach(displayedConversations) { conversation in
                         NavigationLink(value: conversation) {
-                            DiscordConversationRow(conversation: conversation)
+                            DiscordDMRow(
+                                session: session,
+                                conversation: conversation,
+                                unread: session.unreadCount(for: conversation.id)
+                            )
                         }
                         .buttonStyle(.plain)
                     }
 
-                    if session.visibleConversations.isEmpty {
-                        Text(session.selectedGuildID == nil ? "No direct messages yet." : "No text channels here.")
+                    if displayedConversations.isEmpty {
+                        Text(trimmedQuery.isEmpty ? "No direct messages yet." : "No results found.")
                             .font(.subheadline)
                             .foregroundStyle(DiscordTheme.muted)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 12)
-                            .padding(.top, 18)
+                            .padding(.top, 24)
                     }
                 }
                 .padding(.horizontal, 8)
-                .padding(.vertical, 8)
+                .padding(.top, 2)
+                .padding(.bottom, 96)
+            }
+            .scrollDismissesKeyboard(.interactively)
+        }
+        .sheet(isPresented: $showAddFriend) {
+            DiscordAddFriendSheet(session: session)
+        }
+        .sheet(isPresented: $showNewMessage) {
+            DiscordNewMessageSheet(session: session) { conversation in
+                openConversation(conversation)
             }
         }
     }
 
-    private func userFooter(_ user: DiscordUser) -> some View {
-        HStack(spacing: 10) {
-            DiscordAvatar(url: user.avatarURL, name: user.displayName, size: 36)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(user.displayName)
-                    .font(.subheadline.weight(.semibold))
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Messages")
+                .font(.system(size: 24, weight: .bold))
+                .foregroundStyle(DiscordTheme.text)
+
+            if isSearching {
+                HStack(spacing: 10) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(DiscordTheme.subtle)
+
+                        TextField("Search", text: $query)
+                            .textFieldStyle(.plain)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .focused($searchFocused)
+                            .foregroundStyle(DiscordTheme.text)
+                            .tint(DiscordTheme.accent)
+
+                        if !query.isEmpty {
+                            Button {
+                                query = ""
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .foregroundStyle(DiscordTheme.subtle)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Clear search")
+                        }
+                    }
+                    .padding(.horizontal, 10)
+                    .frame(height: 40)
+                    .background(
+                        DiscordTheme.surface,
+                        in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    )
+
+                    Button("Cancel") {
+                        query = ""
+                        isSearching = false
+                        searchFocused = false
+                    }
+                    .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(DiscordTheme.text)
-                    .lineLimit(1)
-                Text("@\(user.username)")
-                    .font(.caption)
-                    .foregroundStyle(DiscordTheme.muted)
-                    .lineLimit(1)
+                }
+            } else {
+                HStack(spacing: 8) {
+                    Button {
+                        isSearching = true
+                        Task { @MainActor in
+                            try? await Task.sleep(nanoseconds: 60_000_000)
+                            searchFocused = true
+                        }
+                    } label: {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(DiscordTheme.text)
+                            .frame(width: 40, height: 40)
+                            .background(
+                                DiscordTheme.surface,
+                                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Search messages")
+
+                    Button {
+                        showAddFriend = true
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "person.fill.badge.plus")
+                                .font(.system(size: 15, weight: .semibold))
+                            Text("Add Friends")
+                                .font(.system(size: 15, weight: .semibold))
+                        }
+                        .foregroundStyle(DiscordTheme.text)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 40)
+                        .background(
+                            DiscordTheme.surface,
+                            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        )
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        showNewMessage = true
+                    } label: {
+                        Image(systemName: "plus")
+                            .font(.system(size: 19, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 40, height: 40)
+                            .background(
+                                DiscordTheme.accent,
+                                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("New Message")
+                }
             }
-            Spacer()
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(Color.black.opacity(0.18))
+        .padding(.horizontal, 16)
+        .padding(.top, 14)
+        .padding(.bottom, 8)
     }
 }
 
-private struct DiscordConversationRow: View {
+private struct DiscordDMRow: View {
+    @ObservedObject var session: DiscordSession
     let conversation: DiscordConversation
+    let unread: Int
+
+    private var previewText: String {
+        if let preview = session.preview(for: conversation) {
+            let text = preview.listPreview(
+                currentUserID: session.user?.id,
+                conversation: conversation
+            )
+            if !text.isEmpty {
+                return text
+            }
+        }
+        return conversation.detail
+    }
+
+    private var timestamp: String {
+        guard let preview = session.preview(for: conversation) else { return "" }
+        return DiscordTimestamp.relativeShort(preview.timestamp)
+    }
 
     var body: some View {
-        HStack(spacing: 12) {
-            if conversation.kind == .textChannel {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(DiscordTheme.chat)
-                    Image(systemName: "number")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(DiscordTheme.muted)
+        HStack(spacing: 10) {
+            Group {
+                if unread > 0 {
+                    Circle()
+                        .fill(Color.white)
+                        .frame(width: 8, height: 8)
                 }
-                .frame(width: 40, height: 40)
-            } else {
-                DiscordAvatar(
-                    url: conversation.avatarURL,
-                    name: conversation.title,
-                    size: 40
-                )
             }
+            .frame(width: 8)
+
+            DiscordAvatar(
+                url: conversation.avatarURL,
+                name: conversation.title,
+                size: 40
+            )
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(conversation.title)
-                    .font(.body.weight(.medium))
-                    .foregroundStyle(DiscordTheme.text)
-                    .lineLimit(1)
-                if !conversation.detail.isEmpty {
-                    Text(conversation.detail)
-                        .font(.caption)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(conversation.title)
+                        .font(.system(size: 16, weight: unread > 0 ? .bold : .medium))
+                        .foregroundStyle(DiscordTheme.text)
+                        .lineLimit(1)
+
+                    if let tag = conversation.primaryTag {
+                        DiscordTagBadge(tag: tag)
+                    }
+
+                    Spacer(minLength: 4)
+
+                    if !timestamp.isEmpty {
+                        Text(timestamp)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(
+                                unread > 0
+                                    ? DiscordTheme.text.opacity(0.85)
+                                    : DiscordTheme.subtle
+                            )
+                    }
+                }
+
+                if !previewText.isEmpty {
+                    Text(previewText)
+                        .font(.system(size: 15))
+                        .foregroundStyle(
+                            unread > 0
+                                ? DiscordTheme.text.opacity(0.85)
+                                : DiscordTheme.muted
+                        )
+                        .lineLimit(1)
+                }
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 7)
+        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+}
+
+struct DiscordTagBadge: View {
+    let tag: String
+
+    var body: some View {
+        Text(tag)
+            .font(.system(size: 11, weight: .bold))
+            .foregroundStyle(DiscordTheme.muted)
+            .padding(.horizontal, 6)
+            .frame(height: 20)
+            .background(
+                DiscordTheme.selected,
+                in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+            )
+            .lineLimit(1)
+    }
+}
+
+private struct DiscordGuildSidebarView: View {
+    @ObservedObject var session: DiscordSession
+    let guild: DiscordGuild
+    let openConversation: (DiscordConversation) -> Void
+
+    @State private var isSearching = false
+    @State private var query = ""
+    @State private var collapsed: Set<String> = []
+    @State private var showInviteSheet = false
+    @State private var showEventsSheet = false
+    @FocusState private var searchFocused: Bool
+
+    private var trimmedQuery: String {
+        query.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var memberSummary: String? {
+        if let count = guild.approximateMemberCount {
+            let members = "\(count.formatted(.number.grouping(.automatic))) Members"
+            return guild.isCommunity ? "\(members) • Community" : members
+        }
+        if guild.isCommunity {
+            return "Community"
+        }
+        return nil
+    }
+
+    private var searchResults: [DiscordChannelEntry] {
+        guard !trimmedQuery.isEmpty else { return [] }
+
+        return session.guildSections
+            .flatMap(\.channels)
+            .filter { entry in
+                entry.conversation.title.localizedCaseInsensitiveContains(trimmedQuery)
+            }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            banner
+
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Text(guild.name)
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundStyle(DiscordTheme.text)
+                        .lineLimit(1)
+
+                    if guild.isVerified {
+                        Image(systemName: "checkmark.seal.fill")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(DiscordTheme.text)
+                    }
+
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(DiscordTheme.subtle)
+
+                    Spacer(minLength: 0)
+                }
+
+                if let memberSummary {
+                    Text(memberSummary)
+                        .font(.system(size: 13))
                         .foregroundStyle(DiscordTheme.muted)
                         .lineLimit(1)
                 }
             }
+            .padding(.horizontal, 16)
+            .padding(.top, 10)
+            .padding(.bottom, 8)
 
-            Spacer()
+            controls
+                .padding(.horizontal, 16)
+                .padding(.bottom, 8)
+
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    if session.isLoadingChannels && session.guildSections.isEmpty {
+                        ProgressView()
+                            .tint(DiscordTheme.accent)
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 32)
+                    } else if let error = session.channelError {
+                        channelErrorView(error)
+                    } else if isSearching {
+                        if searchResults.isEmpty {
+                            emptyLabel(trimmedQuery.isEmpty ? "Search channels" : "No channels found.")
+                        } else {
+                            ForEach(searchResults) { entry in
+                                channelRow(entry)
+                            }
+                        }
+                    } else if session.guildSections.isEmpty {
+                        emptyLabel("No text channels here.")
+                    } else {
+                        ForEach(session.guildSections) { section in
+                            sectionView(section)
+                        }
+                    }
+                }
+                .padding(.horizontal, 8)
+                .padding(.top, 2)
+                .padding(.bottom, 96)
+            }
+            .scrollDismissesKeyboard(.interactively)
         }
-        .padding(.horizontal, 8)
+        .sheet(isPresented: $showInviteSheet) {
+            DiscordInviteSheet(session: session, guild: guild)
+        }
+        .sheet(isPresented: $showEventsSheet) {
+            DiscordEventsSheet(session: session, guild: guild)
+        }
+    }
+
+    private var banner: some View {
+        ZStack {
+            if let url = guild.bannerURL {
+                AsyncImage(url: url) { phase in
+                    if let image = phase.image {
+                        image
+                            .resizable()
+                            .scaledToFill()
+                    } else {
+                        fallbackBanner
+                    }
+                }
+            } else {
+                fallbackBanner
+            }
+
+            DiscordGuildIconView(
+                url: guild.iconURL,
+                name: guild.name,
+                size: 64,
+                cornerRadius: 22
+            )
+            .shadow(color: Color.black.opacity(0.35), radius: 8, y: 4)
+        }
+        .frame(height: 104)
+        .frame(maxWidth: .infinity)
+        .clipped()
+    }
+
+    private var fallbackBanner: some View {
+        LinearGradient(
+            colors: bannerColors,
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+    }
+
+    private var bannerColors: [Color] {
+        let palettes: [[UInt32]] = [
+            [0x5865F2, 0x3B45B5],
+            [0x2D8C6F, 0x1B4F41],
+            [0x9A55D6, 0x4E2C74],
+            [0xD0663F, 0x6E3220],
+            [0x3E8BC4, 0x1F4562],
+            [0xC64C7A, 0x5C2338]
+        ]
+
+        let hash = guild.id.unicodeScalars.reduce(0) { partial, scalar in
+            (partial &* 31) &+ Int(scalar.value)
+        }
+        let palette = palettes[abs(hash) % palettes.count]
+
+        return [Color(hex: palette[0]), Color(hex: palette[1])]
+    }
+
+    @ViewBuilder
+    private var controls: some View {
+        if isSearching {
+            HStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(DiscordTheme.subtle)
+
+                    TextField("Search", text: $query)
+                        .textFieldStyle(.plain)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .focused($searchFocused)
+                        .foregroundStyle(DiscordTheme.text)
+                        .tint(DiscordTheme.accent)
+
+                    if !query.isEmpty {
+                        Button {
+                            query = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(DiscordTheme.subtle)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Clear search")
+                    }
+                }
+                .padding(.horizontal, 10)
+                .frame(height: 40)
+                .background(
+                    DiscordTheme.surface,
+                    in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                )
+
+                Button("Cancel") {
+                    query = ""
+                    isSearching = false
+                    searchFocused = false
+                }
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(DiscordTheme.text)
+            }
+        } else {
+            HStack(spacing: 8) {
+                Button {
+                    isSearching = true
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 60_000_000)
+                        searchFocused = true
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 15, weight: .semibold))
+                        Text("Search")
+                            .font(.system(size: 15, weight: .semibold))
+                    }
+                    .foregroundStyle(DiscordTheme.text)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 40)
+                    .background(
+                        DiscordTheme.surface,
+                        in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    )
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    showInviteSheet = true
+                } label: {
+                    Image(systemName: "person.badge.plus")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(DiscordTheme.text)
+                        .frame(width: 40, height: 40)
+                        .background(
+                            DiscordTheme.surface,
+                            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        )
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Invite People")
+
+                Button {
+                    showEventsSheet = true
+                } label: {
+                    Image(systemName: "calendar")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(DiscordTheme.text)
+                        .frame(width: 40, height: 40)
+                        .background(
+                            DiscordTheme.surface,
+                            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        )
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Events")
+            }
+        }
+    }
+
+    private func emptyLabel(_ text: String) -> some View {
+        Text(text)
+            .font(.subheadline)
+            .foregroundStyle(DiscordTheme.muted)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 10)
+            .padding(.top, 24)
+    }
+
+    private func channelErrorView(_ error: String) -> some View {
+        VStack(spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.title3)
+                .foregroundStyle(DiscordTheme.danger)
+
+            Text(error)
+                .font(.footnote)
+                .foregroundStyle(DiscordTheme.muted)
+                .multilineTextAlignment(.center)
+
+            Button("Retry") {
+                if let id = session.selectedGuildID {
+                    Task {
+                        await session.loadGuildChannels(id: id)
+                    }
+                }
+            }
+            .buttonStyle(.bordered)
+            .tint(DiscordTheme.accent)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 16)
+        .padding(.top, 28)
+    }
+
+    @ViewBuilder
+    private func sectionView(_ section: DiscordChannelSection) -> some View {
+        if let title = section.title {
+            Button {
+                withAnimation(.easeInOut(duration: 0.16)) {
+                    if collapsed.contains(section.id) {
+                        collapsed.remove(section.id)
+                    } else {
+                        collapsed.insert(section.id)
+                    }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(title)
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(DiscordTheme.muted)
+
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(DiscordTheme.muted)
+                        .rotationEffect(.degrees(collapsed.contains(section.id) ? -90 : 0))
+
+                    Spacer()
+                }
+                .padding(.horizontal, 10)
+                .padding(.top, 12)
+                .padding(.bottom, 4)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(title), \(collapsed.contains(section.id) ? "collapsed" : "expanded")")
+        }
+
+        if !collapsed.contains(section.id) {
+            ForEach(section.channels) { entry in
+                channelRow(entry)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func channelRow(_ entry: DiscordChannelEntry) -> some View {
+        if entry.isText {
+            NavigationLink(value: entry.conversation) {
+                DiscordChannelRowContent(
+                    entry: entry,
+                    unread: session.unreadCount(for: entry.conversation.id)
+                )
+            }
+            .buttonStyle(.plain)
+        } else {
+            DiscordChannelRowContent(entry: entry, unread: 0)
+        }
+    }
+}
+
+private struct DiscordChannelRowContent: View {
+    let entry: DiscordChannelEntry
+    let unread: Int
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: entry.iconName)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(
+                    entry.isVoice
+                        ? DiscordTheme.subtle
+                        : (unread > 0 ? DiscordTheme.text : DiscordTheme.subtle)
+                )
+                .frame(width: 22)
+
+            Text(entry.conversation.title)
+                .font(.system(size: 16, weight: unread > 0 ? .semibold : .medium))
+                .foregroundStyle(
+                    entry.isVoice
+                        ? DiscordTheme.subtle
+                        : (unread > 0 ? DiscordTheme.text : DiscordTheme.text.opacity(0.88))
+                )
+                .lineLimit(1)
+
+            Spacer(minLength: 0)
+
+            if unread > 0 && entry.isText {
+                Circle()
+                    .fill(Color.white)
+                    .frame(width: 8, height: 8)
+            }
+        }
+        .padding(.horizontal, 10)
         .padding(.vertical, 7)
-        .contentShape(Rectangle())
+        .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+}
+
+private struct DiscordYouBar: View {
+    @ObservedObject var session: DiscordSession
+    let user: DiscordUser
+    let onAccount: () -> Void
+    let onNotifications: () -> Void
+
+    private var totalUnread: Int {
+        session.unreadSnapshot.counts.values.reduce(0, +)
+    }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Button(action: onAccount) {
+                HStack(spacing: 10) {
+                    DiscordAvatar(
+                        url: user.avatarURL,
+                        name: user.displayName,
+                        size: 40
+                    )
+
+                    VStack(alignment: .leading, spacing: 1) {
+                        HStack(spacing: 5) {
+                            Text(user.displayName)
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(DiscordTheme.text)
+                                .lineLimit(1)
+
+                            if let tag = user.primaryGuild?.displayTag {
+                                DiscordTagBadge(tag: tag)
+                            }
+
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(DiscordTheme.muted)
+                        }
+
+                        Text("Online")
+                            .font(.system(size: 13))
+                            .foregroundStyle(DiscordTheme.muted)
+                    }
+
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Account")
+
+            Button(action: onNotifications) {
+                ZStack(alignment: .topTrailing) {
+                    Image(systemName: "bell.fill")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(DiscordTheme.text)
+
+                    if totalUnread > 0 {
+                        Circle()
+                            .fill(DiscordTheme.badge)
+                            .frame(width: 9, height: 9)
+                            .offset(x: 3, y: -2)
+                    }
+                }
+                .frame(width: 40, height: 40)
+                .background(
+                    DiscordTheme.selected.opacity(0.7),
+                    in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                )
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Notifications")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(
+            DiscordTheme.elevated,
+            in: RoundedRectangle(cornerRadius: 22, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .stroke(Color.white.opacity(0.06), lineWidth: 1)
+        )
+        .shadow(color: Color.black.opacity(0.35), radius: 14, y: 6)
     }
 }
 
@@ -313,5 +1067,974 @@ struct DiscordAvatar: View {
             .foregroundStyle(DiscordTheme.text)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(DiscordTheme.accent.opacity(0.35))
+    }
+}
+
+private struct DiscordJoinServerSheet: View {
+    @ObservedObject var session: DiscordSession
+    @Environment(\.dismiss) private var dismiss
+    @State private var input = ""
+    @State private var isJoining = false
+    @State private var errorMessage: String?
+    @FocusState private var fieldFocused: Bool
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Enter an invite link or code to join a server.")
+                    .font(.subheadline)
+                    .foregroundStyle(DiscordTheme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                TextField("discord.gg/invite", text: $input)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.URL)
+                    .focused($fieldFocused)
+                    .foregroundStyle(DiscordTheme.text)
+                    .tint(DiscordTheme.accent)
+                    .padding(.horizontal, 12)
+                    .frame(height: 46)
+                    .background(
+                        DiscordTheme.surface,
+                        in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    )
+
+                if let errorMessage {
+                    Text(errorMessage)
+                        .font(.footnote)
+                        .foregroundStyle(DiscordTheme.danger)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Button(action: join) {
+                    HStack(spacing: 8) {
+                        if isJoining {
+                            ProgressView()
+                                .tint(.white)
+                        }
+                        Text(isJoining ? "Joining…" : "Join Server")
+                            .font(.system(size: 17, weight: .semibold))
+                    }
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 48)
+                    .background(
+                        DiscordTheme.accent,
+                        in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    )
+                }
+                .buttonStyle(.plain)
+                .disabled(isJoining || input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .opacity(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.5 : 1)
+
+                Spacer()
+            }
+            .padding(20)
+            .background(DiscordTheme.sidebar.ignoresSafeArea())
+            .navigationTitle("Add a Server")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") {
+                        dismiss()
+                    }
+                }
+            }
+        }
+        .presentationDetents([.medium])
+        .presentationDragIndicator(.visible)
+        .preferredColorScheme(.dark)
+        .task {
+            try? await Task.sleep(nanoseconds: 120_000_000)
+            fieldFocused = true
+        }
+    }
+
+    private func join() {
+        guard !isJoining else { return }
+
+        isJoining = true
+        errorMessage = nil
+
+        Task { @MainActor in
+            do {
+                _ = try await session.joinInvite(input)
+                dismiss()
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+            isJoining = false
+        }
+    }
+}
+
+private struct DiscordAddFriendSheet: View {
+    @ObservedObject var session: DiscordSession
+    @Environment(\.dismiss) private var dismiss
+    @State private var username = ""
+    @State private var isSending = false
+    @State private var resultMessage: String?
+    @State private var isError = false
+    @FocusState private var fieldFocused: Bool
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("You can add friends with their Discord username.")
+                    .font(.subheadline)
+                    .foregroundStyle(DiscordTheme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                HStack(spacing: 8) {
+                    TextField("Username", text: $username)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .focused($fieldFocused)
+                        .foregroundStyle(DiscordTheme.text)
+                        .tint(DiscordTheme.accent)
+                        .padding(.horizontal, 12)
+                        .frame(height: 46)
+                        .background(
+                            DiscordTheme.surface,
+                            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        )
+
+                    Button(action: send) {
+                        Group {
+                            if isSending {
+                                ProgressView()
+                                    .tint(.white)
+                            } else {
+                                Text("Send")
+                                    .font(.system(size: 16, weight: .semibold))
+                            }
+                        }
+                        .foregroundStyle(.white)
+                        .frame(width: 70, height: 46)
+                        .background(
+                            DiscordTheme.accent,
+                            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(
+                        isSending ||
+                        username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    )
+                    .opacity(
+                        username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            ? 0.5
+                            : 1
+                    )
+                }
+
+                if let resultMessage {
+                    Text(resultMessage)
+                        .font(.footnote)
+                        .foregroundStyle(isError ? DiscordTheme.danger : DiscordTheme.green)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Spacer()
+            }
+            .padding(20)
+            .background(DiscordTheme.sidebar.ignoresSafeArea())
+            .navigationTitle("Add Friend")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done") {
+                        dismiss()
+                    }
+                }
+            }
+        }
+        .presentationDetents([.medium])
+        .presentationDragIndicator(.visible)
+        .preferredColorScheme(.dark)
+        .task {
+            try? await Task.sleep(nanoseconds: 120_000_000)
+            fieldFocused = true
+        }
+    }
+
+    private func send() {
+        guard !isSending else { return }
+
+        isSending = true
+        resultMessage = nil
+
+        Task { @MainActor in
+            do {
+                try await session.sendFriendRequest(username)
+                isError = false
+                resultMessage = "Friend request sent."
+                username = ""
+            } catch {
+                isError = true
+                resultMessage = error.localizedDescription
+            }
+            isSending = false
+        }
+    }
+}
+
+private struct DiscordNewMessageSheet: View {
+    @ObservedObject var session: DiscordSession
+    let onOpen: (DiscordConversation) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var friends: [DiscordUser] = []
+    @State private var query = ""
+    @State private var isLoading = true
+    @State private var errorMessage: String?
+    @State private var openingID: String?
+
+    private var trimmedQuery: String {
+        query.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var displayedFriends: [DiscordUser] {
+        guard !trimmedQuery.isEmpty else { return friends }
+
+        return friends.filter { friend in
+            friend.displayName.localizedCaseInsensitiveContains(trimmedQuery) ||
+            friend.username.localizedCaseInsensitiveContains(trimmedQuery)
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(DiscordTheme.subtle)
+
+                    TextField("Search friends", text: $query)
+                        .textFieldStyle(.plain)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .foregroundStyle(DiscordTheme.text)
+                        .tint(DiscordTheme.accent)
+                }
+                .padding(.horizontal, 12)
+                .frame(height: 40)
+                .background(
+                    DiscordTheme.surface,
+                    in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                )
+                .padding(.horizontal, 16)
+                .padding(.top, 10)
+                .padding(.bottom, 8)
+
+                if isLoading {
+                    ProgressView()
+                        .tint(DiscordTheme.accent)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if let errorMessage {
+                    VStack(spacing: 12) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.title2)
+                            .foregroundStyle(DiscordTheme.danger)
+
+                        Text(errorMessage)
+                            .font(.footnote)
+                            .foregroundStyle(DiscordTheme.muted)
+                            .multilineTextAlignment(.center)
+
+                        Button("Retry") {
+                            Task {
+                                await load()
+                            }
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(DiscordTheme.accent)
+                    }
+                    .padding(.horizontal, 24)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if displayedFriends.isEmpty {
+                    Text(friends.isEmpty ? "No friends found yet." : "No friends match that search.")
+                        .font(.subheadline)
+                        .foregroundStyle(DiscordTheme.muted)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    ScrollView {
+                        LazyVStack(spacing: 2) {
+                            ForEach(displayedFriends) { friend in
+                                Button {
+                                    open(friend)
+                                } label: {
+                                    friendRow(friend)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.bottom, 24)
+                    }
+                }
+            }
+            .background(DiscordTheme.sidebar.ignoresSafeArea())
+            .navigationTitle("New Message")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") {
+                        dismiss()
+                    }
+                }
+            }
+            .task {
+                await load()
+            }
+        }
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
+        .preferredColorScheme(.dark)
+    }
+
+    private func friendRow(_ friend: DiscordUser) -> some View {
+        HStack(spacing: 10) {
+            DiscordAvatar(
+                url: friend.avatarURL,
+                name: friend.displayName,
+                size: 40
+            )
+
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 6) {
+                    Text(friend.displayName)
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(DiscordTheme.text)
+                        .lineLimit(1)
+
+                    if let tag = friend.primaryGuild?.displayTag {
+                        DiscordTagBadge(tag: tag)
+                    }
+                }
+
+                Text("@\(friend.username)")
+                    .font(.system(size: 13))
+                    .foregroundStyle(DiscordTheme.muted)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 0)
+
+            if openingID == friend.id {
+                ProgressView()
+                    .tint(DiscordTheme.accent)
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 7)
+        .contentShape(Rectangle())
+    }
+
+    @MainActor
+    private func load() async {
+        isLoading = true
+        errorMessage = nil
+
+        do {
+            friends = try await session.loadFriends()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+
+        isLoading = false
+    }
+
+    private func open(_ friend: DiscordUser) {
+        guard openingID == nil else { return }
+
+        openingID = friend.id
+
+        Task { @MainActor in
+            do {
+                let conversation = try await session.startDirectMessage(with: friend)
+                onOpen(conversation)
+                dismiss()
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+            openingID = nil
+        }
+    }
+}
+
+private struct DiscordAccountSheet: View {
+    @ObservedObject var session: DiscordSession
+    let user: DiscordUser
+    @Environment(\.dismiss) private var dismiss
+    @State private var confirmLogout = false
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 18) {
+                    VStack(spacing: 10) {
+                        DiscordAvatar(
+                            url: user.avatarURL,
+                            name: user.displayName,
+                            size: 84
+                        )
+
+                        Text(user.displayName)
+                            .font(.title2.bold())
+                            .foregroundStyle(DiscordTheme.text)
+                            .lineLimit(1)
+
+                        Text("@\(user.username)")
+                            .font(.subheadline)
+                            .foregroundStyle(DiscordTheme.muted)
+
+                        if let tag = user.primaryGuild?.displayTag {
+                            DiscordTagBadge(tag: tag)
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+
+                    VStack(spacing: 0) {
+                        HStack {
+                            Text("User ID")
+                                .font(.subheadline)
+                                .foregroundStyle(DiscordTheme.muted)
+
+                            Spacer()
+
+                            Text(user.id)
+                                .font(.system(.footnote, design: .monospaced))
+                                .foregroundStyle(DiscordTheme.text)
+                                .textSelection(.enabled)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 12)
+
+                        Divider()
+                            .overlay(DiscordTheme.divider)
+
+                        Button {
+                            UIPasteboard.general.string = user.id
+                        } label: {
+                            HStack {
+                                Label("Copy User ID", systemImage: "doc.on.doc")
+                                    .font(.system(size: 15, weight: .medium))
+                                    .foregroundStyle(DiscordTheme.text)
+                                Spacer()
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 12)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .background(
+                        DiscordTheme.surface,
+                        in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    )
+
+                    Button {
+                        confirmLogout = true
+                    } label: {
+                        Text("Log Out")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(DiscordTheme.danger)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 48)
+                            .background(
+                                DiscordTheme.danger.opacity(0.12),
+                                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(20)
+            }
+            .background(DiscordTheme.sidebar.ignoresSafeArea())
+            .navigationTitle("Account")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") {
+                        dismiss()
+                    }
+                }
+            }
+            .confirmationDialog(
+                "Log out of Duo?",
+                isPresented: $confirmLogout,
+                titleVisibility: .visible
+            ) {
+                Button("Log Out", role: .destructive) {
+                    dismiss()
+                    session.logout()
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Your token will be removed from Keychain on this device.")
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .preferredColorScheme(.dark)
+    }
+}
+
+private struct DiscordNotificationsSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var status: UNAuthorizationStatus = .notDetermined
+    @State private var isRequesting = false
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 16) {
+                Image(systemName: "bell.badge.fill")
+                    .font(.system(size: 40, weight: .semibold))
+                    .foregroundStyle(DiscordTheme.accent)
+
+                Text(statusTitle)
+                    .font(.title3.bold())
+                    .foregroundStyle(DiscordTheme.text)
+
+                Text(statusDetail)
+                    .font(.subheadline)
+                    .foregroundStyle(DiscordTheme.muted)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if status == .notDetermined {
+                    Button {
+                        requestAuthorization()
+                    } label: {
+                        HStack(spacing: 8) {
+                            if isRequesting {
+                                ProgressView()
+                                    .tint(.white)
+                            }
+                            Text(isRequesting ? "Requesting…" : "Enable Notifications")
+                                .font(.system(size: 16, weight: .semibold))
+                        }
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 48)
+                        .background(
+                            DiscordTheme.accent,
+                            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isRequesting)
+                }
+
+                Button {
+                    openSettings()
+                } label: {
+                    Text("Open iOS Settings")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(DiscordTheme.text)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 48)
+                        .background(
+                            DiscordTheme.surface,
+                            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        )
+                }
+                .buttonStyle(.plain)
+
+                Spacer()
+            }
+            .padding(24)
+            .background(DiscordTheme.sidebar.ignoresSafeArea())
+            .navigationTitle("Notifications")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") {
+                        dismiss()
+                    }
+                }
+            }
+            .task {
+                await loadStatus()
+            }
+        }
+        .presentationDetents([.medium])
+        .presentationDragIndicator(.visible)
+        .preferredColorScheme(.dark)
+    }
+
+    private var statusTitle: String {
+        switch status {
+        case .authorized:
+            return "Notifications are on"
+        case .denied:
+            return "Notifications are off"
+        case .provisional, .ephemeral:
+            return "Notifications are quiet"
+        case .notDetermined:
+            return "Turn on notifications"
+        @unknown default:
+            return "Notifications"
+        }
+    }
+
+    private var statusDetail: String {
+        switch status {
+        case .authorized:
+            return "Duo can notify you about new Discord messages when iOS runs a background check. Background checks are best-effort."
+        case .denied:
+            return "Allow notifications for Duo in iOS Settings to get message alerts and badge counts."
+        case .provisional, .ephemeral:
+            return "Duo can deliver notifications quietly. Allow them in iOS Settings to see banners and hear sounds."
+        case .notDetermined:
+            return "Duo alerts you when a background check finds new Discord messages. iOS decides when background checks run."
+        @unknown default:
+            return ""
+        }
+    }
+
+    @MainActor
+    private func loadStatus() async {
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        status = settings.authorizationStatus
+    }
+
+    private func requestAuthorization() {
+        guard !isRequesting else { return }
+
+        isRequesting = true
+
+        Task { @MainActor in
+            _ = try? await UNUserNotificationCenter.current().requestAuthorization(
+                options: [.alert, .sound, .badge]
+            )
+            await loadStatus()
+            isRequesting = false
+        }
+    }
+
+    private func openSettings() {
+        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+        UIApplication.shared.open(url)
+    }
+}
+
+private struct DiscordInviteSheet: View {
+    @ObservedObject var session: DiscordSession
+    let guild: DiscordGuild
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var channelID: String?
+    @State private var inviteCode: String?
+    @State private var isCreating = false
+    @State private var errorMessage: String?
+    @State private var copied = false
+
+    private var channels: [DiscordConversation] {
+        session.guildConversations
+    }
+
+    private var selectedChannel: DiscordConversation? {
+        channels.first(where: { $0.id == channelID }) ?? channels.first
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 14) {
+                if channels.isEmpty {
+                    Text("This server has no text channel to invite to.")
+                        .font(.subheadline)
+                        .foregroundStyle(DiscordTheme.muted)
+                } else {
+                    Text("Invite people to \(guild.name)")
+                        .font(.subheadline)
+                        .foregroundStyle(DiscordTheme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    Menu {
+                        ForEach(channels) { conversation in
+                            Button("#\(conversation.title)") {
+                                channelID = conversation.id
+                                inviteCode = nil
+                                copied = false
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "number")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(DiscordTheme.muted)
+
+                            Text(selectedChannel?.title ?? "Select a channel")
+                                .font(.system(size: 16, weight: .medium))
+                                .foregroundStyle(DiscordTheme.text)
+                                .lineLimit(1)
+
+                            Spacer()
+
+                            Image(systemName: "chevron.up.chevron.down")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(DiscordTheme.muted)
+                        }
+                        .padding(.horizontal, 12)
+                        .frame(height: 46)
+                        .background(
+                            DiscordTheme.surface,
+                            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        )
+                    }
+
+                    if let errorMessage {
+                        Text(errorMessage)
+                            .font(.footnote)
+                            .foregroundStyle(DiscordTheme.danger)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    Button(action: createInvite) {
+                        HStack(spacing: 8) {
+                            if isCreating {
+                                ProgressView()
+                                    .tint(.white)
+                            }
+                            Text(isCreating ? "Creating…" : "Create Invite")
+                                .font(.system(size: 16, weight: .semibold))
+                        }
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 48)
+                        .background(
+                            DiscordTheme.accent,
+                            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isCreating || selectedChannel == nil)
+
+                    if let inviteCode {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("https://discord.gg/\(inviteCode)")
+                                .font(.system(.subheadline, design: .monospaced))
+                                .foregroundStyle(DiscordTheme.text)
+                                .textSelection(.enabled)
+
+                            Button {
+                                UIPasteboard.general.string = "https://discord.gg/\(inviteCode)"
+                                copied = true
+                            } label: {
+                                Label(
+                                    copied ? "Copied" : "Copy Link",
+                                    systemImage: copied ? "checkmark" : "doc.on.doc"
+                                )
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(DiscordTheme.text)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 40)
+                                .background(
+                                    DiscordTheme.selected,
+                                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .padding(12)
+                        .background(
+                            DiscordTheme.surface,
+                            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        )
+                    }
+                }
+
+                Spacer()
+            }
+            .padding(20)
+            .background(DiscordTheme.sidebar.ignoresSafeArea())
+            .navigationTitle("Invite People")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done") {
+                        dismiss()
+                    }
+                }
+            }
+            .task {
+                if channelID == nil {
+                    channelID = channels.first?.id
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .preferredColorScheme(.dark)
+    }
+
+    private func createInvite() {
+        guard !isCreating, let channel = selectedChannel else { return }
+
+        isCreating = true
+        errorMessage = nil
+
+        Task { @MainActor in
+            do {
+                inviteCode = try await session.createInvite(channelID: channel.id)
+                copied = false
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+            isCreating = false
+        }
+    }
+}
+
+private struct DiscordEventsSheet: View {
+    @ObservedObject var session: DiscordSession
+    let guild: DiscordGuild
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var events: [DiscordScheduledEvent] = []
+    @State private var isLoading = true
+    @State private var errorMessage: String?
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if isLoading {
+                    ProgressView()
+                        .tint(DiscordTheme.accent)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if let errorMessage {
+                    VStack(spacing: 12) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.title2)
+                            .foregroundStyle(DiscordTheme.danger)
+
+                        Text(errorMessage)
+                            .font(.footnote)
+                            .foregroundStyle(DiscordTheme.muted)
+                            .multilineTextAlignment(.center)
+
+                        Button("Retry") {
+                            Task {
+                                await load()
+                            }
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(DiscordTheme.accent)
+                    }
+                    .padding(.horizontal, 24)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if events.isEmpty {
+                    VStack(spacing: 10) {
+                        Image(systemName: "calendar")
+                            .font(.system(size: 34, weight: .semibold))
+                            .foregroundStyle(DiscordTheme.subtle)
+
+                        Text("No upcoming events")
+                            .font(.headline)
+                            .foregroundStyle(DiscordTheme.text)
+
+                        Text("Events scheduled in this server will show up here.")
+                            .font(.footnote)
+                            .foregroundStyle(DiscordTheme.muted)
+                            .multilineTextAlignment(.center)
+                    }
+                    .padding(.horizontal, 24)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    ScrollView {
+                        LazyVStack(spacing: 8) {
+                            ForEach(events) { event in
+                                eventRow(event)
+                            }
+                        }
+                        .padding(16)
+                    }
+                }
+            }
+            .background(DiscordTheme.sidebar.ignoresSafeArea())
+            .navigationTitle("Events")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done") {
+                        dismiss()
+                    }
+                }
+            }
+            .task {
+                await load()
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .preferredColorScheme(.dark)
+    }
+
+    private func eventRow(_ event: DiscordScheduledEvent) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: event.entityType == 3 ? "mappin.and.ellipse" : "calendar")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(DiscordTheme.accent)
+                .frame(width: 32, height: 32)
+                .background(
+                    DiscordTheme.accent.opacity(0.16),
+                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                )
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(event.name)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(DiscordTheme.text)
+                    .lineLimit(2)
+
+                Text(DiscordTimestamp.eventLabel(event.scheduledStartTime))
+                    .font(.system(size: 13))
+                    .foregroundStyle(DiscordTheme.muted)
+
+                if let location = event.locationText {
+                    Text(location)
+                        .font(.system(size: 13))
+                        .foregroundStyle(DiscordTheme.muted)
+                        .lineLimit(1)
+                }
+
+                if let description = event.description, !description.isEmpty {
+                    Text(description)
+                        .font(.system(size: 13))
+                        .foregroundStyle(DiscordTheme.muted)
+                        .lineLimit(2)
+                        .padding(.top, 2)
+                }
+            }
+
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+        .background(
+            DiscordTheme.surface,
+            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+        )
+    }
+
+    @MainActor
+    private func load() async {
+        isLoading = true
+        errorMessage = nil
+
+        do {
+            let loaded = try await session.loadScheduledEvents(guildID: guild.id)
+            events = loaded.filter { event in
+                let status = event.status ?? 1
+                return status == 1 || status == 2
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+
+        isLoading = false
     }
 }
