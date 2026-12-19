@@ -50,8 +50,11 @@ jobs:
           test -d "$APP_PATH"
           mkdir -p "$RUNNER_TEMP/ipa/Payload"
           cp -R "$APP_PATH" "$RUNNER_TEMP/ipa/Payload/Duo.app"
+          find "$RUNNER_TEMP/ipa/Payload" -name .DS_Store -delete
           cd "$RUNNER_TEMP/ipa"
-          zip -qry "$RUNNER_TEMP/Duo-unsigned.ipa" Payload
+          zip -q -r -X "$RUNNER_TEMP/Duo-unsigned.ipa" Payload
+          unzip -tq "$RUNNER_TEMP/Duo-unsigned.ipa"
+          shasum -a 256 "$RUNNER_TEMP/Duo-unsigned.ipa"
           ls -lh "$RUNNER_TEMP/Duo-unsigned.ipa"
 
       - name: Upload IPA
