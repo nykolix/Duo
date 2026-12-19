@@ -24,15 +24,17 @@ struct DiscordRootView: View {
             await session.restoreIfNeeded()
 
             if scenePhase == .active {
+                session.cancelOfflineGracePeriod()
                 session.startLiveGatewayIfNeeded()
             }
         }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .active:
+                session.cancelOfflineGracePeriod()
                 session.startLiveGatewayIfNeeded()
             case .background:
-                session.stopLiveGateway()
+                session.beginOfflineGracePeriod()
             case .inactive:
                 break
             @unknown default:

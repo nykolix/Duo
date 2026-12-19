@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import UIKit
 
 @MainActor
 final class DiscordSession: ObservableObject {
@@ -19,6 +20,8 @@ final class DiscordSession: ObservableObject {
     private var client: DiscordAPIClient?
     private var liveGateway: DiscordGatewayClient?
     private var activeChannelID: String?
+    private var graceTask: Task<Void, Never>?
+    private var graceBackgroundTaskID: UIBackgroundTaskIdentifier = .invalid
     private var hasRestored = false
 
     var visibleConversations: [DiscordConversation] {
@@ -52,6 +55,7 @@ final class DiscordSession: ObservableObject {
 
         stopLiveGateway()
         liveGateway = nil
+        cancelOfflineGracePeriod()
 
         let client = DiscordAPIClient(token: trimmed)
 
@@ -250,6 +254,50 @@ final class DiscordSession: ObservableObject {
 
     func stopLiveGateway() {
         liveGateway?.disconnect()
+    }
+
+    func beginOfflineGracePeriod() {
+        guard user != nil, liveGateway != nil else { return }
+
+        graceTask?.cancel()
+        liveGateway?.sendPresenceOnlinePaused()
+        DiscordGraceAudio.shared.start()
+
+        if graceBackgroundTaskID == .invalid {
+            graceBackgroundTaskID = UIApplication.shared.beginBackgroundTask { [weak self] in
+                self?.endGraceBackgroundTask()
+            }
+        }
+
+        graceTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 5 * 60 * 1_000_000_000)
+
+            guard !Task.isCancelled, let self else { return }
+            self.finishOfflineGrace()
+        }
+    }
+
+    func cancelOfflineGracePeriod() {
+        graceTask?.cancel()
+        graceTask = nil
+        DiscordGraceAudio.shared.stop()
+        endGraceBackgroundTask()
+    }
+
+    private func finishOfflineGrace() {
+        graceTask = nil
+        DiscordGraceAudio.shared.stop()
+        endGraceBackgroundTask()
+
+        liveGateway?.disconnect()
+        liveGateway = nil
+    }
+
+    private func endGraceBackgroundTask() {
+        guard graceBackgroundTaskID != .invalid else { return }
+
+        UIApplication.shared.endBackgroundTask(graceBackgroundTaskID)
+        graceBackgroundTaskID = .invalid
     }
 
     func setActiveChannel(_ channelID: String) {
