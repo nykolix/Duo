@@ -99,6 +99,46 @@ struct DiscordReaction: Codable, Hashable, Identifiable {
     }
 }
 
+struct DiscordAttachment: Codable, Hashable, Identifiable {
+    let id: String
+    let filename: String
+    let contentType: String?
+    let size: Int
+    let url: String
+    let proxyUrl: String?
+    let height: Int?
+    let width: Int?
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case filename
+        case contentType = "content_type"
+        case size
+        case url
+        case proxyUrl = "proxy_url"
+        case height
+        case width
+    }
+
+    var isImage: Bool {
+        if let contentType {
+            return contentType.hasPrefix("image/")
+        }
+        return width != nil && height != nil
+    }
+
+    var imageURL: URL? {
+        guard isImage else { return nil }
+        return URL(string: url)
+    }
+}
+
+struct DiscordPendingAttachment {
+    let data: Data
+    let filename: String
+    let mimeType: String
+}
+
 struct DiscordMessage: Codable, Identifiable, Hashable {
     let id: String
     let channelId: String
@@ -106,6 +146,7 @@ struct DiscordMessage: Codable, Identifiable, Hashable {
     let timestamp: String
     let author: DiscordUser
     var reactions: [DiscordReaction]?
+    let attachments: [DiscordAttachment]?
 
     private enum CodingKeys: String, CodingKey {
         case id
@@ -114,6 +155,7 @@ struct DiscordMessage: Codable, Identifiable, Hashable {
         case timestamp
         case author
         case reactions
+        case attachments
     }
 }
 

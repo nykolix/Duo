@@ -167,10 +167,11 @@ final class DiscordSession: ObservableObject {
     func sendMessage(
         _ content: String,
         in conversation: DiscordConversation,
-        replyingTo replyTarget: DiscordMessage? = nil
+        replyingTo replyTarget: DiscordMessage? = nil,
+        attachment: DiscordPendingAttachment? = nil
     ) async -> Bool {
         let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, let client else { return false }
+        guard (!trimmed.isEmpty || attachment != nil), let client else { return false }
 
         let channelID = conversation.id
 
@@ -178,7 +179,8 @@ final class DiscordSession: ObservableObject {
             let message = try await client.sendMessage(
                 channelID: channelID,
                 content: trimmed,
-                replyToMessageID: replyTarget?.id
+                replyToMessageID: replyTarget?.id,
+                attachment: attachment
             )
             var current = messagesByChannel[channelID] ?? []
             current.append(message)

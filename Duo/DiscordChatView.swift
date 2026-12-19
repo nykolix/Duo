@@ -1,4 +1,6 @@
+import PhotosUI
 import SwiftUI
+import UIKit
 
 struct DiscordChatView: View {
     @ObservedObject var session: DiscordSession
@@ -8,6 +10,8 @@ struct DiscordChatView: View {
     @State private var isSending = false
     @State private var replyTarget: DiscordMessage?
     @State private var reactionTarget: DiscordMessage?
+    @State private var photoItem: PhotosPickerItem?
+    @State private var pendingPhoto: PendingPhoto?
     @FocusState private var composerFocused: Bool
 
     private var messages: [DiscordMessage] {
@@ -67,6 +71,11 @@ struct DiscordChatView: View {
                         in: conversation
                     )
                 }
+            }
+        }
+        .onChange(of: photoItem) { _, item in
+            Task { @MainActor in
+                await loadPhoto(item)
             }
         }
     }
@@ -189,7 +198,27 @@ struct DiscordChatView: View {
                 replyBanner(replyTarget)
             }
 
+            if let pendingPhoto {
+                attachmentPreview(pendingPhoto)
+            }
+
             HStack(alignment: .bottom, spacing: 8) {
+                PhotosPicker(
+                    selection: $photoItem,
+                    matching: .images
+                ) {
+                    Image(systemName: "photo")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(DiscordTheme.muted)
+                        .frame(width: 36, height: 36)
+                        .background(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(DiscordTheme.input)
+                        )
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Add photo")
+
                 TextField(messagePlaceholder, text: $draft, axis: .vertical)
                     .lineLimit(1...4)
                     .textFieldStyle(.plain)
@@ -217,8 +246,8 @@ struct DiscordChatView: View {
                         .background(DiscordTheme.accent, in: Circle())
                 }
                 .buttonStyle(.plain)
-                .disabled(isSending || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .opacity(isSending || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.45 : 1)
+                .disabled(!canSend)
+                .opacity(canSend ? 1 : 0.45)
                 .accessibilityLabel("Send message")
             }
             .padding(.horizontal, 12)
@@ -226,6 +255,55 @@ struct DiscordChatView: View {
         }
         .background(DiscordTheme.sidebar)
         .overlay(alignment: .top) {
+            Rectangle()
+                .fill(DiscordTheme.divider)
+                .frame(height: 1)
+        }
+    }
+
+    private var canSend: Bool {
+        !isSending && (
+            !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+            pendingPhoto != nil
+        )
+    }
+
+    private func attachmentPreview(_ photo: PendingPhoto) -> some View {
+        HStack(spacing: 10) {
+            Image(uiImage: photo.image)
+                .resizable()
+                .scaledToFill()
+                .frame(width: 54, height: 54)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(photo.filename)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(DiscordTheme.text)
+                    .lineLimit(1)
+                Text("Photo ready to upload")
+                    .font(.caption2)
+                    .foregroundStyle(DiscordTheme.muted)
+            }
+
+            Spacer()
+
+            Button {
+                pendingPhoto = nil
+                photoItem = nil
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(DiscordTheme.muted)
+                    .frame(width: 28, height: 28)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Remove photo")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(DiscordTheme.rail)
+        .overlay(alignment: .bottom) {
             Rectangle()
                 .fill(DiscordTheme.divider)
                 .frame(height: 1)
@@ -282,24 +360,72 @@ struct DiscordChatView: View {
 
     private func send() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, !isSending else { return }
+        let photo = pendingPhoto
+        let attachment = photo.map {
+            DiscordPendingAttachment(
+                data: $0.data,
+                filename: $0.filename,
+                mimeType: $0.mimeType
+            )
+        }
+
+        guard (!text.isEmpty || attachment != nil), !isSending else { return }
 
         isSending = true
         draft = ""
+        pendingPhoto = nil
+        photoItem = nil
 
         Task { @MainActor in
             let sent = await session.sendMessage(
                 text,
                 in: conversation,
-                replyingTo: replyTarget
+                replyingTo: replyTarget,
+                attachment: attachment
             )
             isSending = false
             if sent {
                 replyTarget = nil
             } else {
                 draft = text
+                if pendingPhoto == nil {
+                    pendingPhoto = photo
+                }
             }
         }
+    }
+
+    @MainActor
+    private func loadPhoto(_ item: PhotosPickerItem?) async {
+        guard let item else { return }
+
+        do {
+            guard let data = try await item.loadTransferable(type: Data.self),
+                  let image = UIImage(data: data),
+                  let jpegData = image.jpegData(compressionQuality: 0.85) else {
+                pendingPhoto = nil
+                return
+            }
+
+            pendingPhoto = PendingPhoto(
+                data: jpegData,
+                image: image,
+                filename: "photo.jpg"
+            )
+        } catch {
+            pendingPhoto = nil
+        }
+    }
+}
+
+private struct PendingPhoto: Identifiable {
+    let id = UUID()
+    let data: Data
+    let image: UIImage
+    let filename: String
+
+    var mimeType: String {
+        "image/jpeg"
     }
 }
 
@@ -337,6 +463,15 @@ private struct DiscordMessageRow: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
+                if let attachments = message.attachments, !attachments.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(attachments) { attachment in
+                            attachmentView(attachment)
+                        }
+                    }
+                    .padding(.top, 2)
+                }
+
                 if let reactions = message.reactions, !reactions.isEmpty {
                     reactionBar(reactions)
                 }
@@ -356,6 +491,46 @@ private struct DiscordMessageRow: View {
                 Label("Add Reaction", systemImage: "face.smiling")
             }
         }
+    }
+
+    @ViewBuilder
+    private func attachmentView(_ attachment: DiscordAttachment) -> some View {
+        if let url = attachment.imageURL {
+            AsyncImage(url: url) { phase in
+                switch phase {
+                case .success(let image):
+                    image
+                        .resizable()
+                        .scaledToFit()
+                        .frame(maxWidth: 300, maxHeight: 320, alignment: .leading)
+                        .clipShape(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        )
+                case .empty:
+                    ProgressView()
+                        .tint(DiscordTheme.accent)
+                        .frame(width: 160, height: 120)
+                case .failure:
+                    attachmentFallback(attachment)
+                @unknown default:
+                    attachmentFallback(attachment)
+                }
+            }
+        } else {
+            attachmentFallback(attachment)
+        }
+    }
+
+    private func attachmentFallback(_ attachment: DiscordAttachment) -> some View {
+        Label(attachment.filename, systemImage: "photo")
+            .font(.caption)
+            .foregroundStyle(DiscordTheme.muted)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(
+                DiscordTheme.input,
+                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+            )
     }
 
     private func reactionBar(_ reactions: [DiscordReaction]) -> some View {

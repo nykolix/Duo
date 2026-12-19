@@ -88,12 +88,17 @@ final class DiscordAPIClient {
     func sendMessage(
         channelID: String,
         content: String,
-        replyToMessageID: String? = nil
+        replyToMessageID: String? = nil,
+        attachment: DiscordPendingAttachment? = nil
     ) async throws -> DiscordMessage {
-        var body: [String: Any] = ["content": content]
+        var payload: [String: Any] = [:]
+
+        if !content.isEmpty {
+            payload["content"] = content
+        }
 
         if let replyToMessageID, !replyToMessageID.isEmpty {
-            body["message_reference"] = [
+            payload["message_reference"] = [
                 "type": 0,
                 "message_id": replyToMessageID,
                 "channel_id": channelID,
@@ -101,11 +106,67 @@ final class DiscordAPIClient {
             ]
         }
 
+        if let attachment {
+            payload["attachments"] = [
+                [
+                    "id": 0,
+                    "filename": attachment.filename
+                ]
+            ]
+
+            let boundary = "DuoBoundary-\(UUID().uuidString)"
+            let body = try multipartBody(
+                payload: payload,
+                attachment: attachment,
+                boundary: boundary
+            )
+
+            return try await request(
+                "channels/\(channelID)/messages",
+                method: "POST",
+                rawBody: body,
+                contentType: "multipart/form-data; boundary=\(boundary)"
+            )
+        }
+
         return try await request(
             "channels/\(channelID)/messages",
             method: "POST",
-            body: body
+            body: payload
         )
+    }
+
+    private func multipartBody(
+        payload: [String: Any],
+        attachment: DiscordPendingAttachment,
+        boundary: String
+    ) throws -> Data {
+        let payloadData: Data
+
+        do {
+            payloadData = try JSONSerialization.data(withJSONObject: payload)
+        } catch {
+            throw DiscordAPIError.network(error)
+        }
+
+        var body = Data()
+
+        func append(_ string: String) {
+            body.append(Data(string.utf8))
+        }
+
+        append("--\(boundary)\r\n")
+        append("Content-Disposition: form-data; name=\"payload_json\"\r\n")
+        append("Content-Type: application/json\r\n\r\n")
+        body.append(payloadData)
+        append("\r\n")
+        append("--\(boundary)\r\n")
+        append("Content-Disposition: form-data; name=\"files[0]\"; filename=\"\(attachment.filename)\"\r\n")
+        append("Content-Type: \(attachment.mimeType)\r\n\r\n")
+        body.append(attachment.data)
+        append("\r\n--\(boundary)--\r\n")
+
+        return body
     }
 
     func addReaction(
@@ -146,13 +207,17 @@ final class DiscordAPIClient {
         _ path: String,
         query: [URLQueryItem] = [],
         method: String = "GET",
-        body: [String: Any]? = nil
+        body: [String: Any]? = nil,
+        rawBody: Data? = nil,
+        contentType: String = "application/json"
     ) async throws -> T {
         let data = try await perform(
             path,
             query: query,
             method: method,
-            body: body
+            body: body,
+            rawBody: rawBody,
+            contentType: contentType
         )
 
         do {
@@ -180,7 +245,9 @@ final class DiscordAPIClient {
         _ path: String,
         query: [URLQueryItem] = [],
         method: String = "GET",
-        body: [String: Any]? = nil
+        body: [String: Any]? = nil,
+        rawBody: Data? = nil,
+        contentType: String = "application/json"
     ) async throws -> Data {
         var components = URLComponents(string: "https://discord.com/api/v9/\(path)")
         if !query.isEmpty {
@@ -194,10 +261,12 @@ final class DiscordAPIClient {
         var request = URLRequest(url: url)
         request.httpMethod = method
         request.setValue(token, forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(contentType, forHTTPHeaderField: "Content-Type")
         request.setValue("Duo/1.0 (iOS)", forHTTPHeaderField: "User-Agent")
 
-        if let body {
+        if let rawBody {
+            request.httpBody = rawBody
+        } else if let body {
             do {
                 request.httpBody = try JSONSerialization.data(withJSONObject: body)
             } catch {
