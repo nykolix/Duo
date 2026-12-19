@@ -1,5 +1,4 @@
 import Foundation
-import MediaPlayer
 import UIKit
 
 @MainActor
@@ -10,6 +9,11 @@ final class DiscordSpotifyPresence {
     private var timer: Timer?
     private var lastSignature: String?
     private var preferredStatus = "online"
+    private var currentActivityPayload: [String: Any]?
+    private var displayedActivity: DiscordPresenceActivity?
+    private var isPolling = false
+
+    var onActivityChange: ((DiscordPresenceActivity?) -> Void)?
 
     private init() {}
 
@@ -17,6 +21,7 @@ final class DiscordSpotifyPresence {
         guard preferredStatus != status else { return }
         preferredStatus = status
         lastSignature = nil
+        pushPresence()
     }
 
     func start(gateway: DiscordGatewayClient) {
@@ -45,94 +50,131 @@ final class DiscordSpotifyPresence {
         timer = nil
         gateway = nil
         lastSignature = nil
+        currentActivityPayload = nil
+        isPolling = false
+        setDisplayedActivity(nil)
     }
 
     func gatewayDidBecomeReady() {
         lastSignature = nil
+        if currentActivityPayload == nil {
+            gateway?.updatePresence(activity: nil, status: preferredStatus)
+        }
         poll()
     }
 
     private func poll() {
-        guard let gateway, gateway.isReady else { return }
+        guard let gateway, gateway.isReady, !isPolling else { return }
+        isPolling = true
 
-        guard let info = MPNowPlayingInfoCenter.default().nowPlayingInfo,
-              let title = info[MPMediaItemPropertyTitle] as? String,
-              let artist = info[MPMediaItemPropertyArtist] as? String,
-              !title.isEmpty,
-              !artist.isEmpty else {
+        DiscordNowPlayingReader.current { [weak self] snapshot in
+            guard let self else { return }
+            self.isPolling = false
+            self.handle(snapshot: snapshot, gateway: gateway)
+        }
+    }
+
+    private func handle(snapshot: DiscordNowPlayingSnapshot?, gateway: DiscordGatewayClient) {
+        guard gateway === self.gateway, gateway.isReady else { return }
+
+        guard let snapshot,
+              snapshot.playbackRate > 0,
+              isSpotify(snapshot) else {
             return
         }
 
-        guard doubleValue(info[MPNowPlayingInfoPropertyPlaybackRate]) ?? 1 > 0 else {
-            return
-        }
-        guard isSpotify(info) else { return }
+        let start = Date().addingTimeInterval(-snapshot.elapsed)
+        let end = snapshot.duration > 0
+            ? start.addingTimeInterval(snapshot.duration)
+            : nil
 
-        let album = info[MPMediaItemPropertyAlbumTitle] as? String ?? ""
-        let duration = doubleValue(info[MPMediaItemPropertyPlaybackDuration]) ?? 0
-        let elapsed = doubleValue(info[MPNowPlayingInfoPropertyElapsedPlaybackTime]) ?? 0
-
-        let start = Int((Date().timeIntervalSince1970 - elapsed) * 1000)
-        let end = duration > 0 ? start + Int(duration * 1000) : nil
-
-        let signature = "\(title)|\(artist)|\(album)|\(Int(duration))|\(start / 10_000)"
+        let signature = [
+            snapshot.title,
+            snapshot.artist,
+            snapshot.album,
+            String(Int(snapshot.duration)),
+            String(Int(start.timeIntervalSince1970) / 10)
+        ].joined(separator: "|")
         guard signature != lastSignature else { return }
 
         var activity: [String: Any] = [
             "name": "Spotify",
             "type": 2,
-            "details": title,
-            "state": artist,
+            "details": snapshot.title,
+            "state": snapshot.artist,
             "flags": 48
         ]
 
-        if let syncID = externalIdentifier(info) {
-            activity["sync_id"] = syncID
+        if let trackID = spotifyTrackID(snapshot) {
+            activity["sync_id"] = trackID
         }
 
-        var timestamps: [String: Any] = ["start": start]
+        var timestamps: [String: Any] = [
+            "start": Int(start.timeIntervalSince1970 * 1000)
+        ]
         if let end {
-            timestamps["end"] = end
+            timestamps["end"] = Int(end.timeIntervalSince1970 * 1000)
         }
         activity["timestamps"] = timestamps
 
-        if !album.isEmpty {
-            activity["assets"] = ["large_text": album]
+        if !snapshot.album.isEmpty {
+            activity["assets"] = ["large_text": snapshot.album]
         }
 
-        guard gateway.setPresenceActivity(activity, status: preferredStatus) else {
-            return
+        currentActivityPayload = activity
+        if gateway.updatePresence(activity: activity, status: preferredStatus) {
+            lastSignature = signature
         }
 
-        lastSignature = signature
+        setDisplayedActivity(
+            DiscordPresenceActivity(
+                name: "Spotify",
+                details: snapshot.title,
+                state: snapshot.artist,
+                album: snapshot.album.isEmpty ? nil : snapshot.album,
+                startedAt: start,
+                endsAt: end
+            )
+        )
     }
 
-    private func doubleValue(_ value: Any?) -> Double? {
-        if let double = value as? Double {
-            return double
-        }
-        if let number = value as? NSNumber {
-            return number.doubleValue
-        }
-        if let int = value as? Int {
-            return Double(int)
-        }
-        return nil
+    private func setDisplayedActivity(_ activity: DiscordPresenceActivity?) {
+        guard displayedActivity != activity else { return }
+        displayedActivity = activity
+        onActivityChange?(activity)
     }
 
-    private func isSpotify(_ info: [String: Any]) -> Bool {
-        let strings = info.values
-            .compactMap { $0 as? String }
-            .map { $0.lowercased() }
+    private func pushPresence() {
+        guard let gateway, gateway.isReady else { return }
+        gateway.updatePresence(activity: currentActivityPayload, status: preferredStatus)
+    }
 
-        if strings.contains(where: { $0.contains("spotify") }) {
+    private func isSpotify(_ snapshot: DiscordNowPlayingSnapshot) -> Bool {
+        var hints: [String] = snapshot.sourceHints
+        hints.append(snapshot.title)
+        hints.append(snapshot.artist)
+        hints.append(snapshot.album)
+        if let bundle = snapshot.bundleIdentifier {
+            hints.append(bundle)
+        }
+        if let external = snapshot.externalIdentifier {
+            hints.append(external)
+        }
+
+        let normalized = hints.map { $0.lowercased() }
+
+        if normalized.contains(where: { $0.contains("spotify") }) {
             return true
         }
 
-        if strings.contains(where: { value in
+        if snapshot.isMusicApp {
+            return false
+        }
+
+        if normalized.contains(where: { value in
+            value.contains("com.apple.music") ||
             value.contains("applemusic") ||
             value.contains("apple music") ||
-            value.contains("com.apple.music") ||
             value.contains("music:")
         }) {
             return false
@@ -141,14 +183,20 @@ final class DiscordSpotifyPresence {
         return true
     }
 
-    private func externalIdentifier(_ info: [String: Any]) -> String? {
-        if let value = info[MPNowPlayingInfoPropertyExternalContentIdentifier] as? String,
-           !value.isEmpty {
-            return value
+    private func spotifyTrackID(_ snapshot: DiscordNowPlayingSnapshot) -> String? {
+        guard let raw = snapshot.externalIdentifier, !raw.isEmpty else {
+            return nil
         }
 
-        return info.values
-            .compactMap { $0 as? String }
-            .first { $0.lowercased().contains("spotify") }
+        if raw.lowercased().hasPrefix("spotify:track:") {
+            let id = String(raw.dropFirst("spotify:track:".count))
+            return id.isEmpty ? nil : id
+        }
+
+        if raw.range(of: "^[A-Za-z0-9]{22}$", options: .regularExpression) != nil {
+            return raw
+        }
+
+        return nil
     }
 }

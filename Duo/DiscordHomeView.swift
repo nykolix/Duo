@@ -994,9 +994,16 @@ private struct DiscordYouBar: View {
                                 .foregroundStyle(DiscordTheme.muted)
                         }
 
-                        Text("Online")
-                            .font(.system(size: 13))
-                            .foregroundStyle(DiscordTheme.muted)
+                        HStack(spacing: 5) {
+                            Circle()
+                                .fill(session.effectivePresenceStatus.color)
+                                .frame(width: 7, height: 7)
+
+                            Text(session.effectivePresenceStatus.label)
+                                .font(.system(size: 13))
+                                .foregroundStyle(DiscordTheme.muted)
+                                .lineLimit(1)
+                        }
                     }
 
                     Spacer(minLength: 0)
@@ -1488,6 +1495,18 @@ private struct DiscordAccountSheet: View {
                             name: user.displayName,
                             size: 84
                         )
+                        .overlay(alignment: .bottomTrailing) {
+                            Circle()
+                                .fill(session.effectivePresenceStatus.color)
+                                .frame(width: 22, height: 22)
+                                .overlay(
+                                    Circle().stroke(
+                                        DiscordTheme.sidebar,
+                                        lineWidth: 4
+                                    )
+                                )
+                                .offset(x: 3, y: 3)
+                        }
 
                         Text(user.displayName)
                             .font(.title2.bold())
@@ -1501,8 +1520,50 @@ private struct DiscordAccountSheet: View {
                         if let tag = user.primaryGuild?.displayTag {
                             DiscordTagBadge(tag: tag)
                         }
+
+                        Menu {
+                            ForEach(DiscordPresenceStatus.allCases) { status in
+                                Button {
+                                    session.setPresenceStatus(status)
+                                } label: {
+                                    if session.presenceStatus == status {
+                                        Label(status.label, systemImage: "checkmark")
+                                    } else {
+                                        Text(status.label)
+                                    }
+                                }
+                            }
+                        } label: {
+                            HStack(spacing: 7) {
+                                Circle()
+                                    .fill(session.effectivePresenceStatus.color)
+                                    .frame(width: 9, height: 9)
+
+                                Text(session.effectivePresenceStatus.label)
+                                    .font(.system(size: 14, weight: .medium))
+                                    .foregroundStyle(DiscordTheme.muted)
+
+                                Image(systemName: "chevron.down")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundStyle(DiscordTheme.subtle)
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                            .background(
+                                DiscordTheme.surface,
+                                in: Capsule()
+                            )
+                        }
+                        .buttonStyle(.plain)
                     }
                     .frame(maxWidth: .infinity)
+
+                    if let activity = session.presenceActivity,
+                       session.gatewayReady,
+                       let title = activity.details,
+                       !title.isEmpty {
+                        DiscordProfileActivityCard(activity: activity)
+                    }
 
                     VStack(spacing: 0) {
                         HStack {
@@ -1587,6 +1648,88 @@ private struct DiscordAccountSheet: View {
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .preferredColorScheme(.dark)
+    }
+}
+
+private struct DiscordProfileActivityCard: View {
+    let activity: DiscordPresenceActivity
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(DiscordTheme.accent.opacity(0.18))
+                    .frame(width: 48, height: 48)
+
+                Image(systemName: iconName)
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(DiscordTheme.accent)
+            }
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(header)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(DiscordTheme.subtle)
+                    .lineLimit(1)
+
+                if let details = activity.details, !details.isEmpty {
+                    Text(details)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(DiscordTheme.text)
+                        .lineLimit(1)
+                }
+
+                if let state = activity.state, !state.isEmpty {
+                    Text(state)
+                        .font(.system(size: 13))
+                        .foregroundStyle(DiscordTheme.muted)
+                        .lineLimit(1)
+                }
+
+                if let album = activity.album,
+                   !album.isEmpty,
+                   album != activity.details {
+                    Text(album)
+                        .font(.system(size: 12))
+                        .foregroundStyle(DiscordTheme.subtle)
+                        .lineLimit(1)
+                }
+            }
+
+            Spacer(minLength: 0)
+        }
+        .padding(14)
+        .background(
+            DiscordTheme.surface,
+            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+        )
+    }
+
+    private var isSpotify: Bool {
+        activity.name.lowercased() == "spotify"
+    }
+
+    private var iconName: String {
+        isSpotify ? "waveform" : "gamecontroller.fill"
+    }
+
+    private var header: String {
+        isSpotify ? "Listening to Spotify" : "Activity · \(activity.name)"
+    }
+}
+
+private extension DiscordPresenceStatus {
+    var color: Color {
+        switch self {
+        case .online:
+            return DiscordTheme.green
+        case .idle:
+            return DiscordTheme.yellow
+        case .dnd:
+            return DiscordTheme.danger
+        case .offline:
+            return DiscordTheme.subtle
+        }
     }
 }
 

@@ -29,6 +29,54 @@ struct DiscordUserSettings: Codable {
     let status: String?
 }
 
+enum DiscordPresenceStatus: String, CaseIterable, Identifiable {
+    case online
+    case idle
+    case dnd
+    case offline
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .online:
+            return "Online"
+        case .idle:
+            return "Idle"
+        case .dnd:
+            return "Do Not Disturb"
+        case .offline:
+            return "Offline"
+        }
+    }
+
+    var gatewayValue: String {
+        self == .offline ? "invisible" : rawValue
+    }
+
+    init(settingsValue: String?) {
+        switch settingsValue?.lowercased() {
+        case "idle":
+            self = .idle
+        case "dnd":
+            self = .dnd
+        case "invisible", "offline":
+            self = .offline
+        default:
+            self = .online
+        }
+    }
+}
+
+struct DiscordPresenceActivity: Equatable {
+    let name: String
+    let details: String?
+    let state: String?
+    let album: String?
+    let startedAt: Date?
+    let endsAt: Date?
+}
+
 struct DiscordPrimaryGuild: Codable, Hashable {
     let identityGuildID: String?
     let identityEnabled: Bool?

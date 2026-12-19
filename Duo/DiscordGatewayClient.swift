@@ -22,6 +22,7 @@ final class DiscordGatewayClient {
     private(set) var isReady = false
     var onMessageCreate: ((DiscordMessage) -> Void)?
     var onReady: (() -> Void)?
+    var onConnectionStateChange: ((Bool) -> Void)?
 
     init(token: String) {
         self.token = token
@@ -64,7 +65,7 @@ final class DiscordGatewayClient {
         }
 
         isConnecting = true
-        isReady = false
+        setReady(false)
         awaitingHeartbeatAck = false
 
         let socket = session.webSocketTask(with: url)
@@ -201,13 +202,13 @@ final class DiscordGatewayClient {
             isConnecting = false
             connectionTimeoutTask?.cancel()
             connectionTimeoutTask = nil
-            isReady = true
+            setReady(true)
             onReady?()
 
         case "RESUMED":
             reconnectAttempt = 0
             isConnecting = false
-            isReady = true
+            setReady(true)
             onReady?()
 
         case "MESSAGE_CREATE":
@@ -277,14 +278,14 @@ final class DiscordGatewayClient {
     }
 
     @discardableResult
-    func setPresenceActivity(_ activity: [String: Any], status: String) -> Bool {
+    func updatePresence(activity: [String: Any]?, status: String) -> Bool {
         guard socket != nil, isReady else { return false }
 
         let payload: [String: Any] = [
             "op": 3,
             "d": [
                 "since": 0,
-                "activities": [activity],
+                "activities": activity.map { [$0] } ?? [],
                 "status": status,
                 "afk": false
             ]
@@ -362,8 +363,14 @@ final class DiscordGatewayClient {
         socket = nil
 
         isConnecting = false
-        isReady = false
+        setReady(false)
         awaitingHeartbeatAck = false
+    }
+
+    private func setReady(_ ready: Bool) {
+        guard isReady != ready else { return }
+        isReady = ready
+        onConnectionStateChange?(ready)
     }
 
     private func clearSession() {

@@ -89,7 +89,14 @@ final class DiscordSession: ObservableObject {
     private var messagesLoadedAt: [String: Date] = [:]
     private var channelGuildCache: [String: String] = [:]
     private var connectGeneration = 0
-    private var presenceStatus = "online"
+    @Published private(set) var presenceStatus: DiscordPresenceStatus = .online
+    @Published private(set) var presenceActivity: DiscordPresenceActivity?
+    @Published private(set) var gatewayReady = false
+    private var hasChosenStatus = false
+
+    var effectivePresenceStatus: DiscordPresenceStatus {
+        gatewayReady ? presenceStatus : .offline
+    }
 
     var guildConversations: [DiscordConversation] {
         guildSections.flatMap { section in
@@ -190,7 +197,10 @@ final class DiscordSession: ObservableObject {
             self.dmPreviews = [:]
             self.channelError = nil
             self.errorMessage = nil
-            self.presenceStatus = "online"
+            self.presenceStatus = .online
+            self.hasChosenStatus = false
+            self.gatewayReady = false
+            self.presenceActivity = nil
 
             let unreadStore = DiscordUnreadStore.shared
             unreadStore.activate(userID: user.id)
@@ -236,8 +246,11 @@ final class DiscordSession: ObservableObject {
         channelError = nil
         errorMessage = nil
         unreadSnapshot = DiscordUnreadSnapshot(counts: [:], channelGuilds: [:])
-        presenceStatus = "online"
-        DiscordSpotifyPresence.shared.setPreferredStatus("online")
+        presenceStatus = .online
+        hasChosenStatus = false
+        gatewayReady = false
+        presenceActivity = nil
+        DiscordSpotifyPresence.shared.setPreferredStatus(DiscordPresenceStatus.online.gatewayValue)
 
         ApiKeyManager.shared.remove(key: DiscordConfig.userTokenKey)
     }
@@ -826,8 +839,13 @@ final class DiscordSession: ObservableObject {
     func startLiveGatewayIfNeeded() {
         guard let client else { return }
 
+        DiscordSpotifyPresence.shared.onActivityChange = { [weak self] activity in
+            self?.presenceActivity = activity
+        }
+
         if let liveGateway {
             liveGateway.start()
+            gatewayReady = liveGateway.isReady
             DiscordSpotifyPresence.shared.start(gateway: liveGateway)
             return
         }
@@ -839,8 +857,15 @@ final class DiscordSession: ObservableObject {
         gateway.onReady = {
             DiscordSpotifyPresence.shared.gatewayDidBecomeReady()
         }
+        gateway.onConnectionStateChange = { [weak self] ready in
+            self?.gatewayReady = ready
+            if !ready {
+                self?.presenceActivity = nil
+            }
+        }
         liveGateway = gateway
-        DiscordSpotifyPresence.shared.setPreferredStatus(presenceStatus)
+        gatewayReady = false
+        DiscordSpotifyPresence.shared.setPreferredStatus(presenceStatus.gatewayValue)
         DiscordSpotifyPresence.shared.start(gateway: gateway)
         gateway.start()
     }
@@ -848,6 +873,14 @@ final class DiscordSession: ObservableObject {
     func stopLiveGateway() {
         DiscordSpotifyPresence.shared.stop()
         liveGateway?.disconnect()
+        gatewayReady = false
+        presenceActivity = nil
+    }
+
+    func setPresenceStatus(_ status: DiscordPresenceStatus) {
+        hasChosenStatus = true
+        presenceStatus = status
+        DiscordSpotifyPresence.shared.setPreferredStatus(status.gatewayValue)
     }
 
     func beginOfflineGracePeriod() {
@@ -925,22 +958,10 @@ final class DiscordSession: ObservableObject {
         guard let client else { return }
         guard let settings = try? await client.userSettings() else { return }
 
-        let status = Self.normalizedPresenceStatus(settings.status)
-        presenceStatus = status
-        DiscordSpotifyPresence.shared.setPreferredStatus(status)
-    }
-
-    private static func normalizedPresenceStatus(_ value: String?) -> String {
-        switch value?.lowercased() {
-        case "idle":
-            return "idle"
-        case "dnd":
-            return "dnd"
-        case "invisible":
-            return "invisible"
-        default:
-            return "online"
+        if !hasChosenStatus {
+            presenceStatus = DiscordPresenceStatus(settingsValue: settings.status)
         }
+        DiscordSpotifyPresence.shared.setPreferredStatus(presenceStatus.gatewayValue)
     }
 
     func setActiveChannel(_ conversation: DiscordConversation) {
