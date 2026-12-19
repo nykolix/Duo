@@ -25,6 +25,7 @@ final class DiscordGatewayClient {
     var onReady: (() -> Void)?
     var onReadyData: (([String: Any]) -> Void)?
     var onConnectionStateChange: ((Bool) -> Void)?
+    var onStatusChange: ((String) -> Void)?
     var initialPresenceStatus = "unknown"
     private var hasIdentified = false
 
@@ -71,6 +72,7 @@ final class DiscordGatewayClient {
         isConnecting = true
         setReady(false)
         awaitingHeartbeatAck = false
+        onStatusChange?("Connecting…")
 
         var request = URLRequest(url: url)
         request.timeoutInterval = 10
@@ -107,6 +109,7 @@ final class DiscordGatewayClient {
             guard !Task.isCancelled, let self else { return }
             guard self.socket === socketForLoop, self.isConnecting else { return }
 
+            self.onStatusChange?("Connection timed out; retrying…")
             self.reconnect()
         }
     }
@@ -148,6 +151,7 @@ final class DiscordGatewayClient {
                 await handlePayload(payload)
             } catch {
                 guard self.socket === socket else { return }
+                self.onStatusChange?("Error: \(error.localizedDescription)")
                 handleSocketClosed()
                 return
             }
@@ -175,6 +179,7 @@ final class DiscordGatewayClient {
             awaitingHeartbeatAck = false
 
             startHeartbeat()
+            onStatusChange?("Identifying…")
 
             if sessionID != nil, sequence != nil {
                 await sendResume()
@@ -224,6 +229,7 @@ final class DiscordGatewayClient {
             connectionTimeoutTask?.cancel()
             connectionTimeoutTask = nil
             setReady(true)
+            onStatusChange?("Ready")
             onReadyData?(ready)
             onReady?()
 
@@ -231,6 +237,7 @@ final class DiscordGatewayClient {
             reconnectAttempt = 0
             isConnecting = false
             setReady(true)
+            onStatusChange?("Ready (resumed)")
             onReady?()
 
         case "MESSAGE_CREATE":
@@ -283,7 +290,7 @@ final class DiscordGatewayClient {
                 "properties": DiscordClientProperties.gatewayProperties,
                 "compress": false,
                 "large_threshold": 250,
-                "capabilities": 22013,
+                "capabilities": 22525,
                 "presence": [
                     "since": 0,
                     "activities": [],
@@ -402,6 +409,7 @@ final class DiscordGatewayClient {
         isConnecting = false
         setReady(false)
         awaitingHeartbeatAck = false
+        onStatusChange?("Socket closed")
     }
 
     private func setReady(_ ready: Bool) {

@@ -181,6 +181,7 @@ final class DiscordSpotifyPresence {
             "id": "spotify:1",
             "name": "Spotify",
             "type": 2,
+            "application_id": "1192453917473259650",
             "platform": "ios",
             "flags": 48,
             "created_at": 1561389854174,

@@ -1583,6 +1583,11 @@ private struct DiscordAccountSheet: View {
                         hideError: session.presenceActivity?.details != nil
                     )
 
+                    Text("Gateway: \(session.gatewayStatus)")
+                        .font(.system(size: 11))
+                        .foregroundStyle(DiscordTheme.subtle)
+                        .frame(maxWidth: .infinity, alignment: .center)
+
                     VStack(spacing: 0) {
                         HStack {
                             Text("User ID")

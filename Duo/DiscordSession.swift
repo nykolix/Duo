@@ -92,6 +92,7 @@ final class DiscordSession: ObservableObject {
     @Published private(set) var presenceStatus: DiscordPresenceStatus = .online
     @Published private(set) var presenceActivity: DiscordPresenceActivity?
     @Published private(set) var gatewayReady = false
+    @Published private(set) var gatewayStatus = "Not started"
     private var hasChosenStatus = false
 
     var effectivePresenceStatus: DiscordPresenceStatus {
@@ -861,6 +862,9 @@ final class DiscordSession: ObservableObject {
         }
 
         let gateway = DiscordGatewayClient(token: client.authToken)
+        gateway.onStatusChange = { [weak self] status in
+            self?.gatewayStatus = status
+        }
         gateway.onMessageCreate = { [weak self] message in
             self?.handleGatewayMessage(message)
         }
@@ -891,6 +895,7 @@ final class DiscordSession: ObservableObject {
         DiscordSpotifyPresence.shared.stop()
         liveGateway?.disconnect()
         gatewayReady = false
+        gatewayStatus = "Stopped"
         presenceActivity = nil
     }
 
