@@ -242,11 +242,7 @@ final class DiscordGatewayClient {
             "op": 2,
             "d": [
                 "token": token,
-                "properties": [
-                    "os": "iOS",
-                    "browser": "Uno",
-                    "device": "iPhone"
-                ],
+                "properties": DiscordClientProperties.gatewayProperties,
                 "compress": false,
                 "large_threshold": 250
             ]

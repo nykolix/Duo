@@ -77,7 +77,9 @@ final class DiscordQRLoginSession: ObservableObject {
 
         var request = URLRequest(url: url)
         request.setValue("https://discord.com", forHTTPHeaderField: "Origin")
-        request.setValue("Uno/1.0 (iOS)", forHTTPHeaderField: "User-Agent")
+        request.setValue(DiscordClientProperties.userAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue(DiscordClientProperties.header, forHTTPHeaderField: "X-Super-Properties")
+        request.setValue("en-US", forHTTPHeaderField: "X-Discord-Locale")
 
         let socket = URLSession.shared.webSocketTask(with: request)
         self.socket = socket
@@ -294,7 +296,9 @@ final class DiscordQRLoginSession: ObservableObject {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("https://discord.com", forHTTPHeaderField: "Origin")
-        request.setValue("Uno/1.0 (iOS)", forHTTPHeaderField: "User-Agent")
+        request.setValue(DiscordClientProperties.userAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue(DiscordClientProperties.header, forHTTPHeaderField: "X-Super-Properties")
+        request.setValue("en-US", forHTTPHeaderField: "X-Discord-Locale")
         request.httpBody = try? JSONSerialization.data(withJSONObject: ["ticket": ticket])
 
         do {

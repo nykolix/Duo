@@ -349,7 +349,10 @@ final class DiscordAPIClient: @unchecked Sendable {
         var request = URLRequest(url: url)
         request.httpMethod = method
         request.setValue(token, forHTTPHeaderField: "Authorization")
-        request.setValue("Uno/1.0 (iOS)", forHTTPHeaderField: "User-Agent")
+        request.setValue(DiscordClientProperties.userAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue(DiscordClientProperties.header, forHTTPHeaderField: "X-Super-Properties")
+        request.setValue("en-US", forHTTPHeaderField: "X-Discord-Locale")
+        request.setValue("en-US,en;q=0.9", forHTTPHeaderField: "Accept-Language")
 
         if let rawBody {
             request.httpBody = rawBody
