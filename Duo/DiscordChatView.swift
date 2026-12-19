@@ -6,6 +6,8 @@ struct DiscordChatView: View {
 
     @State private var draft = ""
     @State private var isSending = false
+    @State private var replyTarget: DiscordMessage?
+    @State private var reactionTarget: DiscordMessage?
     @FocusState private var composerFocused: Bool
 
     private var messages: [DiscordMessage] {
@@ -53,6 +55,19 @@ struct DiscordChatView: View {
         }
         .onDisappear {
             session.clearActiveChannel(conversation.id)
+        }
+        .sheet(item: $reactionTarget) { target in
+            ReactionPickerView { emoji in
+                reactionTarget = nil
+
+                Task { @MainActor in
+                    _ = await session.toggleReaction(
+                        emoji,
+                        on: target,
+                        in: conversation
+                    )
+                }
+            }
         }
     }
 
@@ -113,8 +128,26 @@ struct DiscordChatView: View {
                             .padding(.top, 40)
                     } else {
                         ForEach(messages) { message in
-                            DiscordMessageRow(message: message)
-                                .id(message.id)
+                            DiscordMessageRow(
+                                message: message,
+                                onReply: {
+                                    replyTarget = message
+                                    composerFocused = true
+                                },
+                                onToggleReaction: { emoji in
+                                    Task { @MainActor in
+                                        _ = await session.toggleReaction(
+                                            emoji,
+                                            on: message,
+                                            in: conversation
+                                        )
+                                    }
+                                },
+                                onAddReaction: {
+                                    reactionTarget = message
+                                }
+                            )
+                            .id(message.id)
                         }
                     }
                 }
@@ -151,42 +184,90 @@ struct DiscordChatView: View {
     }
 
     private var composer: some View {
-        HStack(alignment: .bottom, spacing: 8) {
-            TextField(messagePlaceholder, text: $draft, axis: .vertical)
-                .lineLimit(1...4)
-                .textFieldStyle(.plain)
-                .focused($composerFocused)
-                .foregroundStyle(DiscordTheme.text)
-                .tint(DiscordTheme.accent)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-                .background(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(DiscordTheme.input)
-                )
-                .submitLabel(.send)
-                .onSubmit {
-                    send()
-                }
-
-            Button {
-                send()
-            } label: {
-                Image(systemName: "arrow.up")
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(.white)
-                    .frame(width: 36, height: 36)
-                    .background(DiscordTheme.accent, in: Circle())
+        VStack(spacing: 0) {
+            if let replyTarget {
+                replyBanner(replyTarget)
             }
-            .buttonStyle(.plain)
-            .disabled(isSending || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            .opacity(isSending || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.45 : 1)
-            .accessibilityLabel("Send message")
+
+            HStack(alignment: .bottom, spacing: 8) {
+                TextField(messagePlaceholder, text: $draft, axis: .vertical)
+                    .lineLimit(1...4)
+                    .textFieldStyle(.plain)
+                    .focused($composerFocused)
+                    .foregroundStyle(DiscordTheme.text)
+                    .tint(DiscordTheme.accent)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                    .background(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(DiscordTheme.input)
+                    )
+                    .submitLabel(.send)
+                    .onSubmit {
+                        send()
+                    }
+
+                Button {
+                    send()
+                } label: {
+                    Image(systemName: "arrow.up")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 36, height: 36)
+                        .background(DiscordTheme.accent, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .disabled(isSending || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .opacity(isSending || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.45 : 1)
+                .accessibilityLabel("Send message")
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
         .background(DiscordTheme.sidebar)
         .overlay(alignment: .top) {
+            Rectangle()
+                .fill(DiscordTheme.divider)
+                .frame(height: 1)
+        }
+    }
+
+    private func replyBanner(_ target: DiscordMessage) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "arrowshape.turn.up.left.fill")
+                .font(.caption)
+                .foregroundStyle(DiscordTheme.accent)
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Replying to \(target.author.displayName)")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(DiscordTheme.text)
+                    .lineLimit(1)
+                if !target.content.isEmpty {
+                    Text(target.content)
+                        .font(.caption2)
+                        .foregroundStyle(DiscordTheme.muted)
+                        .lineLimit(1)
+                }
+            }
+
+            Spacer()
+
+            Button {
+                replyTarget = nil
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(DiscordTheme.muted)
+                    .frame(width: 28, height: 28)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Cancel reply")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .background(DiscordTheme.rail)
+        .overlay(alignment: .bottom) {
             Rectangle()
                 .fill(DiscordTheme.divider)
                 .frame(height: 1)
@@ -207,9 +288,15 @@ struct DiscordChatView: View {
         draft = ""
 
         Task { @MainActor in
-            let sent = await session.sendMessage(text, in: conversation)
+            let sent = await session.sendMessage(
+                text,
+                in: conversation,
+                replyingTo: replyTarget
+            )
             isSending = false
-            if !sent {
+            if sent {
+                replyTarget = nil
+            } else {
                 draft = text
             }
         }
@@ -218,6 +305,9 @@ struct DiscordChatView: View {
 
 private struct DiscordMessageRow: View {
     let message: DiscordMessage
+    let onReply: () -> Void
+    let onToggleReaction: (String) -> Void
+    let onAddReaction: () -> Void
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
@@ -227,7 +317,7 @@ private struct DiscordMessageRow: View {
                 size: 38
             )
 
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(message.author.displayName)
                         .font(.subheadline.weight(.semibold))
@@ -246,7 +336,166 @@ private struct DiscordMessageRow: View {
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+
+                if let reactions = message.reactions, !reactions.isEmpty {
+                    reactionBar(reactions)
+                }
             }
         }
+        .contentShape(Rectangle())
+        .contextMenu {
+            Button {
+                onReply()
+            } label: {
+                Label("Reply", systemImage: "arrowshape.turn.up.left")
+            }
+
+            Button {
+                onAddReaction()
+            } label: {
+                Label("Add Reaction", systemImage: "face.smiling")
+            }
+        }
+    }
+
+    private func reactionBar(_ reactions: [DiscordReaction]) -> some View {
+        HStack(spacing: 5) {
+            ForEach(reactions) { reaction in
+                Button {
+                    onToggleReaction(reaction.emoji.apiValue)
+                } label: {
+                    HStack(spacing: 3) {
+                        Text(reaction.emoji.display)
+                            .font(.subheadline)
+                        Text("\(reaction.count)")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(
+                                reaction.me ? DiscordTheme.text : DiscordTheme.muted
+                            )
+                    }
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(
+                        Capsule()
+                            .fill(
+                                reaction.me
+                                    ? DiscordTheme.accent.opacity(0.24)
+                                    : DiscordTheme.input
+                            )
+                    )
+                    .overlay {
+                        Capsule()
+                            .stroke(
+                                reaction.me ? DiscordTheme.accent : Color.clear,
+                                lineWidth: 1
+                            )
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(
+                    "\(reaction.emoji.display), \(reaction.count) reactions"
+                )
+            }
+
+            Button {
+                onAddReaction()
+            } label: {
+                Image(systemName: "face.smiling")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(DiscordTheme.muted)
+                    .frame(width: 26, height: 24)
+                    .background(DiscordTheme.input, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Add reaction")
+        }
+        .padding(.top, 2)
+    }
+}
+
+private struct ReactionPickerView: View {
+    let onSelect: (String) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var customEmoji = ""
+
+    private let emojis = [
+        "👍", "❤️", "😂", "🔥", "🎉", "😮",
+        "😢", "😡", "👀", "🙏", "✅", "❌",
+        "💯", "🤔", "👏", "🥳", "😍", "🤯",
+        "😭", "😅", "🙌", "💜", "⭐️", "👌"
+    ]
+
+    private let columns = Array(
+        repeating: GridItem(.flexible(), spacing: 12),
+        count: 6
+    )
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 14) {
+                    HStack(spacing: 8) {
+                        TextField("Type any emoji", text: $customEmoji)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 10)
+                            .background(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .fill(DiscordTheme.input)
+                            )
+                            .foregroundStyle(DiscordTheme.text)
+
+                        Button("Add") {
+                            let emoji = customEmoji.trimmingCharacters(
+                                in: .whitespacesAndNewlines
+                            )
+                            guard !emoji.isEmpty else { return }
+                            onSelect(emoji)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(DiscordTheme.accent)
+                        .disabled(
+                            customEmoji.trimmingCharacters(
+                                in: .whitespacesAndNewlines
+                            ).isEmpty
+                        )
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 14)
+
+                    LazyVGrid(columns: columns, spacing: 14) {
+                        ForEach(emojis, id: \.self) { emoji in
+                            Button {
+                                onSelect(emoji)
+                            } label: {
+                                Text(emoji)
+                                    .font(.system(size: 28))
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                            }
+                            .buttonStyle(.plain)
+                            .background(
+                                DiscordTheme.input,
+                                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            )
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 20)
+                }
+            }
+            .background(DiscordTheme.sidebar.ignoresSafeArea())
+            .navigationTitle("Add Reaction")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") {
+                        dismiss()
+                    }
+                }
+            }
+        }
+        .presentationDetents([.medium])
     }
 }

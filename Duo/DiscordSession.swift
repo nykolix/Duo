@@ -164,14 +164,22 @@ final class DiscordSession: ObservableObject {
         }
     }
 
-    func sendMessage(_ content: String, in conversation: DiscordConversation) async -> Bool {
+    func sendMessage(
+        _ content: String,
+        in conversation: DiscordConversation,
+        replyingTo replyTarget: DiscordMessage? = nil
+    ) async -> Bool {
         let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, let client else { return false }
 
         let channelID = conversation.id
 
         do {
-            let message = try await client.sendMessage(channelID: channelID, content: trimmed)
+            let message = try await client.sendMessage(
+                channelID: channelID,
+                content: trimmed,
+                replyToMessageID: replyTarget?.id
+            )
             var current = messagesByChannel[channelID] ?? []
             current.append(message)
             messagesByChannel[channelID] = current
@@ -182,6 +190,83 @@ final class DiscordSession: ObservableObject {
             )
             return true
         } catch {
+            messageErrors[channelID] = error.localizedDescription
+            return false
+        }
+    }
+
+    func toggleReaction(
+        _ emoji: String,
+        on message: DiscordMessage,
+        in conversation: DiscordConversation
+    ) async -> Bool {
+        guard !emoji.isEmpty, let client else { return false }
+
+        let channelID = conversation.id
+        guard var currentMessages = messagesByChannel[channelID],
+              let index = currentMessages.firstIndex(where: { $0.id == message.id }) else {
+            return false
+        }
+
+        let originalReactions = currentMessages[index].reactions
+        let isRemoving = originalReactions?.first(where: {
+            $0.emoji.apiValue == emoji
+        })?.me == true
+
+        var updatedReactions = originalReactions ?? []
+
+        if let reactionIndex = updatedReactions.firstIndex(where: {
+            $0.emoji.apiValue == emoji
+        }) {
+            if isRemoving {
+                updatedReactions[reactionIndex].count -= 1
+                updatedReactions[reactionIndex].me = false
+                if updatedReactions[reactionIndex].count <= 0 {
+                    updatedReactions.remove(at: reactionIndex)
+                }
+            } else {
+                updatedReactions[reactionIndex].count += 1
+                updatedReactions[reactionIndex].me = true
+            }
+        } else {
+            updatedReactions.append(
+                DiscordReaction(
+                    count: 1,
+                    me: true,
+                    emoji: DiscordEmoji(id: nil, name: emoji)
+                )
+            )
+        }
+
+        currentMessages[index].reactions = updatedReactions.isEmpty
+            ? nil
+            : updatedReactions
+        messagesByChannel[channelID] = currentMessages
+        messageErrors[channelID] = nil
+
+        do {
+            if isRemoving {
+                try await client.removeReaction(
+                    channelID: channelID,
+                    messageID: message.id,
+                    emoji: emoji
+                )
+            } else {
+                try await client.addReaction(
+                    channelID: channelID,
+                    messageID: message.id,
+                    emoji: emoji
+                )
+            }
+            return true
+        } catch {
+            var revertedMessages = messagesByChannel[channelID] ?? []
+            if let revertedIndex = revertedMessages.firstIndex(where: {
+                $0.id == message.id
+            }) {
+                revertedMessages[revertedIndex].reactions = originalReactions
+                messagesByChannel[channelID] = revertedMessages
+            }
             messageErrors[channelID] = error.localizedDescription
             return false
         }

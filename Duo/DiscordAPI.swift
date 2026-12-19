@@ -85,12 +85,61 @@ final class DiscordAPIClient {
         )
     }
 
-    func sendMessage(channelID: String, content: String) async throws -> DiscordMessage {
-        try await request(
+    func sendMessage(
+        channelID: String,
+        content: String,
+        replyToMessageID: String? = nil
+    ) async throws -> DiscordMessage {
+        var body: [String: Any] = ["content": content]
+
+        if let replyToMessageID, !replyToMessageID.isEmpty {
+            body["message_reference"] = [
+                "type": 0,
+                "message_id": replyToMessageID,
+                "channel_id": channelID,
+                "fail_if_not_exists": false
+            ]
+        }
+
+        return try await request(
             "channels/\(channelID)/messages",
             method: "POST",
-            body: ["content": content]
+            body: body
         )
+    }
+
+    func addReaction(
+        channelID: String,
+        messageID: String,
+        emoji: String
+    ) async throws {
+        let encodedEmoji = try encodeEmoji(emoji)
+        try await requestEmpty(
+            "channels/\(channelID)/messages/\(messageID)/reactions/\(encodedEmoji)/@me",
+            method: "PUT"
+        )
+    }
+
+    func removeReaction(
+        channelID: String,
+        messageID: String,
+        emoji: String
+    ) async throws {
+        let encodedEmoji = try encodeEmoji(emoji)
+        try await requestEmpty(
+            "channels/\(channelID)/messages/\(messageID)/reactions/\(encodedEmoji)/@me",
+            method: "DELETE"
+        )
+    }
+
+    private func encodeEmoji(_ emoji: String) throws -> String {
+        var allowed = CharacterSet.urlPathAllowed
+        allowed.remove(charactersIn: "/:")
+
+        guard let encoded = emoji.addingPercentEncoding(withAllowedCharacters: allowed) else {
+            throw DiscordAPIError.invalidURL
+        }
+        return encoded
     }
 
     private func request<T: Decodable>(
@@ -99,6 +148,40 @@ final class DiscordAPIClient {
         method: String = "GET",
         body: [String: Any]? = nil
     ) async throws -> T {
+        let data = try await perform(
+            path,
+            query: query,
+            method: method,
+            body: body
+        )
+
+        do {
+            return try decoder.decode(T.self, from: data)
+        } catch {
+            throw DiscordAPIError.decoding(error)
+        }
+    }
+
+    private func requestEmpty(
+        _ path: String,
+        query: [URLQueryItem] = [],
+        method: String = "GET",
+        body: [String: Any]? = nil
+    ) async throws {
+        _ = try await perform(
+            path,
+            query: query,
+            method: method,
+            body: body
+        )
+    }
+
+    private func perform(
+        _ path: String,
+        query: [URLQueryItem] = [],
+        method: String = "GET",
+        body: [String: Any]? = nil
+    ) async throws -> Data {
         var components = URLComponents(string: "https://discord.com/api/v9/\(path)")
         if !query.isEmpty {
             components?.queryItems = query
@@ -140,10 +223,6 @@ final class DiscordAPIClient {
             throw DiscordAPIError.http(http.statusCode, message)
         }
 
-        do {
-            return try decoder.decode(T.self, from: data)
-        } catch {
-            throw DiscordAPIError.decoding(error)
-        }
+        return data
     }
 }

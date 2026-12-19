@@ -73,12 +73,39 @@ struct DiscordChannel: Codable, Identifiable, Hashable {
     }
 }
 
+struct DiscordEmoji: Codable, Hashable {
+    let id: String?
+    let name: String?
+
+    var display: String {
+        name ?? "?"
+    }
+
+    var apiValue: String {
+        if let id, !id.isEmpty, let name, !name.isEmpty {
+            return "\(name):\(id)"
+        }
+        return name ?? ""
+    }
+}
+
+struct DiscordReaction: Codable, Hashable, Identifiable {
+    var count: Int
+    var me: Bool
+    let emoji: DiscordEmoji
+
+    var id: String {
+        emoji.apiValue
+    }
+}
+
 struct DiscordMessage: Codable, Identifiable, Hashable {
     let id: String
     let channelId: String
     let content: String
     let timestamp: String
     let author: DiscordUser
+    var reactions: [DiscordReaction]?
 
     private enum CodingKeys: String, CodingKey {
         case id
@@ -86,6 +113,7 @@ struct DiscordMessage: Codable, Identifiable, Hashable {
         case content
         case timestamp
         case author
+        case reactions
     }
 }
 
