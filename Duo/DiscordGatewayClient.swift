@@ -18,6 +18,8 @@ final class DiscordGatewayClient {
     private var isConnecting = false
     private var shouldRun = false
     private var reconnectAttempt = 0
+    private var connectStartedAt: Date?
+    private var connectionPhase = "none"
 
     private(set) var isReady = false
     var onMessageCreate: ((DiscordMessage) -> Void)?
@@ -36,7 +38,6 @@ final class DiscordGatewayClient {
         let configuration = URLSessionConfiguration.default
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         configuration.urlCache = nil
-        configuration.timeoutIntervalForRequest = 10
 
         self.session = URLSession(configuration: configuration)
     }
@@ -76,10 +77,11 @@ final class DiscordGatewayClient {
         isConnecting = true
         setReady(false)
         awaitingHeartbeatAck = false
+        connectStartedAt = Date()
+        connectionPhase = "opening"
         onStatusChange?("Connecting…")
 
         var request = URLRequest(url: url)
-        request.timeoutInterval = 10
         request.setValue(
             DiscordClientProperties.userAgent,
             forHTTPHeaderField: "User-Agent"
@@ -114,7 +116,7 @@ final class DiscordGatewayClient {
             guard self.socket === socketForLoop, self.isConnecting else { return }
 
             self.onStatusChange?("Connection timed out; retrying…")
-            self.reconnect()
+            self.reconnect(reason: "Hello timeout")
         }
     }
 
@@ -155,10 +157,7 @@ final class DiscordGatewayClient {
                 await handlePayload(payload)
             } catch {
                 guard self.socket === socket else { return }
-                let detail = self.closeDescription()
-                self.handleSocketClosed(
-                    detail: detail.isEmpty ? "Error: \(error.localizedDescription)" : detail
-                )
+                self.handleSocketClosed(detail: self.closeDescription(error: error))
                 return
             }
         }
@@ -183,14 +182,17 @@ final class DiscordGatewayClient {
             connectionTimeoutTask = nil
             isConnecting = false
             awaitingHeartbeatAck = false
+            connectionPhase = "hello"
 
             startHeartbeat()
             await sendHeartbeat()
 
             if sessionID != nil, sequence != nil {
+                connectionPhase = "resume"
                 onStatusChange?("Resuming…")
                 await sendResume()
             } else {
+                connectionPhase = "identify"
                 onStatusChange?("Identifying…")
                 await sendIdentify()
             }
@@ -207,13 +209,13 @@ final class DiscordGatewayClient {
             }
 
         case 7:
-            reconnect()
+            reconnect(reason: "op 7")
 
         case 9:
             if let resumable = data as? Bool, !resumable {
                 clearSession()
             }
-            reconnect()
+            reconnect(reason: "invalid session")
 
         default:
             break
@@ -236,6 +238,7 @@ final class DiscordGatewayClient {
             isConnecting = false
             connectionTimeoutTask?.cancel()
             connectionTimeoutTask = nil
+            connectionPhase = "ready"
             setReady(true)
             onStatusChange?("Ready")
             onReadyData?(ready)
@@ -244,6 +247,7 @@ final class DiscordGatewayClient {
         case "RESUMED":
             reconnectAttempt = 0
             isConnecting = false
+            connectionPhase = "ready"
             setReady(true)
             onStatusChange?("Ready (resumed)")
             onReady?()
@@ -363,7 +367,7 @@ final class DiscordGatewayClient {
                 guard !Task.isCancelled, self.socket != nil else { return }
 
                 if self.awaitingHeartbeatAck {
-                    self.reconnect()
+                    self.reconnect(reason: "heartbeat not acknowledged")
                     return
                 }
 
@@ -391,32 +395,48 @@ final class DiscordGatewayClient {
         }
     }
 
-    private func closeDescription() -> String {
+    private func closeDescription(error: Error? = nil) -> String {
         guard let socket else { return "" }
 
         let code = socket.closeCode.rawValue
         let reasonData = socket.closeReason
         let reason = reasonData.flatMap { String(data: $0, encoding: .utf8) } ?? ""
 
-        var text = "Socket closed (\(code)"
-        if !reason.isEmpty {
-            text += " \(reason)"
-        }
-        text += ")"
+        var parts: [String] = ["Socket closed (\(code)"
+            + (reason.isEmpty ? "" : " \(reason)")
+            + ")"]
 
         if code == 0 {
             if let response = socket.response as? HTTPURLResponse {
-                text += " HTTP \(response.statusCode)"
+                parts.append("HTTP \(response.statusCode)")
             } else {
-                text += " no close frame"
+                parts.append("no close frame")
             }
         }
 
-        return text
+        if let error {
+            let nsError = error as NSError
+            parts.append("\(nsError.domain) \(nsError.code)")
+        }
+
+        if let started = connectStartedAt {
+            let elapsed = Date().timeIntervalSince(started)
+            parts.append(String(format: "%.1fs", elapsed) + " in \(connectionPhase)")
+        }
+
+        return parts.joined(separator: " · ")
     }
 
-    private func reconnect() {
+    private func reconnect(reason: String = "reconnect") {
+        var detail = "Reconnecting (\(reason))"
+        if let started = connectStartedAt {
+            let elapsed = Date().timeIntervalSince(started)
+            detail += String(format: " · %.1fs", elapsed) + " in \(connectionPhase)"
+        }
+
         closeSocket()
+        onStatusChange?(detail)
+        onCloseDetail?(detail)
 
         if shouldRun {
             scheduleReconnect()
