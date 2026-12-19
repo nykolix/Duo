@@ -77,6 +77,21 @@ struct DiscordPresenceActivity: Equatable {
     let endsAt: Date?
 }
 
+struct DiscordTypingEvent: Equatable {
+    let channelID: String
+    let userID: String
+    let displayName: String?
+}
+
+struct DiscordTypingUser: Identifiable, Equatable {
+    let userID: String
+    let displayName: String
+
+    var id: String {
+        userID
+    }
+}
+
 struct DiscordConnection: Codable, Identifiable {
     let id: String
     let type: String

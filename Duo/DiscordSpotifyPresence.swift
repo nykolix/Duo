@@ -37,6 +37,9 @@ final class DiscordSpotifyPresence {
         if self.gateway === gateway, timer != nil {
             return
         }
+        if self.gateway === gateway, isFrozen {
+            return
+        }
 
         stop()
         self.gateway = gateway

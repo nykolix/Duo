@@ -23,6 +23,7 @@ final class DiscordGatewayClient {
 
     private(set) var isReady = false
     var onMessageCreate: ((DiscordMessage) -> Void)?
+    var onTypingStart: ((DiscordTypingEvent) -> Void)?
     var onPresenceUpdate: (([String: Any]) -> Void)?
     var onReady: (() -> Void)?
     var onReadyData: (([String: Any]) -> Void)?
@@ -257,6 +258,10 @@ final class DiscordGatewayClient {
             guard let data, let message = decodeMessage(data) else { return }
             onMessageCreate?(message)
 
+        case "TYPING_START":
+            guard let data, let event = decodeTyping(data) else { return }
+            onTypingStart?(event)
+
         case "PRESENCE_UPDATE":
             if let data = data as? [String: Any] {
                 onPresenceUpdate?(data)
@@ -274,6 +279,52 @@ final class DiscordGatewayClient {
         }
 
         return try? JSONDecoder().decode(DiscordMessage.self, from: data)
+    }
+
+    private func decodeTyping(_ value: Any) -> DiscordTypingEvent? {
+        guard let data = value as? [String: Any],
+              let channelID = data["channel_id"] as? String,
+              let userID = data["user_id"] as? String else {
+            return nil
+        }
+
+        var displayName: String?
+
+        if let member = data["member"] as? [String: Any] {
+            if let nick = member["nick"] as? String, !nick.isEmpty {
+                displayName = nick
+            } else if let user = member["user"] as? [String: Any] {
+                displayName = Self.displayName(in: user)
+            }
+        }
+
+        if displayName == nil, let user = data["user"] as? [String: Any] {
+            displayName = Self.displayName(in: user)
+        }
+
+        if displayName == nil {
+            if let global = data["global_name"] as? String, !global.isEmpty {
+                displayName = global
+            } else if let username = data["username"] as? String, !username.isEmpty {
+                displayName = username
+            }
+        }
+
+        return DiscordTypingEvent(
+            channelID: channelID,
+            userID: userID,
+            displayName: displayName
+        )
+    }
+
+    private static func displayName(in user: [String: Any]) -> String? {
+        if let global = user["global_name"] as? String, !global.isEmpty {
+            return global
+        }
+        if let username = user["username"] as? String, !username.isEmpty {
+            return username
+        }
+        return nil
     }
 
     private func sendResume() async {

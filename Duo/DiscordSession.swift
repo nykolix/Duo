@@ -97,6 +97,8 @@ final class DiscordSession: ObservableObject {
     @Published private(set) var gatewayReady = false
     @Published private(set) var gatewayStatus = "Not started"
     @Published private(set) var gatewayLastClose = ""
+    @Published private(set) var typingByChannel: [String: [DiscordTypingUser]] = [:]
+    private var typingExpiryTasks: [String: Task<Void, Never>] = [:]
     private var hasChosenStatus = false
 
     var effectivePresenceStatus: DiscordPresenceStatus {
@@ -206,6 +208,7 @@ final class DiscordSession: ObservableObject {
             self.hasChosenStatus = false
             self.gatewayReady = false
             self.presenceActivity = nil
+            self.clearAllTyping()
 
             let unreadStore = DiscordUnreadStore.shared
             unreadStore.activate(userID: user.id)
@@ -260,6 +263,7 @@ final class DiscordSession: ObservableObject {
         hasChosenStatus = false
         gatewayReady = false
         presenceActivity = nil
+        clearAllTyping()
         DiscordSpotifyPresence.shared.setPreferredStatus(DiscordPresenceStatus.online.gatewayValue)
 
         ApiKeyManager.shared.remove(key: DiscordConfig.userTokenKey)
@@ -875,6 +879,9 @@ final class DiscordSession: ObservableObject {
         gateway.onMessageCreate = { [weak self] message in
             self?.handleGatewayMessage(message)
         }
+        gateway.onTypingStart = { [weak self] event in
+            self?.handleGatewayTyping(event)
+        }
         gateway.onPresenceUpdate = { [weak self] presence in
             self?.handleGatewayPresence(presence)
         }
@@ -909,6 +916,7 @@ final class DiscordSession: ObservableObject {
     func setPresenceStatus(_ status: DiscordPresenceStatus) {
         hasChosenStatus = true
         presenceStatus = status
+        liveGateway?.initialPresenceStatus = status.gatewayValue
         DiscordSpotifyPresence.shared.setPreferredStatus(status.gatewayValue)
 
         if let client {
@@ -957,6 +965,7 @@ final class DiscordSession: ObservableObject {
     private func applyPresenceStatus(_ resolved: DiscordPresenceStatus) {
         guard resolved != presenceStatus else { return }
         presenceStatus = resolved
+        liveGateway?.initialPresenceStatus = resolved.gatewayValue
         DiscordSpotifyPresence.shared.setPreferredStatus(resolved.gatewayValue)
     }
 
@@ -1242,6 +1251,7 @@ final class DiscordSession: ObservableObject {
 
     private func handleGatewayMessage(_ message: DiscordMessage) {
         let channelID = message.channelId
+        clearTyping(channelID: channelID, userID: message.author.id)
         let isViewingChannel = activeChannelID == channelID
         let isActivelyViewing = isViewingChannel && isApplicationActive
         let isOwnMessage = message.author.id == user?.id
@@ -1304,6 +1314,78 @@ final class DiscordSession: ObservableObject {
         }
 
         refreshUnreadSnapshot()
+    }
+
+    func typingUsers(for channelID: String) -> [DiscordTypingUser] {
+        typingByChannel[channelID] ?? []
+    }
+
+    private func handleGatewayTyping(_ event: DiscordTypingEvent) {
+        guard event.userID != user?.id else { return }
+
+        let name = event.displayName ?? knownTypingName(
+            userID: event.userID,
+            channelID: event.channelID
+        )
+
+        var users = typingByChannel[event.channelID] ?? []
+        users.removeAll { $0.userID == event.userID }
+        users.append(
+            DiscordTypingUser(userID: event.userID, displayName: name)
+        )
+        typingByChannel[event.channelID] = users
+        scheduleTypingExpiry(channelID: event.channelID, userID: event.userID)
+    }
+
+    private func knownTypingName(userID: String, channelID: String) -> String {
+        if let author = messagesByChannel[channelID]?
+            .last(where: { $0.author.id == userID })?.author {
+            return author.displayName
+        }
+
+        if let dm = dmConversations.first(where: { $0.id == channelID }),
+           dm.kind == .directMessage {
+            return dm.title
+        }
+
+        return "Someone"
+    }
+
+    private func scheduleTypingExpiry(channelID: String, userID: String) {
+        let key = "\(channelID):\(userID)"
+        typingExpiryTasks[key]?.cancel()
+        typingExpiryTasks[key] = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 10 * 1_000_000_000)
+
+            guard !Task.isCancelled, let self else { return }
+            self.clearTyping(channelID: channelID, userID: userID)
+        }
+    }
+
+    private func clearTyping(channelID: String, userID: String) {
+        let key = "\(channelID):\(userID)"
+        typingExpiryTasks[key]?.cancel()
+        typingExpiryTasks[key] = nil
+
+        guard var users = typingByChannel[channelID] else { return }
+        users.removeAll { $0.userID == userID }
+
+        if users.isEmpty {
+            typingByChannel[channelID] = nil
+        } else {
+            typingByChannel[channelID] = users
+        }
+    }
+
+    private func clearAllTyping() {
+        for task in typingExpiryTasks.values {
+            task.cancel()
+        }
+        typingExpiryTasks = [:]
+
+        if !typingByChannel.isEmpty {
+            typingByChannel = [:]
+        }
     }
 
     private func activeConversationForNotifications(

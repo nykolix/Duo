@@ -52,6 +52,22 @@ struct DiscordChatView: View {
         return count == 1 ? "1 result" : "\(count) results"
     }
 
+    private var typingLabel: String? {
+        let names = session.typingUsers(for: conversation.id).map(\.displayName)
+        guard !names.isEmpty else { return nil }
+
+        switch names.count {
+        case 1:
+            return "\(names[0]) is typing…"
+        case 2:
+            return "\(names[0]) and \(names[1]) are typing…"
+        case 3:
+            return "\(names[0]), \(names[1]) and \(names[2]) are typing…"
+        default:
+            return "\(names[0]), \(names[1]) and \(names.count - 2) more are typing…"
+        }
+    }
+
     private var messageError: String? {
         session.messageError(for: conversation.id)
     }
@@ -443,7 +459,9 @@ struct DiscordChatView: View {
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
                     .onAppear {
-                        searchFocused = true
+                        DispatchQueue.main.async {
+                            searchFocused = true
+                        }
                     }
 
                     if !searchText.isEmpty {
@@ -524,6 +542,24 @@ struct DiscordChatView: View {
 
     private var composer: some View {
         VStack(spacing: 8) {
+            if let typingLabel {
+                HStack(spacing: 6) {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(DiscordTheme.muted)
+
+                    Text(typingLabel)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(DiscordTheme.muted)
+                        .lineLimit(1)
+
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 2)
+                .accessibilityLabel(typingLabel)
+            }
+
             if let replyTarget {
                 replyBanner(replyTarget)
                     .padding(.horizontal, 12)
