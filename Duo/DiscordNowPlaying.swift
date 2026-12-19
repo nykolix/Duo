@@ -1,6 +1,4 @@
-import Darwin
 import Foundation
-import MediaPlayer
 import UIKit
 
 struct DiscordNowPlayingSnapshot {
@@ -18,45 +16,15 @@ struct DiscordNowPlayingSnapshot {
 
 @MainActor
 enum DiscordNowPlayingReader {
-    private typealias GetNowPlayingInfoFunction = @convention(c) (
-        DispatchQueue,
-        @escaping ([String: Any]) -> Void
+    private typealias MediaRemoteCallback = @convention(block) (
+        [String: Any]?,
+        String?
     ) -> Void
 
-    private typealias RegisterNotificationsFunction = @convention(c) (DispatchQueue) -> Void
-
-    private static let mediaRemoteHandle: UnsafeMutableRawPointer? = dlopen(
-        "/System/Library/PrivateFrameworks/MediaRemote.framework/MediaRemote",
-        RTLD_NOW | RTLD_GLOBAL
+    @_silgen_name("uno_mediaremote_fetch")
+    private static func fetchMediaRemote(
+        _ completion: @escaping MediaRemoteCallback
     )
-
-    private static let getNowPlayingInfo: GetNowPlayingInfoFunction? = {
-        guard let mediaRemoteHandle,
-              let pointer = dlsym(mediaRemoteHandle, "MRMediaRemoteGetNowPlayingInfo") else {
-            return nil
-        }
-        return unsafeBitCast(pointer, to: GetNowPlayingInfoFunction.self)
-    }()
-
-    private static let registerForNotifications: RegisterNotificationsFunction? = {
-        guard let mediaRemoteHandle,
-              let pointer = dlsym(
-                  mediaRemoteHandle,
-                  "MRMediaRemoteRegisterForNowPlayingNotifications"
-              ) else {
-            return nil
-        }
-        return unsafeBitCast(pointer, to: RegisterNotificationsFunction.self)
-    }()
-
-    private static var didPrepare = false
-
-    static func prepare() {
-        guard !didPrepare else { return }
-        didPrepare = true
-        _ = mediaRemoteHandle
-        registerForNotifications?(DispatchQueue.main)
-    }
 
     static func read() async -> DiscordNowPlayingSnapshot? {
         await withCheckedContinuation { continuation in
@@ -69,19 +37,6 @@ enum DiscordNowPlayingReader {
     static func current(
         completion: @escaping (DiscordNowPlayingSnapshot?) -> Void
     ) {
-        prepare()
-
-        if let info = MPNowPlayingInfoCenter.default().nowPlayingInfo,
-           let snapshot = snapshot(fromPlaybackInfo: info) {
-            completion(snapshot)
-            return
-        }
-
-        guard let getNowPlayingInfo else {
-            completion(nil)
-            return
-        }
-
         var finished = false
         let finish: (DiscordNowPlayingSnapshot?) -> Void = { snapshot in
             guard !finished else { return }
@@ -89,60 +44,23 @@ enum DiscordNowPlayingReader {
             completion(snapshot)
         }
 
-        // Never leave a poll hanging if the private framework does not answer.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
             finish(nil)
         }
 
-        getNowPlayingInfo(DispatchQueue.main) { information in
+        fetchMediaRemote { information, appName in
             DispatchQueue.main.async {
-                finish(snapshot(fromMediaRemoteInfo: information))
+                finish(snapshot(from: information, appName: appName))
             }
         }
     }
 
     private static func snapshot(
-        fromPlaybackInfo info: [String: Any]
+        from info: [String: Any]?,
+        appName: String?
     ) -> DiscordNowPlayingSnapshot? {
-        guard let title = info[MPMediaItemPropertyTitle] as? String,
-              let artist = info[MPMediaItemPropertyArtist] as? String,
-              !title.isEmpty,
-              !artist.isEmpty else {
-            return nil
-        }
+        guard let info else { return nil }
 
-        let album = info[MPMediaItemPropertyAlbumTitle] as? String ?? ""
-        let duration = doubleValue(info[MPMediaItemPropertyPlaybackDuration]) ?? 0
-        let elapsed = doubleValue(info[MPNowPlayingInfoPropertyElapsedPlaybackTime]) ?? 0
-        let rate = doubleValue(info[MPNowPlayingInfoPropertyPlaybackRate]) ?? 1
-        let external = info[MPNowPlayingInfoPropertyExternalContentIdentifier] as? String
-
-        var hints: [String] = []
-        for value in info.values {
-            if let string = value as? String {
-                hints.append(string)
-            } else if let url = value as? URL {
-                hints.append(url.absoluteString)
-            }
-        }
-
-        return DiscordNowPlayingSnapshot(
-            title: title,
-            artist: artist,
-            album: album,
-            duration: duration,
-            elapsed: elapsed,
-            playbackRate: rate,
-            externalIdentifier: external,
-            bundleIdentifier: nil,
-            isMusicApp: false,
-            sourceHints: hints
-        )
-    }
-
-    private static func snapshot(
-        fromMediaRemoteInfo info: [String: Any]
-    ) -> DiscordNowPlayingSnapshot? {
         guard let title = info["kMRMediaRemoteNowPlayingInfoTitle"] as? String,
               let artist = info["kMRMediaRemoteNowPlayingInfoArtist"] as? String,
               !title.isEmpty,
@@ -158,6 +76,7 @@ enum DiscordNowPlayingReader {
             "kMRMediaRemoteNowPlayingInfoExternalContentIdentifier"
         ] as? String
         let bundle = info["kMRMediaRemoteNowPlayingInfoClientBundleIdentifier"] as? String
+            ?? appName
 
         var isMusicApp = false
         if let number = info["kMRMediaRemoteNowPlayingInfoIsMusicApp"] as? NSNumber {
@@ -167,6 +86,9 @@ enum DiscordNowPlayingReader {
         }
 
         var hints: [String] = []
+        if let appName, !appName.isEmpty {
+            hints.append(appName)
+        }
         for value in info.values {
             if let string = value as? String {
                 hints.append(string)
