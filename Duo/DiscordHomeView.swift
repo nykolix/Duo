@@ -1668,6 +1668,7 @@ private struct DiscordAccountSheet: View {
 
 private struct DiscordSpotifyConnectRow: View {
     @ObservedObject var spotify: SpotifyAuthManager
+    @State private var clientIDInput = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -1704,12 +1705,32 @@ private struct DiscordSpotifyConnectRow: View {
                     .buttonStyle(.plain)
                 } else {
                     Button("Connect") {
-                        spotify.connect()
+                        if spotify.hasClientID {
+                            spotify.connect()
+                        } else {
+                            spotify.saveClientID(clientIDInput)
+                            spotify.connect()
+                        }
                     }
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(DiscordTheme.accent)
                     .buttonStyle(.plain)
                 }
+            }
+
+            if !spotify.isConnected && !spotify.hasClientID {
+                TextField("Paste Spotify Client ID", text: $clientIDInput)
+                    .font(.system(size: 14))
+                    .foregroundStyle(DiscordTheme.text)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .textContentType(.oneTimeCode)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                    .background(
+                        DiscordTheme.input,
+                        in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    )
             }
 
             if let error = spotify.lastError, !error.isEmpty {
@@ -1724,6 +1745,13 @@ private struct DiscordSpotifyConnectRow: View {
             DiscordTheme.surface,
             in: RoundedRectangle(cornerRadius: 14, style: .continuous)
         )
+        .onAppear {
+            if clientIDInput.isEmpty {
+                clientIDInput = ApiKeyManager.shared.get(
+                    key: "SPOTIFY_CLIENT_ID"
+                ) ?? ""
+            }
+        }
     }
 
     private var subtitle: String {

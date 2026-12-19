@@ -152,14 +152,17 @@ class ApiKeyManager {
             print("ApiKeyManager: Encrypted string length: \(encryptedString.count)")
             print("ApiKeyManager: Decrypting key '\(key)'...")
             
-            guard let decryptedValue = decryptValue(encryptedString, projectName: projectName) else {
+            guard let decryptedValue = decryptAnyProject(
+                encryptedString,
+                projectName: projectName
+            ) else {
                 print("ApiKeyManager: Failed to decrypt key '\(key)'")
                 continue
             }
             
             print("ApiKeyManager: Successfully decrypted key '\(key)', length: \(decryptedValue.count)")
             
-            if has(key: key) {
+            if let existing = get(key: key), !existing.isEmpty {
                 print("ApiKeyManager: Key '\(key)' already exists in Keychain, keeping it")
                 successCount += 1
                 continue
@@ -219,6 +222,28 @@ class ApiKeyManager {
         return status == errSecSuccess || status == errSecItemNotFound
     }
     
+    /// Tries the bundle-derived project name first, then names used by the
+    /// template before the bundle identifier changed.
+    private func decryptAnyProject(
+        _ encryptedValue: String,
+        projectName: String
+    ) -> String? {
+        var candidates: [String] = []
+        for name in [projectName, "Duo", "Uno", "ios", "duo"] {
+            if !candidates.contains(name) {
+                candidates.append(name)
+            }
+        }
+
+        for name in candidates {
+            if let value = decryptValue(encryptedValue, projectName: name) {
+                return value
+            }
+        }
+
+        return nil
+    }
+
     /// Decrypts an encrypted API key value
     /// - Parameters:
     ///   - encryptedValue: Base64-encoded encrypted string

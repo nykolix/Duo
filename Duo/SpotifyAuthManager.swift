@@ -40,7 +40,17 @@ final class SpotifyAuthManager: NSObject, ObservableObject {
     }
 
     var hasClientID: Bool {
-        !(ApiKeyManager.shared.get(key: clientIDKey) ?? "").isEmpty
+        !(ApiKeyManager.shared.get(key: clientIDKey) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .isEmpty
+    }
+
+    func saveClientID(_ raw: String) {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        ApiKeyManager.shared.set(key: clientIDKey, value: trimmed)
+        lastError = nil
+        objectWillChange.send()
     }
 
     func connect() {
