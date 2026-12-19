@@ -77,6 +77,14 @@ final class DiscordAPIClient: @unchecked Sendable {
         try await request("users/@me/settings")
     }
 
+    func updateUserStatus(_ status: String) async throws -> DiscordUserSettings {
+        try await request(
+            "users/@me/settings",
+            method: "PATCH",
+            body: ["status": status]
+        )
+    }
+
     func guilds() async throws -> [DiscordGuild] {
         try await request(
             "users/@me/guilds",

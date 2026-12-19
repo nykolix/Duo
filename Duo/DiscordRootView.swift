@@ -28,6 +28,10 @@ struct DiscordRootView: View {
         .task {
             await session.restoreIfNeeded()
 
+            if session.user != nil {
+                session.startLiveGatewayIfNeeded()
+            }
+
             if scenePhase == .active {
                 session.setApplicationActive(true)
                 session.cancelOfflineGracePeriod()

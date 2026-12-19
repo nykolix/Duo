@@ -22,7 +22,10 @@ final class DiscordGatewayClient {
     private(set) var isReady = false
     var onMessageCreate: ((DiscordMessage) -> Void)?
     var onReady: (() -> Void)?
+    var onReadyData: (([String: Any]) -> Void)?
     var onConnectionStateChange: ((Bool) -> Void)?
+    var initialPresenceStatus = "unknown"
+    private var hasIdentified = false
 
     init(token: String) {
         self.token = token
@@ -203,6 +206,7 @@ final class DiscordGatewayClient {
             connectionTimeoutTask?.cancel()
             connectionTimeoutTask = nil
             setReady(true)
+            onReadyData?(ready)
             onReady?()
 
         case "RESUMED":
@@ -246,13 +250,22 @@ final class DiscordGatewayClient {
     }
 
     private func sendIdentify() async {
+        let presenceStatus = hasIdentified ? initialPresenceStatus : "unknown"
+        hasIdentified = true
+
         await sendPayload([
             "op": 2,
             "d": [
                 "token": token,
                 "properties": DiscordClientProperties.gatewayProperties,
                 "compress": false,
-                "large_threshold": 250
+                "large_threshold": 250,
+                "presence": [
+                    "since": 0,
+                    "activities": [],
+                    "status": presenceStatus,
+                    "afk": false
+                ]
             ]
         ])
     }

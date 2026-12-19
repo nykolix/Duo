@@ -95,7 +95,7 @@ final class DiscordSession: ObservableObject {
     private var hasChosenStatus = false
 
     var effectivePresenceStatus: DiscordPresenceStatus {
-        gatewayReady ? presenceStatus : .offline
+        presenceStatus
     }
 
     var guildConversations: [DiscordConversation] {
@@ -214,6 +214,7 @@ final class DiscordSession: ObservableObject {
             refreshUnreadSnapshot()
             loadDMPreviewsSoon()
             await refreshPresenceStatus()
+            startLiveGatewayIfNeeded()
 
             return true
         } catch {
@@ -844,6 +845,7 @@ final class DiscordSession: ObservableObject {
         }
 
         if let liveGateway {
+            liveGateway.initialPresenceStatus = presenceStatus.gatewayValue
             liveGateway.start()
             gatewayReady = liveGateway.isReady
             DiscordSpotifyPresence.shared.start(gateway: liveGateway)
@@ -857,6 +859,9 @@ final class DiscordSession: ObservableObject {
         gateway.onReady = {
             DiscordSpotifyPresence.shared.gatewayDidBecomeReady()
         }
+        gateway.onReadyData = { [weak self] ready in
+            self?.handleGatewayReady(ready)
+        }
         gateway.onConnectionStateChange = { [weak self] ready in
             self?.gatewayReady = ready
             if !ready {
@@ -865,6 +870,7 @@ final class DiscordSession: ObservableObject {
         }
         liveGateway = gateway
         gatewayReady = false
+        gateway.initialPresenceStatus = presenceStatus.gatewayValue
         DiscordSpotifyPresence.shared.setPreferredStatus(presenceStatus.gatewayValue)
         DiscordSpotifyPresence.shared.start(gateway: gateway)
         gateway.start()
@@ -881,6 +887,27 @@ final class DiscordSession: ObservableObject {
         hasChosenStatus = true
         presenceStatus = status
         DiscordSpotifyPresence.shared.setPreferredStatus(status.gatewayValue)
+
+        if let client {
+            let gatewayValue = status.gatewayValue
+            Task {
+                _ = try? await client.updateUserStatus(gatewayValue)
+            }
+        }
+    }
+
+    private func handleGatewayReady(_ ready: [String: Any]) {
+        guard !hasChosenStatus else { return }
+        guard let settings = ready["user_settings"] as? [String: Any],
+              let status = settings["status"] as? String else {
+            return
+        }
+
+        let resolved = DiscordPresenceStatus(settingsValue: status)
+        guard resolved != presenceStatus else { return }
+
+        presenceStatus = resolved
+        DiscordSpotifyPresence.shared.setPreferredStatus(resolved.gatewayValue)
     }
 
     func beginOfflineGracePeriod() {
@@ -934,6 +961,7 @@ final class DiscordSession: ObservableObject {
         guard active else { return }
 
         refreshUnreadSnapshot()
+        DiscordSpotifyPresence.shared.refresh()
         Task { [weak self] in
             await self?.refreshPresenceStatus()
         }

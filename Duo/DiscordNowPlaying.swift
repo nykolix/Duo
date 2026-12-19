@@ -54,6 +54,7 @@ enum DiscordNowPlayingReader {
     static func prepare() {
         guard !didPrepare else { return }
         didPrepare = true
+        _ = mediaRemoteHandle
         registerForNotifications?(DispatchQueue.main)
     }
 
@@ -64,6 +65,11 @@ enum DiscordNowPlayingReader {
 
         if let info = MPNowPlayingInfoCenter.default().nowPlayingInfo,
            let snapshot = snapshot(fromPlaybackInfo: info) {
+            completion(snapshot)
+            return
+        }
+
+        if let snapshot = snapshotFromNowPlayingRequest() {
             completion(snapshot)
             return
         }
@@ -90,6 +96,71 @@ enum DiscordNowPlayingReader {
                 finish(snapshot(fromMediaRemoteInfo: information))
             }
         }
+    }
+
+    // New MediaRemote API used by iOS 26/27: MRNowPlayingRequest.
+    private static func snapshotFromNowPlayingRequest() -> DiscordNowPlayingSnapshot? {
+        guard let requestClass = NSClassFromString("MRNowPlayingRequest") else {
+            return nil
+        }
+
+        var extraHints: [String] = []
+        var bundleIdentifier: String?
+
+        if let path = callClassMethod(requestClass, "localNowPlayingPlayerPath"),
+           let client = value(path, "client") {
+            if let name = value(client, "displayName") as? String, !name.isEmpty {
+                extraHints.append(name)
+            }
+            if let bundle = value(client, "bundleIdentifier") as? String, !bundle.isEmpty {
+                bundleIdentifier = bundle
+                extraHints.append(bundle)
+            }
+        }
+
+        guard let item = callClassMethod(requestClass, "localNowPlayingItem") else {
+            return nil
+        }
+
+        if let info = value(item, "nowPlayingInfo") as? [String: Any],
+           var snapshot = snapshot(
+               fromMediaRemoteInfo: info,
+               extraHints: extraHints,
+               bundleIdentifier: bundleIdentifier
+           ) {
+            return snapshot
+        }
+
+        return snapshot(fromContentItem: item, extraHints: extraHints)
+    }
+
+    private static func snapshot(
+        fromContentItem item: AnyObject,
+        extraHints: [String]
+    ) -> DiscordNowPlayingSnapshot? {
+        guard let metadata = value(item, "metadata") else { return nil }
+
+        var info: [String: Any] = [:]
+        if let title = value(metadata, "title") as? String {
+            info["kMRMediaRemoteNowPlayingInfoTitle"] = title
+        }
+        if let artist = value(metadata, "trackArtistName") as? String {
+            info["kMRMediaRemoteNowPlayingInfoArtist"] = artist
+        }
+        if let album = value(metadata, "albumName") as? String {
+            info["kMRMediaRemoteNowPlayingInfoAlbum"] = album
+        }
+        if let duration = value(metadata, "duration") {
+            info["kMRMediaRemoteNowPlayingInfoDuration"] = duration
+        }
+        if let elapsed = value(metadata, "elapsedTime") {
+            info["kMRMediaRemoteNowPlayingInfoElapsedTime"] = elapsed
+        }
+        if let rate = value(metadata, "playbackRate") {
+            info["kMRMediaRemoteNowPlayingInfoPlaybackRate"] = rate
+        }
+
+        return snapshot(fromMediaRemoteInfo: info, extraHints: extraHints)
     }
 
     private static func snapshot(
@@ -132,7 +203,9 @@ enum DiscordNowPlayingReader {
     }
 
     private static func snapshot(
-        fromMediaRemoteInfo info: [String: Any]
+        fromMediaRemoteInfo info: [String: Any],
+        extraHints: [String] = [],
+        bundleIdentifier: String? = nil
     ) -> DiscordNowPlayingSnapshot? {
         guard let title = info["kMRMediaRemoteNowPlayingInfoTitle"] as? String,
               let artist = info["kMRMediaRemoteNowPlayingInfoArtist"] as? String,
@@ -148,7 +221,9 @@ enum DiscordNowPlayingReader {
         let external = info[
             "kMRMediaRemoteNowPlayingInfoExternalContentIdentifier"
         ] as? String
-        let bundle = info["kMRMediaRemoteNowPlayingInfoClientBundleIdentifier"] as? String
+        let bundle = bundleIdentifier ?? (
+            info["kMRMediaRemoteNowPlayingInfoClientBundleIdentifier"] as? String
+        )
 
         var isMusicApp = false
         if let number = info["kMRMediaRemoteNowPlayingInfoIsMusicApp"] as? NSNumber {
@@ -157,7 +232,7 @@ enum DiscordNowPlayingReader {
             isMusicApp = flag
         }
 
-        var hints: [String] = []
+        var hints = extraHints
         for value in info.values {
             if let string = value as? String {
                 hints.append(string)
@@ -207,6 +282,24 @@ enum DiscordNowPlayingReader {
         return results
     }
 
+    private static func callClassMethod(
+        _ cls: AnyClass,
+        _ name: String
+    ) -> AnyObject? {
+        let selector = NSSelectorFromString(name)
+        guard let method = class_getClassMethod(cls, selector) else { return nil }
+        let imp = method_getImplementation(method)
+        typealias Function = @convention(c) (AnyObject, Selector) -> Unmanaged<AnyObject>?
+        let receiver = unsafeBitCast(cls, to: AnyObject.self)
+        return unsafeBitCast(imp, to: Function.self)(receiver, selector)?.takeUnretainedValue()
+    }
+
+    private static func value(_ object: AnyObject?, _ key: String) -> AnyObject? {
+        guard let object, let ns = object as? NSObject else { return nil }
+        guard ns.responds(to: NSSelectorFromString(key)) else { return nil }
+        return ns.value(forKey: key) as AnyObject?
+    }
+
     private static func doubleValue(_ value: Any?) -> Double? {
         if let double = value as? Double {
             return double
@@ -216,6 +309,9 @@ enum DiscordNowPlayingReader {
         }
         if let int = value as? Int {
             return Double(int)
+        }
+        if let string = value as? String {
+            return Double(string)
         }
         return nil
     }

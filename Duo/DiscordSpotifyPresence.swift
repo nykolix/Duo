@@ -63,20 +63,24 @@ final class DiscordSpotifyPresence {
         poll()
     }
 
+    func refresh() {
+        lastSignature = nil
+        pushPresence()
+        poll()
+    }
+
     private func poll() {
-        guard let gateway, gateway.isReady, !isPolling else { return }
+        guard gateway != nil, !isPolling else { return }
         isPolling = true
 
         DiscordNowPlayingReader.current { [weak self] snapshot in
             guard let self else { return }
             self.isPolling = false
-            self.handle(snapshot: snapshot, gateway: gateway)
+            self.handle(snapshot: snapshot)
         }
     }
 
-    private func handle(snapshot: DiscordNowPlayingSnapshot?, gateway: DiscordGatewayClient) {
-        guard gateway === self.gateway, gateway.isReady else { return }
-
+    private func handle(snapshot: DiscordNowPlayingSnapshot?) {
         guard let snapshot,
               snapshot.playbackRate > 0,
               isSpotify(snapshot) else {
@@ -95,14 +99,29 @@ final class DiscordSpotifyPresence {
             String(Int(snapshot.duration)),
             String(Int(start.timeIntervalSince1970) / 10)
         ].joined(separator: "|")
+
+        setDisplayedActivity(
+            DiscordPresenceActivity(
+                name: "Spotify",
+                details: snapshot.title,
+                state: snapshot.artist,
+                album: snapshot.album.isEmpty ? nil : snapshot.album,
+                startedAt: start,
+                endsAt: end
+            )
+        )
+
+        guard let gateway, gateway.isReady else { return }
         guard signature != lastSignature else { return }
 
         var activity: [String: Any] = [
+            "id": "spotify:1",
             "name": "Spotify",
             "type": 2,
             "details": snapshot.title,
             "state": snapshot.artist,
-            "flags": 48
+            "flags": 48,
+            "application_id": "1192453917473259650"
         ]
 
         if let trackID = spotifyTrackID(snapshot) {
@@ -125,17 +144,6 @@ final class DiscordSpotifyPresence {
         if gateway.updatePresence(activity: activity, status: preferredStatus) {
             lastSignature = signature
         }
-
-        setDisplayedActivity(
-            DiscordPresenceActivity(
-                name: "Spotify",
-                details: snapshot.title,
-                state: snapshot.artist,
-                album: snapshot.album.isEmpty ? nil : snapshot.album,
-                startedAt: start,
-                endsAt: end
-            )
-        )
     }
 
     private func setDisplayedActivity(_ activity: DiscordPresenceActivity?) {

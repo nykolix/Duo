@@ -999,10 +999,24 @@ private struct DiscordYouBar: View {
                                 .fill(session.effectivePresenceStatus.color)
                                 .frame(width: 7, height: 7)
 
-                            Text(session.effectivePresenceStatus.label)
-                                .font(.system(size: 13))
-                                .foregroundStyle(DiscordTheme.muted)
-                                .lineLimit(1)
+                            if session.gatewayReady,
+                               let activity = session.presenceActivity,
+                               let details = activity.details,
+                               !details.isEmpty {
+                                Image(systemName: "music.note")
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .foregroundStyle(DiscordTheme.accent)
+
+                                Text(details)
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(DiscordTheme.accent)
+                                    .lineLimit(1)
+                            } else {
+                                Text(session.effectivePresenceStatus.label)
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(DiscordTheme.muted)
+                                    .lineLimit(1)
+                            }
                         }
                     }
 
