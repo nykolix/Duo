@@ -345,6 +345,16 @@ struct DiscordAttachment: Codable, Hashable, Identifiable {
         return width != nil && height != nil
     }
 
+    var isAudio: Bool {
+        if let contentType {
+            return contentType.lowercased().hasPrefix("audio/")
+        }
+
+        let lower = filename.lowercased()
+        return [".mp3", ".m4a", ".wav", ".ogg", ".aac", ".flac", ".opus"]
+            .contains { lower.hasSuffix($0) }
+    }
+
     var imageURL: URL? {
         guard isImage else { return nil }
         return URL(string: url)

@@ -10,6 +10,8 @@ struct DiscordChatView: View {
     @State private var isSending = false
     @State private var replyTarget: DiscordMessage?
     @State private var editingTarget: DiscordMessage?
+    @StateObject private var voiceRecorder = DiscordVoiceRecorder()
+    @State private var isUploadingVoice = false
     @State private var emojiTarget: EmojiPickerTarget?
     @State private var photoItem: PhotosPickerItem?
     @State private var pendingPhoto: PendingPhoto?
@@ -160,6 +162,7 @@ struct DiscordChatView: View {
             session.startLiveGatewayIfNeeded()
         }
         .onDisappear {
+            voiceRecorder.cancel()
             session.clearActiveChannel(conversation.id)
         }
         .sheet(item: $emojiTarget) { target in
@@ -636,12 +639,129 @@ struct DiscordChatView: View {
                 .padding(.horizontal, 12)
             }
 
-            composerBar
+            if let voiceError = voiceRecorder.errorMessage {
+                HStack(spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(DiscordTheme.danger)
+                    Text(voiceError)
+                        .font(.caption)
+                        .foregroundStyle(DiscordTheme.text)
+                    Spacer()
+                }
                 .padding(.horizontal, 12)
+            }
+
+            if isUploadingVoice {
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .tint(DiscordTheme.accent)
+
+                    Text("Sending voice message…")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(DiscordTheme.muted)
+
+                    Spacer()
+                }
+                .padding(.horizontal, 12)
+                .frame(height: 46)
+                .background(
+                    DiscordTheme.input,
+                    in: RoundedRectangle(cornerRadius: 24, style: .continuous)
+                )
+                .padding(.horizontal, 12)
+            } else if voiceRecorder.isRecording {
+                recordingBar
+                    .padding(.horizontal, 12)
+            } else {
+                composerBar
+                    .padding(.horizontal, 12)
+            }
         }
         .padding(.top, 8)
         .padding(.bottom, 6)
         .background(DiscordTheme.chat.ignoresSafeArea(edges: .bottom))
+    }
+
+    private var recordingBar: some View {
+        HStack(spacing: 10) {
+            Button {
+                voiceRecorder.cancel()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(DiscordTheme.muted)
+                    .frame(width: 28, height: 28)
+                    .background(DiscordTheme.selected, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Cancel recording")
+
+            Image(systemName: "record.circle.fill")
+                .font(.system(size: 18))
+                .foregroundStyle(DiscordTheme.danger)
+                .symbolEffect(.pulse, options: .repeating)
+
+            Text("Recording \(voiceDurationLabel(voiceRecorder.elapsed))")
+                .font(.system(size: 15, weight: .medium).monospacedDigit())
+                .foregroundStyle(DiscordTheme.text)
+
+            Spacer(minLength: 0)
+
+            Button {
+                stopAndSendVoiceRecording()
+            } label: {
+                Image(systemName: "stop.fill")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 34, height: 34)
+                    .background(DiscordTheme.accent, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Send voice message")
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 46)
+        .background(
+            DiscordTheme.input,
+            in: RoundedRectangle(cornerRadius: 24, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .stroke(Color.white.opacity(0.04), lineWidth: 1)
+        }
+    }
+
+    private func voiceDurationLabel(_ elapsed: TimeInterval) -> String {
+        let seconds = max(0, Int(elapsed))
+        return String(format: "%d:%02d", seconds / 60, seconds % 60)
+    }
+
+    private func stopAndSendVoiceRecording() {
+        guard let recording = voiceRecorder.stop() else { return }
+
+        isUploadingVoice = true
+        let attachment = DiscordPendingAttachment(
+            data: recording.data,
+            filename: recording.filename,
+            mimeType: recording.mimeType
+        )
+
+        Task { @MainActor in
+            let sent = await session.sendMessage(
+                "",
+                in: conversation,
+                replyingTo: replyTarget,
+                attachment: attachment
+            )
+
+            isUploadingVoice = false
+
+            if sent {
+                replyTarget = nil
+            } else {
+                voiceRecorder.setError("Couldn’t send that voice message.")
+            }
+        }
     }
 
     private var composerBar: some View {
@@ -684,6 +804,24 @@ struct DiscordChatView: View {
             }
             .onChange(of: draft) { _, newValue in
                 handleDraftChange(newValue)
+            }
+
+            if editingTarget == nil {
+                Button {
+                    Task {
+                        await voiceRecorder.start()
+                    }
+                } label: {
+                    Image(systemName: "mic.fill")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(DiscordTheme.text.opacity(0.85))
+                        .frame(width: 34, height: 34)
+                        .background(DiscordTheme.selected, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .disabled(isSending || isUploadingVoice)
+                .padding(.bottom, 4)
+                .accessibilityLabel("Record voice message")
             }
 
             if hasContent {
@@ -1320,6 +1458,8 @@ private struct DiscordMessageRow: View {
                     attachmentFallback(attachment)
                 }
             }
+        } else if attachment.isAudio, let url = URL(string: attachment.url) {
+            DiscordVoiceAttachmentView(attachment: attachment, url: url)
         } else {
             attachmentFallback(attachment)
         }
