@@ -76,6 +76,17 @@ class ApiKeyManager {
     func has(key: String) -> Bool {
         return get(key: key) != nil
     }
+
+    /// Save or update a key in Keychain.
+    @discardableResult
+    func set(key: String, value: String) -> Bool {
+        return save(key: key, value: value)
+    }
+
+    /// Remove a key from Keychain.
+    func remove(key: String) {
+        _ = delete(key: key)
+    }
     
     // MARK: - Private Methods
     
@@ -148,6 +159,12 @@ class ApiKeyManager {
             
             print("ApiKeyManager: Successfully decrypted key '\(key)', length: \(decryptedValue.count)")
             
+            if has(key: key) {
+                print("ApiKeyManager: Key '\(key)' already exists in Keychain, keeping it")
+                successCount += 1
+                continue
+            }
+
             if save(key: key, value: decryptedValue) {
                 print("ApiKeyManager: Successfully stored key '\(key)' in Keychain")
                 successCount += 1

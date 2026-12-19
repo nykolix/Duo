@@ -21,7 +21,7 @@
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Duo uses the microphone when Discord asks to use your mic.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Duo accesses your photo library when you choose a photo to upload to Instagram.</string>
+	<string>Duo accesses your photo library when you choose a photo to upload to Discord.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

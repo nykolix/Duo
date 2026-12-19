@@ -1,0 +1,162 @@
+import Combine
+import Foundation
+
+@MainActor
+final class DiscordSession: ObservableObject {
+    @Published private(set) var user: DiscordUser?
+    @Published private(set) var guilds: [DiscordGuild] = []
+    @Published private(set) var dmConversations: [DiscordConversation] = []
+    @Published private(set) var guildConversations: [DiscordConversation] = []
+    @Published private(set) var selectedGuildID: String?
+    @Published private(set) var messagesByChannel: [String: [DiscordMessage]] = [:]
+    @Published private(set) var loadingMessageIDs: Set<String> = []
+    @Published private(set) var messageErrors: [String: String] = [:]
+    @Published private(set) var isLoadingChannels = false
+    @Published private(set) var isRestoring = true
+    @Published var errorMessage: String?
+    @Published var channelError: String?
+
+    private var client: DiscordAPIClient?
+    private var hasRestored = false
+
+    var visibleConversations: [DiscordConversation] {
+        selectedGuildID == nil ? dmConversations : guildConversations
+    }
+
+    var selectedGuildName: String? {
+        guard let selectedGuildID else { return nil }
+        return guilds.first(where: { $0.id == selectedGuildID })?.name
+    }
+
+    func restoreIfNeeded() async {
+        guard !hasRestored else { return }
+        hasRestored = true
+
+        defer { isRestoring = false }
+
+        guard let token = ApiKeyManager.shared.get(key: DiscordConfig.userTokenKey), !token.isEmpty else {
+            return
+        }
+
+        _ = await connect(token: token)
+    }
+
+    func connect(token: String) async -> Bool {
+        let trimmed = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            errorMessage = "Paste a Discord user token."
+            return false
+        }
+
+        let client = DiscordAPIClient(token: trimmed)
+
+        do {
+            let user = try await client.currentUser()
+            let guilds = try await client.guilds()
+            let dmChannels = try await client.dmChannels()
+
+            self.client = client
+            self.user = user
+            self.guilds = guilds
+            self.dmConversations = dmChannels.compactMap { DiscordConversation(dm: $0) }
+            self.selectedGuildID = nil
+            self.guildConversations = []
+            self.messagesByChannel = [:]
+            self.loadingMessageIDs = []
+            self.messageErrors = [:]
+            self.channelError = nil
+            self.errorMessage = nil
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+
+    func selectGuild(_ id: String?) {
+        guard id != selectedGuildID else { return }
+        selectedGuildID = id
+        guildConversations = []
+        channelError = nil
+    }
+
+    func loadGuildChannels(id: String) async {
+        guard let client else { return }
+
+        isLoadingChannels = true
+        channelError = nil
+        defer { isLoadingChannels = false }
+
+        do {
+            let channels = try await client.guildChannels(guildID: id)
+            guard selectedGuildID == id else { return }
+
+            guildConversations = channels
+                .filter { $0.type == 0 }
+                .sorted { ($0.position ?? 0) < ($1.position ?? 0) }
+                .map(DiscordConversation.init(channel:))
+        } catch is CancellationError {
+            return
+        } catch {
+            if let urlError = error as? URLError, urlError.code == .cancelled {
+                return
+            }
+            guard selectedGuildID == id else { return }
+            channelError = error.localizedDescription
+        }
+    }
+
+    func loadMessages(for conversation: DiscordConversation) async {
+        guard let client else { return }
+
+        let channelID = conversation.id
+        guard !loadingMessageIDs.contains(channelID) else { return }
+
+        loadingMessageIDs = loadingMessageIDs.union([channelID])
+        messageErrors[channelID] = nil
+        defer { loadingMessageIDs = loadingMessageIDs.subtracting([channelID]) }
+
+        do {
+            let messages = try await client.messages(channelID: channelID, limit: 50)
+            messagesByChannel[channelID] = Array(messages.reversed())
+        } catch is CancellationError {
+            return
+        } catch {
+            if let urlError = error as? URLError, urlError.code == .cancelled {
+                return
+            }
+            messageErrors[channelID] = error.localizedDescription
+        }
+    }
+
+    func sendMessage(_ content: String, in conversation: DiscordConversation) async -> Bool {
+        let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let client else { return false }
+
+        let channelID = conversation.id
+
+        do {
+            let message = try await client.sendMessage(channelID: channelID, content: trimmed)
+            var current = messagesByChannel[channelID] ?? []
+            current.append(message)
+            messagesByChannel[channelID] = current
+            messageErrors[channelID] = nil
+            return true
+        } catch {
+            messageErrors[channelID] = error.localizedDescription
+            return false
+        }
+    }
+
+    func messages(for channelID: String) -> [DiscordMessage] {
+        messagesByChannel[channelID] ?? []
+    }
+
+    func isLoadingMessages(for channelID: String) -> Bool {
+        loadingMessageIDs.contains(channelID)
+    }
+
+    func messageError(for channelID: String) -> String? {
+        messageErrors[channelID]
+    }
+}
