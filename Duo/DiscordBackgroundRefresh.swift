@@ -3,7 +3,7 @@ import UIKit
 import UserNotifications
 
 final class DuoAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
-    static let refreshTaskIdentifier = "com.duowebviewer.ios.unread-check"
+    static let refreshTaskIdentifier = "com.uno.ios.unread-check"
 
     func application(
         _ application: UIApplication,
