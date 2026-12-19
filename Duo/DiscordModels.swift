@@ -77,6 +77,22 @@ struct DiscordPresenceActivity: Equatable {
     let endsAt: Date?
 }
 
+struct DiscordConnection: Codable, Identifiable {
+    let id: String
+    let type: String
+    let name: String?
+    let verified: Bool?
+    let revoked: Bool?
+}
+
+struct DiscordSpotifyAccessToken: Codable {
+    let accessToken: String
+
+    private enum CodingKeys: String, CodingKey {
+        case accessToken = "access_token"
+    }
+}
+
 struct DiscordPrimaryGuild: Codable, Hashable {
     let identityGuildID: String?
     let identityEnabled: Bool?

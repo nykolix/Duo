@@ -91,12 +91,19 @@ final class DiscordSpotifyPresence {
         Task { @MainActor [weak self] in
             var snapshot: DiscordNowPlayingSnapshot?
 
-            if SpotifyAuthManager.shared.isConnected {
-                let spotify = await SpotifyAuthManager.shared.nowPlaying()
+            switch await DiscordSpotifyWeb.shared.currentTrack() {
+            case .track(let spotify):
                 snapshot = Self.snapshot(from: spotify)
-            }
+            case .noPlayback:
+                snapshot = nil
+            case .unavailable:
+                snapshot = await DiscordNowPlayingReader.read()
 
-            if snapshot == nil {
+                if snapshot == nil, SpotifyAuthManager.shared.isConnected {
+                    let spotify = await SpotifyAuthManager.shared.nowPlaying()
+                    snapshot = Self.snapshot(from: spotify)
+                }
+            case .unauthorized:
                 snapshot = await DiscordNowPlayingReader.read()
             }
 

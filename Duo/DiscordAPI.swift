@@ -293,6 +293,30 @@ final class DiscordAPIClient: @unchecked Sendable {
         )
     }
 
+    func connections() async throws -> [DiscordConnection] {
+        try await request("users/@me/connections")
+    }
+
+    func spotifyAccessToken(accountID: String) async throws -> String {
+        let escaped = try encodePathComponent(accountID)
+        let response: DiscordSpotifyAccessToken = try await request(
+            "users/@me/connections/spotify/\(escaped)/access-token"
+        )
+        return response.accessToken
+    }
+
+    private func encodePathComponent(_ value: String) throws -> String {
+        var allowed = CharacterSet.urlPathAllowed
+        allowed.remove(charactersIn: "/:")
+
+        guard let encoded = value.addingPercentEncoding(
+            withAllowedCharacters: allowed
+        ) else {
+            throw DiscordAPIError.invalidURL
+        }
+        return encoded
+    }
+
     private func encodeEmoji(_ emoji: String) throws -> String {
         var allowed = CharacterSet.urlPathAllowed
         allowed.remove(charactersIn: "/:")
