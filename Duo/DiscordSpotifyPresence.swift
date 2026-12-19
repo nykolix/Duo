@@ -178,18 +178,10 @@ final class DiscordSpotifyPresence {
         guard signature != lastSignature else { return }
 
         var activity: [String: Any] = [
-            "id": "spotify:1",
             "name": "Spotify",
             "type": 2,
-            "application_id": "1192453917473259650",
             "platform": "ios",
-            "flags": 48,
-            "created_at": 1561389854174,
-            "secrets": [
-                "join": "025ed05c71f639de8bfaa0d679d7c94b2fdce12f",
-                "spectate": "e7eb30d2ee025ed05c71ea495f770b76454ee4e0",
-                "match": "4b2fdce12f639de8bfa7e3591b71a0d679d7c93f"
-            ]
+            "flags": 48
         ]
 
         let details = snapshot.title.count > 128
@@ -222,9 +214,6 @@ final class DiscordSpotifyPresence {
 
         if !userID.isEmpty {
             activity["party"] = ["id": "spotify:\(userID)"]
-        }
-        if let sessionID = gateway.sessionID, !sessionID.isEmpty {
-            activity["session_id"] = sessionID
         }
 
         var timestamps: [String: Any] = [

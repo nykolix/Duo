@@ -290,7 +290,7 @@ final class DiscordGatewayClient {
                 "properties": DiscordClientProperties.gatewayProperties,
                 "compress": false,
                 "large_threshold": 250,
-                "capabilities": 22525,
+                "capabilities": 22013,
                 "presence": [
                     "since": 0,
                     "activities": [],
