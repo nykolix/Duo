@@ -2,7 +2,7 @@ import BackgroundTasks
 import UIKit
 import UserNotifications
 
-final class DuoAppDelegate: NSObject, UIApplicationDelegate {
+final class DuoAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     static let refreshTaskIdentifier = "com.duowebviewer.ios.unread-check"
 
     func application(
@@ -20,7 +20,9 @@ final class DuoAppDelegate: NSObject, UIApplicationDelegate {
             DiscordBackgroundRefresh.handle(refreshTask)
         }
 
-        UNUserNotificationCenter.current().requestAuthorization(
+        let notificationCenter = UNUserNotificationCenter.current()
+        notificationCenter.delegate = self
+        notificationCenter.requestAuthorization(
             options: [.alert, .sound, .badge]
         ) { _, _ in
             DiscordUnreadStore.shared.updateBadge()
@@ -32,6 +34,45 @@ final class DuoAppDelegate: NSObject, UIApplicationDelegate {
 
     func applicationDidEnterBackground(_ application: UIApplication) {
         DiscordBackgroundRefresh.scheduleNext()
+    }
+
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        completionHandler([.banner, .list, .sound, .badge])
+    }
+
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
+        let userInfo = response.notification.request.content.userInfo
+
+        if let channelID = userInfo["channelID"] as? String {
+            let guildID = userInfo["guildID"] as? String
+            let kindValue = userInfo["kind"] as? String
+            let kind: DiscordConversation.Kind? = kindValue
+                .map(DiscordConversation.Kind.init(notificationValue:)) ??
+                (guildID == nil ? .directMessage : .textChannel)
+
+            let route = DiscordNotificationRoute(
+                channelID: channelID,
+                messageID: userInfo["messageID"] as? String,
+                guildID: guildID,
+                channelTitle: userInfo["channelTitle"] as? String,
+                guildName: userInfo["guildName"] as? String,
+                kind: kind
+            )
+
+            Task { @MainActor in
+                DiscordNotificationRouter.shared.open(route)
+            }
+        }
+
+        completionHandler()
     }
 }
 

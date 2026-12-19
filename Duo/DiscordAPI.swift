@@ -53,6 +53,10 @@ final class DiscordAPIClient {
     private let session: URLSession
     private let decoder = JSONDecoder()
 
+    var authToken: String {
+        token
+    }
+
     init(token: String, session: URLSession = .shared) {
         self.token = token
         self.session = session

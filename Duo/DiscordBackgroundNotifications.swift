@@ -24,6 +24,20 @@ enum DiscordBackgroundNotifications {
         content.body = body(messages: messages, latest: latest)
         content.sound = .default
 
+        var userInfo: [String: Any] = [
+            "channelID": conversation.id,
+            "messageID": latest.id,
+            "channelTitle": conversation.title,
+            "kind": conversation.kind.notificationValue
+        ]
+        if let guildID = conversation.guildID, !guildID.isEmpty {
+            userInfo["guildID"] = guildID
+        }
+        if let guildName, !guildName.isEmpty {
+            userInfo["guildName"] = guildName
+        }
+        content.userInfo = userInfo
+
         let identifier = "discord-\(conversation.id)-\(latest.id)"
         let request = UNNotificationRequest(
             identifier: identifier,

@@ -178,6 +178,58 @@ final class DiscordSession: ObservableObject {
         }
     }
 
+    func openConversation(for route: DiscordNotificationRoute) async -> DiscordConversation? {
+        guard let client else { return nil }
+
+        var resolved: DiscordConversation?
+
+        if let guildID = route.guildID, !guildID.isEmpty {
+            if selectedGuildID != guildID {
+                selectGuild(guildID)
+            }
+
+            resolved = guildConversations.first(where: { $0.id == route.channelID })
+
+            if resolved == nil {
+                await loadGuildChannels(id: guildID)
+                resolved = guildConversations.first(where: { $0.id == route.channelID })
+            }
+        } else if let dm = dmConversations.first(where: { $0.id == route.channelID }) {
+            resolved = dm
+        } else {
+            do {
+                let dmChannels = try await client.dmChannels()
+                dmConversations = dmChannels.compactMap { DiscordConversation(dm: $0) }
+                for dmChannel in dmChannels {
+                    guard let conversation = DiscordConversation(dm: dmChannel),
+                          let lastMessageID = dmChannel.lastMessageId else {
+                        continue
+                    }
+                    DiscordUnreadStore.shared.seedBaselineIfMissing(
+                        lastMessageID,
+                        for: conversation.id
+                    )
+                }
+                resolved = dmConversations.first(where: { $0.id == route.channelID })
+            } catch {
+                resolved = nil
+            }
+        }
+
+        if resolved == nil {
+            resolved = DiscordConversation(route: route)
+        }
+
+        guard let conversation = resolved else { return nil }
+
+        let gateway = DiscordGatewayTemporaryConnection()
+        _ = await gateway.connect(token: client.authToken)
+        defer { gateway.disconnect() }
+
+        await loadMessages(for: conversation)
+        return conversation
+    }
+
     func messages(for channelID: String) -> [DiscordMessage] {
         messagesByChannel[channelID] ?? []
     }

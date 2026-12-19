@@ -2,9 +2,11 @@ import SwiftUI
 
 struct DiscordHomeView: View {
     @ObservedObject var session: DiscordSession
+    @ObservedObject private var notificationRouter = DiscordNotificationRouter.shared
+    @State private var path: [DiscordConversation] = []
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             HStack(spacing: 0) {
                 DiscordServerRailView(session: session)
                 DiscordConversationListView(session: session)
@@ -21,6 +23,24 @@ struct DiscordHomeView: View {
             }
         }
         .preferredColorScheme(.dark)
+        .task {
+            await openPendingNotificationRoute()
+        }
+        .onChange(of: notificationRouter.pendingRoute) { _, route in
+            guard route != nil else { return }
+            Task { @MainActor in
+                await openPendingNotificationRoute()
+            }
+        }
+    }
+
+    @MainActor
+    private func openPendingNotificationRoute() async {
+        guard let route = notificationRouter.takePendingRoute() else { return }
+
+        if let conversation = await session.openConversation(for: route) {
+            path = [conversation]
+        }
     }
 }
 
