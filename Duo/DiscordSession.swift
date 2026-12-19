@@ -144,7 +144,7 @@ final class DiscordSession: ObservableObject {
     }
 
     func connect(token: String) async -> Bool {
-        let trimmed = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = DiscordConfig.normalizedToken(token)
         guard !trimmed.isEmpty else {
             errorMessage = "Paste a Discord user token."
             return false

@@ -2,6 +2,27 @@ import Foundation
 
 enum DiscordConfig {
     static let userTokenKey = "DISCORD_USER_TOKEN"
+
+    static func normalizedToken(_ raw: String) -> String {
+        var value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if value.lowercased().hasPrefix("authorization:") {
+            value = String(value.dropFirst("authorization:".count))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+
+        if value.count >= 2,
+           (value.hasPrefix("\"") && value.hasSuffix("\"")) ||
+           (value.hasPrefix("'") && value.hasSuffix("'")) {
+            value = String(value.dropFirst().dropLast())
+        }
+
+        if value.lowercased().hasPrefix("bearer ") {
+            value = String(value.dropFirst("bearer ".count))
+        }
+
+        return value.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 }
 
 struct DiscordPrimaryGuild: Codable, Hashable {
