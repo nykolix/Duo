@@ -1,0 +1,71 @@
+import Foundation
+import UserNotifications
+
+enum DiscordBackgroundNotifications {
+    static func schedule(
+        messages: [DiscordMessage],
+        conversation: DiscordConversation,
+        guildName: String?
+    ) async {
+        guard let latest = messages.last else { return }
+
+        let center = UNUserNotificationCenter.current()
+        let settings = await center.notificationSettings()
+
+        guard settings.authorizationStatus == .authorized ||
+              settings.authorizationStatus == .provisional ||
+              settings.authorizationStatus == .ephemeral else {
+            return
+        }
+
+        let content = UNMutableNotificationContent()
+        content.title = latest.author.displayName
+        content.subtitle = subtitle(for: conversation, guildName: guildName)
+        content.body = body(messages: messages, latest: latest)
+        content.sound = .default
+
+        let identifier = "discord-\(conversation.id)-\(latest.id)"
+        let request = UNNotificationRequest(
+            identifier: identifier,
+            content: content,
+            trigger: nil
+        )
+
+        try? await center.add(request)
+    }
+
+    private static func subtitle(
+        for conversation: DiscordConversation,
+        guildName: String?
+    ) -> String {
+        switch conversation.kind {
+        case .directMessage:
+            return "Direct Message"
+        case .groupDM:
+            return conversation.title == "Group DM"
+                ? "Group DM"
+                : "Group DM • \(conversation.title)"
+        case .textChannel:
+            if let guildName, !guildName.isEmpty {
+                return "#\(conversation.title) • \(guildName)"
+            }
+            return "#\(conversation.title)"
+        }
+    }
+
+    private static func body(
+        messages: [DiscordMessage],
+        latest: DiscordMessage
+    ) -> String {
+        let content = latest.content.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if messages.count > 1 {
+            if content.isEmpty {
+                return "\(messages.count) new messages"
+            }
+            return "\(messages.count) new messages • \(content)"
+        }
+
+        return content.isEmpty ? "New message" : content
+    }
+}

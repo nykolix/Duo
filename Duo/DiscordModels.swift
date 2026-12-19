@@ -61,6 +61,7 @@ struct DiscordChannel: Codable, Identifiable, Hashable {
     let name: String?
     let guildId: String?
     let position: Int?
+    let lastMessageId: String?
 
     private enum CodingKeys: String, CodingKey {
         case id
@@ -68,6 +69,7 @@ struct DiscordChannel: Codable, Identifiable, Hashable {
         case name
         case guildId = "guild_id"
         case position
+        case lastMessageId = "last_message_id"
     }
 }
 
@@ -101,6 +103,7 @@ struct DiscordConversation: Identifiable, Hashable {
     let avatarURL: URL?
     let symbol: String?
     let guildID: String?
+    let lastMessageID: String?
 
     init?(dm: DiscordDMChannel) {
         guard dm.type == 1 || dm.type == 3 else { return nil }
@@ -108,6 +111,7 @@ struct DiscordConversation: Identifiable, Hashable {
         let recipients = dm.recipients ?? []
         self.id = dm.id
         self.guildID = nil
+        self.lastMessageID = dm.lastMessageId
 
         if dm.type == 1 {
             let recipient = recipients.first
@@ -135,6 +139,7 @@ struct DiscordConversation: Identifiable, Hashable {
         self.avatarURL = nil
         self.symbol = "number"
         self.guildID = channel.guildId
+        self.lastMessageID = channel.lastMessageId
     }
 }
 

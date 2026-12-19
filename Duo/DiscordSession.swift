@@ -66,6 +66,17 @@ final class DiscordSession: ObservableObject {
             self.messageErrors = [:]
             self.channelError = nil
             self.errorMessage = nil
+
+            let unreadStore = DiscordUnreadStore.shared
+            unreadStore.activate(userID: user.id)
+            for dmChannel in dmChannels {
+                guard let conversation = DiscordConversation(dm: dmChannel),
+                      let lastMessageID = dmChannel.lastMessageId else {
+                    continue
+                }
+                unreadStore.seedBaselineIfMissing(lastMessageID, for: conversation.id)
+            }
+
             return true
         } catch {
             errorMessage = error.localizedDescription
@@ -91,10 +102,18 @@ final class DiscordSession: ObservableObject {
             let channels = try await client.guildChannels(guildID: id)
             guard selectedGuildID == id else { return }
 
-            guildConversations = channels
+            let textChannels = channels
                 .filter { $0.type == 0 }
                 .sorted { ($0.position ?? 0) < ($1.position ?? 0) }
-                .map(DiscordConversation.init(channel:))
+
+            let unreadStore = DiscordUnreadStore.shared
+            for channel in textChannels {
+                if let lastMessageID = channel.lastMessageId {
+                    unreadStore.seedBaselineIfMissing(lastMessageID, for: channel.id)
+                }
+            }
+
+            guildConversations = textChannels.map(DiscordConversation.init(channel:))
         } catch is CancellationError {
             return
         } catch {
@@ -119,6 +138,13 @@ final class DiscordSession: ObservableObject {
         do {
             let messages = try await client.messages(channelID: channelID, limit: 50)
             messagesByChannel[channelID] = Array(messages.reversed())
+
+            if let latestMessageID = messages.first?.id ?? conversation.lastMessageID {
+                DiscordUnreadStore.shared.markSeen(
+                    channelID: channelID,
+                    lastMessageID: latestMessageID
+                )
+            }
         } catch is CancellationError {
             return
         } catch {
@@ -141,6 +167,10 @@ final class DiscordSession: ObservableObject {
             current.append(message)
             messagesByChannel[channelID] = current
             messageErrors[channelID] = nil
+            DiscordUnreadStore.shared.markSeen(
+                channelID: channelID,
+                lastMessageID: message.id
+            )
             return true
         } catch {
             messageErrors[channelID] = error.localizedDescription

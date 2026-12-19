@@ -1,0 +1,168 @@
+import Foundation
+
+enum DiscordUnreadChecker {
+    static func run() async -> Bool {
+        guard let token = ApiKeyManager.shared.get(key: DiscordConfig.userTokenKey),
+              !token.isEmpty else {
+            return true
+        }
+
+        let configuration = URLSessionConfiguration.default
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        configuration.urlCache = nil
+        configuration.timeoutIntervalForRequest = 15
+        configuration.timeoutIntervalForResource = 25
+
+        let session = URLSession(configuration: configuration)
+        let client = DiscordAPIClient(token: token, session: session)
+        let store = DiscordUnreadStore.shared
+
+        let currentUserID: String
+        if let storedUserID = store.currentUserID, !storedUserID.isEmpty {
+            currentUserID = storedUserID
+        } else {
+            do {
+                let user = try await client.currentUser()
+                store.activate(userID: user.id)
+                currentUserID = user.id
+            } catch {
+                return false
+            }
+        }
+
+        var allChecksSucceeded = true
+
+        do {
+            let dmChannels = try await client.dmChannels()
+            await checkDirectMessages(
+                dmChannels,
+                client: client,
+                currentUserID: currentUserID
+            )
+        } catch {
+            allChecksSucceeded = false
+        }
+
+        do {
+            let guilds = try await client.guilds()
+            await checkGuilds(
+                guilds,
+                client: client,
+                currentUserID: currentUserID
+            )
+        } catch {
+            allChecksSucceeded = false
+        }
+
+        store.updateBadge()
+        return allChecksSucceeded && !Task.isCancelled
+    }
+
+    private static func checkDirectMessages(
+        _ dmChannels: [DiscordDMChannel],
+        client: DiscordAPIClient,
+        currentUserID: String
+    ) async {
+        for dm in dmChannels {
+            guard !Task.isCancelled else { return }
+            guard let conversation = DiscordConversation(dm: dm) else { continue }
+
+            await checkChannel(
+                channelID: dm.id,
+                lastMessageID: dm.lastMessageId,
+                conversation: conversation,
+                guildName: nil,
+                client: client,
+                currentUserID: currentUserID
+            )
+        }
+    }
+
+    private static func checkGuilds(
+        _ guilds: [DiscordGuild],
+        client: DiscordAPIClient,
+        currentUserID: String
+    ) async {
+        for start in stride(from: 0, to: guilds.count, by: 4) {
+            guard !Task.isCancelled else { return }
+
+            let end = min(start + 4, guilds.count)
+            let batch = Array(guilds[start..<end])
+
+            await withTaskGroup(of: Void.self) { group in
+                for guild in batch {
+                    group.addTask {
+                        guard !Task.isCancelled else { return }
+
+                        do {
+                            let channels = try await client.guildChannels(guildID: guild.id)
+
+                            for channel in channels where channel.type == 0 {
+                                guard !Task.isCancelled else { return }
+
+                                await checkChannel(
+                                    channelID: channel.id,
+                                    lastMessageID: channel.lastMessageId,
+                                    conversation: DiscordConversation(channel: channel),
+                                    guildName: guild.name,
+                                    client: client,
+                                    currentUserID: currentUserID
+                                )
+                            }
+                        } catch {
+                            // Best-effort refresh: try the guild again on the next run.
+                        }
+                    }
+                }
+
+                await group.waitForAll()
+            }
+        }
+    }
+
+    private static func checkChannel(
+        channelID: String,
+        lastMessageID: String?,
+        conversation: DiscordConversation,
+        guildName: String?,
+        client: DiscordAPIClient,
+        currentUserID: String
+    ) async {
+        guard let lastMessageID, !lastMessageID.isEmpty else { return }
+
+        let store = DiscordUnreadStore.shared
+
+        guard let baseline = store.baseline(for: channelID) else {
+            store.seedBaselineIfMissing(lastMessageID, for: channelID)
+            return
+        }
+
+        guard DiscordSnowflake.isNewer(lastMessageID, than: baseline) else { return }
+        guard !Task.isCancelled else { return }
+
+        do {
+            let messages = try await client.messages(channelID: channelID, limit: 50)
+            guard !Task.isCancelled else { return }
+
+            let newMessages = messages
+                .reversed()
+                .filter { message in
+                    message.author.id != currentUserID &&
+                    DiscordSnowflake.isNewer(message.id, than: baseline)
+                }
+
+            store.setBaseline(lastMessageID, for: channelID)
+
+            guard !newMessages.isEmpty else { return }
+
+            store.addUnread(count: newMessages.count, channelID: channelID)
+            await DiscordBackgroundNotifications.schedule(
+                messages: newMessages,
+                conversation: conversation,
+                guildName: guildName
+            )
+        } catch {
+            // Leave the baseline unchanged so the next refresh tries this channel again.
+        }
+    }
+}
