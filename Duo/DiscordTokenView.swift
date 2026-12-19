@@ -13,14 +13,7 @@ struct DiscordTokenView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     HStack(spacing: 12) {
-                        ZStack {
-                            Circle()
-                                .fill(DiscordTheme.accent)
-                            Image(systemName: "bubble.left.fill")
-                                .font(.system(size: 24, weight: .bold))
-                                .foregroundStyle(.white)
-                        }
-                        .frame(width: 48, height: 48)
+                        UnoLogoMark(size: 60)
 
                         Text("Uno")
                             .font(.largeTitle.bold())

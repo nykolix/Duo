@@ -9,9 +9,14 @@ struct DiscordRootView: View {
             if session.isRestoring {
                 ZStack {
                     DiscordTheme.rail.ignoresSafeArea()
-                    ProgressView("Connecting to Discord")
-                        .tint(DiscordTheme.accent)
-                        .foregroundStyle(DiscordTheme.text)
+
+                    VStack(spacing: 20) {
+                        UnoLogoMark(size: 88)
+
+                        ProgressView("Connecting to Discord")
+                            .tint(DiscordTheme.accent)
+                            .foregroundStyle(DiscordTheme.text)
+                    }
                 }
             } else if session.user != nil {
                 DiscordHomeView(session: session)

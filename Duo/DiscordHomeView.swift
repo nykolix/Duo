@@ -103,10 +103,17 @@ private struct DiscordServerRailView: View {
                 ) {
                     ZStack {
                         RoundedRectangle(cornerRadius: 15, style: .continuous)
-                            .fill(DiscordTheme.accent)
-                        Image(systemName: "bubble.left.fill")
-                            .font(.system(size: 24, weight: .bold))
-                            .foregroundStyle(.white)
+                            .fill(
+                                LinearGradient(
+                                    gradient: Gradient(colors: [
+                                        Color(hex: 0x5865F2),
+                                        Color(hex: 0x7C5CFF)
+                                    ]),
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                            )
+                        UnoLogoMark(size: 46)
                     }
                     .frame(width: 48, height: 48)
                 }
