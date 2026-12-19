@@ -14,6 +14,7 @@ final class DiscordSpotifyPresence {
     private var displayedActivity: DiscordPresenceActivity?
     private var lastDiscordSignature: String?
     private var isPolling = false
+    private var isFrozen = false
     private var pollGeneration = 0
 
     var onActivityChange: ((DiscordPresenceActivity?) -> Void)?
@@ -28,6 +29,7 @@ final class DiscordSpotifyPresence {
         guard preferredStatus != status else { return }
         preferredStatus = status
         lastSignature = nil
+        guard !isFrozen else { return }
         pushPresence()
     }
 
@@ -41,15 +43,7 @@ final class DiscordSpotifyPresence {
         lastSignature = nil
         lastDiscordSignature = nil
 
-        let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                self?.poll()
-            }
-        }
-        timer.tolerance = 0.5
-        RunLoop.main.add(timer, forMode: .common)
-        self.timer = timer
-
+        startTimer()
         poll()
     }
 
@@ -61,11 +55,49 @@ final class DiscordSpotifyPresence {
         lastDiscordSignature = nil
         currentActivityPayload = nil
         isPolling = false
+        isFrozen = false
         pollGeneration += 1
         setDisplayedActivity(nil)
     }
 
+    /// Holds the presence exactly as it was when the app left the screen:
+    /// the Gateway stays open but no new presence is sent.
+    func freeze() {
+        guard !isFrozen else { return }
+        isFrozen = true
+        timer?.invalidate()
+        timer = nil
+        isPolling = false
+        pollGeneration += 1
+    }
+
+    private func startTimer() {
+        timer?.invalidate()
+
+        let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.poll()
+            }
+        }
+        timer.tolerance = 0.5
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
     func gatewayDidBecomeReady() {
+        if isFrozen {
+            if let currentActivityPayload {
+                gateway?.updatePresence(
+                    activity: currentActivityPayload,
+                    status: preferredStatus
+                )
+            } else {
+                gateway?.updatePresence(activity: nil, status: preferredStatus)
+            }
+            onActivityChange?(displayedActivity)
+            return
+        }
+
         lastSignature = nil
         if currentActivityPayload == nil {
             gateway?.updatePresence(activity: nil, status: preferredStatus)
@@ -74,6 +106,10 @@ final class DiscordSpotifyPresence {
     }
 
     func refresh() {
+        isFrozen = false
+        if gateway != nil, timer == nil {
+            startTimer()
+        }
         lastSignature = nil
         isPolling = false
         pollGeneration += 1
@@ -82,7 +118,7 @@ final class DiscordSpotifyPresence {
     }
 
     private func poll() {
-        guard gateway != nil, !isPolling else { return }
+        guard gateway != nil, !isPolling, !isFrozen else { return }
         isPolling = true
 
         pollGeneration += 1
@@ -144,6 +180,7 @@ final class DiscordSpotifyPresence {
     }
 
     private func handle(snapshot: DiscordNowPlayingSnapshot?) {
+        guard !isFrozen else { return }
         guard let snapshot,
               snapshot.playbackRate > 0,
               isSpotify(snapshot) else {
@@ -279,6 +316,7 @@ final class DiscordSpotifyPresence {
         startedAt: Date?,
         endsAt: Date?
     ) {
+        guard !isFrozen else { return }
         let start = startedAt ?? Date()
         setDisplayedActivity(
             DiscordPresenceActivity(

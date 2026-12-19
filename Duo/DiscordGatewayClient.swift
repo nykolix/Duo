@@ -30,6 +30,7 @@ final class DiscordGatewayClient {
     var onStatusChange: ((String) -> Void)?
     var onCloseDetail: ((String) -> Void)?
     var initialPresenceStatus = "unknown"
+    private var presenceActivity: [String: Any]?
     private var hasIdentified = false
 
     init(token: String) {
@@ -292,7 +293,11 @@ final class DiscordGatewayClient {
     }
 
     private func sendIdentify() async {
-        let presenceStatus = hasIdentified ? initialPresenceStatus : "unknown"
+        let isReidentify = hasIdentified
+        let presenceStatus = isReidentify ? initialPresenceStatus : "unknown"
+        let activities: [[String: Any]] = isReidentify
+            ? (presenceActivity.map { [$0] } ?? [])
+            : []
         hasIdentified = true
 
         await sendPayload([
@@ -305,7 +310,7 @@ final class DiscordGatewayClient {
                 "capabilities": 22013,
                 "presence": [
                     "since": 0,
-                    "activities": [],
+                    "activities": activities,
                     "status": presenceStatus,
                     "afk": false
                 ]
@@ -335,6 +340,7 @@ final class DiscordGatewayClient {
 
     @discardableResult
     func updatePresence(activity: [String: Any]?, status: String) -> Bool {
+        presenceActivity = activity
         guard socket != nil, isReady else { return false }
 
         let payload: [String: Any] = [

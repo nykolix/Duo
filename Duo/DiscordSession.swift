@@ -1086,6 +1086,8 @@ final class DiscordSession: ObservableObject {
     func beginOfflineGracePeriod() {
         guard user != nil else { return }
 
+        DiscordSpotifyPresence.shared.freeze()
+
         graceTask?.cancel()
         DiscordGraceAudio.shared.start()
 
