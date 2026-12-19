@@ -21,6 +21,7 @@ struct DiscordChatView: View {
     @State private var showJumpToPresent = false
     @State private var isSearching = false
     @State private var searchText = ""
+    @State private var showMemberList = false
     @FocusState private var composerFocused: Bool
     @FocusState private var searchFocused: Bool
 
@@ -122,7 +123,19 @@ struct DiscordChatView: View {
                 header
             }
 
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                if conversation.kind == .textChannel,
+                   conversation.guildID != nil {
+                    Button {
+                        showMemberList = true
+                    } label: {
+                        Image(systemName: "person.2.fill")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(DiscordTheme.muted)
+                    }
+                    .accessibilityLabel("Server members")
+                }
+
                 Button {
                     if isSearching {
                         closeSearch()
@@ -155,6 +168,11 @@ struct DiscordChatView: View {
                 allowsCustomEmoji: target.allowsCustomEmoji
             ) { emoji in
                 selectEmoji(emoji, for: target)
+            }
+        }
+        .sheet(isPresented: $showMemberList) {
+            if let guildID = conversation.guildID {
+                DiscordMemberListView(session: session, guildID: guildID)
             }
         }
         .onChange(of: photoItem) { _, item in

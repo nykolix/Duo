@@ -92,6 +92,44 @@ struct DiscordTypingUser: Identifiable, Equatable {
     }
 }
 
+struct DiscordRole: Codable, Identifiable, Hashable {
+    let id: String
+    let name: String
+    let color: Int?
+    let position: Int?
+    let managed: Bool?
+}
+
+struct DiscordGuildMember: Codable, Identifiable, Hashable {
+    let user: DiscordUser
+    let nick: String?
+    let roles: [String]?
+    let joinedAt: String?
+
+    var id: String {
+        user.id
+    }
+
+    var displayName: String {
+        if let nick, !nick.isEmpty {
+            return nick
+        }
+        return user.displayName
+    }
+
+    var joinedDate: Date? {
+        guard let joinedAt else { return nil }
+        return DiscordTimestamp.date(from: joinedAt)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case user
+        case nick
+        case roles
+        case joinedAt = "joined_at"
+    }
+}
+
 struct DiscordConnection: Codable, Identifiable {
     let id: String
     let type: String

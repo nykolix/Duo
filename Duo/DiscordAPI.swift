@@ -104,6 +104,25 @@ final class DiscordAPIClient: @unchecked Sendable {
         try await request("guilds/\(guildID)/channels")
     }
 
+    func guildRoles(guildID: String) async throws -> [DiscordRole] {
+        try await request("guilds/\(guildID)/roles")
+    }
+
+    func guildMembers(
+        guildID: String,
+        after: String? = nil,
+        limit: Int = 100
+    ) async throws -> [DiscordGuildMember] {
+        var query = [URLQueryItem(name: "limit", value: String(limit))]
+        if let after, !after.isEmpty {
+            query.append(URLQueryItem(name: "after", value: after))
+        }
+        return try await request(
+            "guilds/\(guildID)/members",
+            query: query
+        )
+    }
+
     func messages(channelID: String, limit: Int = 50) async throws -> [DiscordMessage] {
         try await request(
             "channels/\(channelID)/messages",
