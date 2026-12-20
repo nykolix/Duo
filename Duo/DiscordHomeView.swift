@@ -10,6 +10,7 @@ struct DiscordHomeView: View {
     @State private var showJoinSheet = false
     @State private var showAccountSheet = false
     @State private var showNotificationsSheet = false
+    @State private var showQuickSwitcher = false
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -40,7 +41,8 @@ struct DiscordHomeView: View {
                         session: session,
                         user: user,
                         onAccount: { showAccountSheet = true },
-                        onNotifications: { showNotificationsSheet = true }
+                        onNotifications: { showNotificationsSheet = true },
+                        onQuickSwitch: { showQuickSwitcher = true }
                     )
                     .padding(.horizontal, 10)
                     .padding(.bottom, 4)
@@ -76,6 +78,11 @@ struct DiscordHomeView: View {
         }
         .sheet(isPresented: $showNotificationsSheet) {
             DiscordNotificationsSheet()
+        }
+        .sheet(isPresented: $showQuickSwitcher) {
+            DiscordQuickSwitcherView(session: session) { conversation in
+                path.append(conversation)
+            }
         }
     }
 
@@ -964,6 +971,7 @@ private struct DiscordYouBar: View {
     let user: DiscordUser
     let onAccount: () -> Void
     let onNotifications: () -> Void
+    let onQuickSwitch: () -> Void
 
     private var totalUnread: Int {
         session.unreadSnapshot.counts.values.reduce(0, +)
@@ -1026,6 +1034,19 @@ private struct DiscordYouBar: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Account")
+
+            Button(action: onQuickSwitch) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(DiscordTheme.text)
+                    .frame(width: 40, height: 40)
+                    .background(
+                        DiscordTheme.selected.opacity(0.7),
+                        in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    )
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Quick switcher")
 
             Button(action: onNotifications) {
                 ZStack(alignment: .topTrailing) {
