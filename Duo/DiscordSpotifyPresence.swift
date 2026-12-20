@@ -121,6 +121,13 @@ final class DiscordSpotifyPresence {
         poll()
     }
 
+    func platformDidChange() {
+        lastSignature = nil
+        isPolling = false
+        pollGeneration += 1
+        poll()
+    }
+
     private func poll() {
         guard gateway != nil, !isPolling, !isFrozen else { return }
         isPolling = true
@@ -233,7 +240,7 @@ final class DiscordSpotifyPresence {
         var activity: [String: Any] = [
             "name": "Spotify",
             "type": 2,
-            "platform": "ios",
+            "platform": DiscordPlatformIndicator.current.activityPlatform,
             "flags": 48
         ]
 

@@ -71,6 +71,16 @@ final class DiscordGatewayClient {
         closeSocket()
     }
 
+    func reconnectForPlatformChange() {
+        guard shouldRun else { return }
+
+        clearSession()
+        reconnectTask?.cancel()
+        reconnectTask = nil
+        reconnectAttempt = 0
+        reconnect(reason: "platform changed")
+    }
+
     private func connect() {
         guard shouldRun, !isConnecting, socket == nil else { return }
 

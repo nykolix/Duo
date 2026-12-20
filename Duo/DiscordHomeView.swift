@@ -1573,6 +1573,7 @@ private struct DiscordAccountSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var confirmLogout = false
     @State private var showThemePicker = false
+    @State private var showPlatformPicker = false
 
     private var graceClock: String {
         let remaining = max(0, session.graceSecondsRemaining)
@@ -1753,6 +1754,55 @@ private struct DiscordAccountSheet: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("Theme")
 
+                    Button {
+                        showPlatformPicker = true
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: session.platformIndicator.iconName)
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(
+                                    DiscordPlatformStyle.tint(
+                                        for: session.platformIndicator
+                                    )
+                                )
+                                .frame(width: 36, height: 36)
+                                .background(
+                                    DiscordPlatformStyle.tint(
+                                        for: session.platformIndicator
+                                    ).opacity(0.14),
+                                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                )
+
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Platform indicator")
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(DiscordTheme.text)
+
+                                Text("\(session.platformIndicator.title) · shown on Discord")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(DiscordTheme.muted)
+                            }
+
+                            Spacer()
+
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(DiscordTheme.subtle)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(
+                            DiscordTheme.surface,
+                            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        )
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .stroke(Color.white.opacity(0.04), lineWidth: 1)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Platform indicator")
+
                     HStack(spacing: 12) {
                         Image(systemName: "hourglass")
                             .font(.system(size: 16, weight: .semibold))
@@ -1899,6 +1949,9 @@ private struct DiscordAccountSheet: View {
             }
             .sheet(isPresented: $showThemePicker) {
                 DiscordThemePickerView()
+            }
+            .sheet(isPresented: $showPlatformPicker) {
+                DiscordPlatformPickerView(session: session)
             }
         }
         .presentationDetents([.medium, .large])

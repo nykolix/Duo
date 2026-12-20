@@ -96,6 +96,7 @@ final class DiscordSession: ObservableObject {
     private var channelGuildCache: [String: String] = [:]
     private var connectGeneration = 0
     @Published private(set) var presenceStatus: DiscordPresenceStatus = .online
+    @Published private(set) var platformIndicator: DiscordPlatformIndicator = DiscordPlatformIndicator.current
     @Published private(set) var presenceActivity: DiscordPresenceActivity?
     @Published private(set) var gatewayReady = false
     @Published private(set) var gatewayStatus = "Not started"
@@ -1320,6 +1321,15 @@ final class DiscordSession: ObservableObject {
         let clamped = min(max(minutes, 2), 10)
         gatewayFreezeMinutes = clamped
         UserDefaults.standard.set(clamped, forKey: gatewayFreezeMinutesKey)
+    }
+
+    func setPlatformIndicator(_ indicator: DiscordPlatformIndicator) {
+        guard platformIndicator != indicator else { return }
+
+        platformIndicator = indicator
+        DiscordPlatformIndicator.current = indicator
+        DiscordSpotifyPresence.shared.platformDidChange()
+        liveGateway?.reconnectForPlatformChange()
     }
 
     func beginOfflineGracePeriod() {
