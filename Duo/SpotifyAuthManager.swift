@@ -67,6 +67,7 @@ final class SpotifyAuthManager: NSObject, ObservableObject {
     }
 
     func connect() {
+        guard authSession == nil else { return }
         lastError = nil
 
         guard let rawClientID = ApiKeyManager.shared.get(key: clientIDKey) else {
@@ -109,6 +110,7 @@ final class SpotifyAuthManager: NSObject, ObservableObject {
         ) { [weak self] callbackURL, error in
             Task { @MainActor in
                 guard let self else { return }
+                self.authSession = nil
 
                 if let error {
                     let nsError = error as NSError
@@ -140,11 +142,14 @@ final class SpotifyAuthManager: NSObject, ObservableObject {
         authSession = session
 
         if !session.start() {
+            authSession = nil
             lastError = "Couldn’t open Spotify sign-in."
         }
     }
 
     func disconnect() {
+        authSession?.cancel()
+        authSession = nil
         ApiKeyManager.shared.remove(key: accessTokenKey)
         ApiKeyManager.shared.remove(key: refreshTokenKey)
         ApiKeyManager.shared.remove(key: expiryKey)

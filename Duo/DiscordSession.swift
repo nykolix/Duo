@@ -299,6 +299,7 @@ final class DiscordSession: ObservableObject {
         DiscordSpotifyPresence.shared.setPreferredStatus(DiscordPresenceStatus.online.gatewayValue)
 
         ApiKeyManager.shared.remove(key: DiscordConfig.userTokenKey)
+        DiscordSpotifyWeb.shared.reset()
         DiscordUnreadStore.shared.clearUnreadData()
     }
 
@@ -1303,6 +1304,10 @@ final class DiscordSession: ObservableObject {
 
         if isInGracePeriod, graceTask != nil {
             DiscordGraceAudio.shared.start()
+            DiscordGatewayLiveActivity.shared.start(
+                deadline: graceDeadline ?? Date(),
+                detail: presenceActivity?.details
+            )
             return
         }
 

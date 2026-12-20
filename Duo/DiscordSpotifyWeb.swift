@@ -17,6 +17,12 @@ final class DiscordSpotifyWeb {
 
     private init() {}
 
+    func reset() {
+        accessToken = nil
+        tokenExpiry = .distantPast
+        spotifyAccountID = nil
+    }
+
     func currentTrack() async -> DiscordSpotifyWebResult {
         guard let userToken = ApiKeyManager.shared.get(
             key: DiscordConfig.userTokenKey

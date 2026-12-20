@@ -190,22 +190,14 @@ final class DiscordSpotifyPresence {
         clearWhenEmpty: Bool = false
     ) {
         guard !isFrozen else { return }
-        guard let snapshot,
-              snapshot.playbackRate > 0,
-              isSpotify(snapshot) else {
-            if clearWhenEmpty,
-               currentActivityPayload != nil || displayedActivity != nil {
-                currentActivityPayload = nil
-                lastSignature = nil
-                setDisplayedActivity(nil)
-
-                if let gateway, gateway.isReady {
-                    gateway.updatePresence(
-                        activity: nil,
-                        status: preferredStatus
-                    )
-                }
+        guard let snapshot, snapshot.playbackRate > 0 else {
+            if clearWhenEmpty {
+                clearCurrentActivity()
             }
+            return
+        }
+        guard isSpotify(snapshot) else {
+            clearCurrentActivity()
             return
         }
 
@@ -351,6 +343,20 @@ final class DiscordSpotifyPresence {
             )
         )
         SpotifyAuthManager.shared.clearError()
+    }
+
+    private func clearCurrentActivity() {
+        guard currentActivityPayload != nil || displayedActivity != nil else {
+            return
+        }
+
+        currentActivityPayload = nil
+        lastSignature = nil
+        setDisplayedActivity(nil)
+
+        if let gateway, gateway.isReady {
+            gateway.updatePresence(activity: nil, status: preferredStatus)
+        }
     }
 
     private func setDisplayedActivity(_ activity: DiscordPresenceActivity?) {

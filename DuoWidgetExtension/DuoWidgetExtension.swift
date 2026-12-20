@@ -166,7 +166,7 @@ private func gatewayDetail(
 
 private func gatewayTimerRange(deadline: Date) -> ClosedRange<Date> {
     let now = Date()
-    return now...max(now, deadline)
+    return now...max(now.addingTimeInterval(1), deadline)
 }
 
 @main
