@@ -44,9 +44,9 @@ struct DuoWidgetExtensionWidget: Widget {
     }
 }
 
-private let unoLiveAccent = Color(red: 0.45, green: 0.48, blue: 1.0)
-private let unoLiveMint = Color(red: 0.45, green: 0.90, blue: 0.68)
-private let unoLiveInk = Color(red: 0.055, green: 0.06, blue: 0.10)
+private let unoLiveAccent = Color(red: 0.35, green: 0.39, blue: 0.95)
+private let unoLiveGreen = Color(red: 0.25, green: 0.78, blue: 0.48)
+private let unoLiveInk = Color(red: 0.075, green: 0.075, blue: 0.09)
 
 struct UnoGatewayLiveActivityWidget: Widget {
     var body: some WidgetConfiguration {
@@ -56,30 +56,30 @@ struct UnoGatewayLiveActivityWidget: Widget {
                 .activitySystemActionForegroundColor(.white)
         } dynamicIsland: { context in
             let state = context.state
-            let accent = state.isFrozen ? unoLiveMint : unoLiveAccent
+            let activeColor = state.isFrozen ? unoLiveGreen : unoLiveAccent
 
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     HStack(spacing: 8) {
-                        ZStack {
-                            Circle()
-                                .fill(accent.opacity(0.22))
-                                .frame(width: 30, height: 30)
-                            Circle()
-                                .stroke(accent.opacity(0.55), lineWidth: 1)
-                                .frame(width: 30, height: 30)
-                            Image(systemName: state.isFrozen ? "snowflake" : "hourglass")
-                                .font(.system(size: 13, weight: .bold))
-                                .foregroundStyle(accent)
-                        }
+                        Image(systemName: state.isFrozen ? "snowflake" : "hourglass")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(unoLiveAccent)
+                            .frame(width: 28, height: 28)
+                            .background(unoLiveAccent.opacity(0.16), in: Circle())
 
-                        VStack(alignment: .leading, spacing: 0) {
+                        VStack(alignment: .leading, spacing: 1) {
                             Text(context.attributes.title)
-                                .font(.system(size: 14, weight: .bold, design: .rounded))
+                                .font(.system(size: 14, weight: .semibold))
                                 .foregroundStyle(.white)
-                            Text(state.isFrozen ? "Freeze active" : "Gateway active")
-                                .font(.system(size: 9, weight: .semibold))
-                                .foregroundStyle(.white.opacity(0.55))
+                            HStack(spacing: 4) {
+                                Circle()
+                                    .fill(activeColor)
+                                    .frame(width: 5, height: 5)
+                                Text(state.status)
+                                    .font(.system(size: 10, weight: .medium))
+                                    .foregroundStyle(activeColor)
+                                    .lineLimit(1)
+                            }
                         }
                     }
                 }
@@ -92,35 +92,25 @@ struct UnoGatewayLiveActivityWidget: Widget {
                         countsDown: true,
                         showsHours: false
                     )
-                    .font(.system(size: 18, weight: .heavy, design: .rounded).monospacedDigit())
+                    .font(.system(size: 18, weight: .semibold).monospacedDigit())
                     .foregroundStyle(.white)
                     .multilineTextAlignment(.trailing)
-                    .frame(maxWidth: 72, alignment: .trailing)
+                    .frame(maxWidth: 70, alignment: .trailing)
                 }
 
                 DynamicIslandExpandedRegion(.bottom) {
-                    VStack(spacing: 7) {
-                        HStack(spacing: 6) {
-                            Circle()
-                                .fill(accent)
-                                .frame(width: 6, height: 6)
-                            Text(state.status)
-                                .font(.system(size: 11, weight: .bold))
-                                .foregroundStyle(accent)
-
-                            if let detail = state.detail, !detail.isEmpty {
-                                Text("·")
-                                    .foregroundStyle(.white.opacity(0.3))
+                    VStack(alignment: .leading, spacing: 8) {
+                        if let detail = state.detail, !detail.isEmpty {
+                            HStack(spacing: 6) {
                                 Image(systemName: "music.note")
                                     .font(.system(size: 10, weight: .semibold))
-                                    .foregroundStyle(.white.opacity(0.8))
+                                    .foregroundStyle(.white.opacity(0.6))
                                 Text(detail)
                                     .font(.system(size: 11, weight: .medium))
                                     .foregroundStyle(.white.opacity(0.85))
                                     .lineLimit(1)
+                                Spacer(minLength: 0)
                             }
-
-                            Spacer(minLength: 0)
                         }
 
                         if let startedAt = state.startedAt {
@@ -130,21 +120,20 @@ struct UnoGatewayLiveActivityWidget: Widget {
                                     deadline: state.deadline
                                 ),
                                 countsDown: true
-                            )
+                            ) {
+                                EmptyView()
+                            } currentValueLabel: {
+                                EmptyView()
+                            }
                             .progressViewStyle(.linear)
-                            .tint(accent)
+                            .tint(activeColor)
                         }
                     }
                 }
             } compactLeading: {
-                ZStack {
-                    Circle()
-                        .fill(accent.opacity(0.22))
-                        .frame(width: 22, height: 22)
-                    Image(systemName: state.isFrozen ? "snowflake" : "hourglass")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(accent)
-                }
+                Image(systemName: state.isFrozen ? "snowflake" : "hourglass")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(unoLiveAccent)
             } compactTrailing: {
                 Text(
                     timerInterval: gatewayTimerRange(
@@ -153,16 +142,16 @@ struct UnoGatewayLiveActivityWidget: Widget {
                     countsDown: true,
                     showsHours: false
                 )
-                .font(.system(size: 13, weight: .bold, design: .rounded).monospacedDigit())
+                .font(.system(size: 13, weight: .semibold).monospacedDigit())
                 .foregroundStyle(.white)
                 .frame(maxWidth: 52)
             } minimal: {
                 Image(systemName: state.isFrozen ? "snowflake" : "hourglass")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(accent)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(unoLiveAccent)
             }
             .widgetURL(URL(string: "uno://gateway"))
-            .keylineTint(accent)
+            .keylineTint(unoLiveAccent)
         }
     }
 }
@@ -174,128 +163,88 @@ private struct UnoGatewayLiveActivityLockScreenView: View {
         context.state
     }
 
-    private var accent: Color {
-        state.isFrozen ? unoLiveMint : unoLiveAccent
+    private var activeColor: Color {
+        state.isFrozen ? unoLiveGreen : unoLiveAccent
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
-                ZStack {
-                    Circle()
-                        .fill(unoLiveAccent.opacity(0.20))
-                        .frame(width: 38, height: 38)
-                    Circle()
-                        .stroke(unoLiveAccent.opacity(0.65), lineWidth: 1)
-                        .frame(width: 38, height: 38)
-                    Image(systemName: state.isFrozen ? "snowflake" : "hourglass")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(unoLiveAccent)
-                }
+                Image(systemName: state.isFrozen ? "snowflake" : "hourglass")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(unoLiveAccent)
+                    .frame(width: 32, height: 32)
+                    .background(unoLiveAccent.opacity(0.16), in: Circle())
 
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(context.attributes.title)
-                        .font(.system(size: 16, weight: .heavy, design: .rounded))
-                        .foregroundStyle(.white)
-                    Text(state.isFrozen ? "FREEZE ACTIVE" : "GATEWAY ACTIVE")
-                        .font(.system(size: 9, weight: .bold))
-                        .kerning(1.1)
-                        .foregroundStyle(.white.opacity(0.45))
-                }
+                Text(context.attributes.title)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.white)
 
                 Spacer(minLength: 8)
 
                 HStack(spacing: 5) {
                     Circle()
-                        .fill(accent)
+                        .fill(activeColor)
                         .frame(width: 6, height: 6)
                     Text(state.status)
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(accent)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(activeColor)
                 }
-                .padding(.horizontal, 9)
-                .padding(.vertical, 5)
-                .background(accent.opacity(0.14), in: Capsule())
-                .overlay(
-                    Capsule()
-                        .stroke(accent.opacity(0.30), lineWidth: 0.8)
-                )
             }
 
             if let detail = state.detail, !detail.isEmpty {
-                HStack(spacing: 7) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(unoLiveAccent.opacity(0.16))
-                            .frame(width: 24, height: 24)
-                        Image(systemName: "music.note")
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(unoLiveAccent)
-                    }
-
+                HStack(spacing: 6) {
+                    Image(systemName: "music.note")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.55))
                     Text(detail)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.92))
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.9))
                         .lineLimit(1)
                 }
             }
 
-            VStack(spacing: 8) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("Gateway stays online for")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.55))
-                        Text(state.isFrozen ? "Freeze timer · ends automatically" : "Gateway connection")
-                            .font(.system(size: 10))
-                            .foregroundStyle(.white.opacity(0.35))
-                            .lineLimit(1)
-                    }
+            Rectangle()
+                .fill(Color.white.opacity(0.08))
+                .frame(height: 1)
 
-                    Spacer(minLength: 4)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("Gateway stays online for")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.white.opacity(0.6))
 
-                    Text(
-                        timerInterval: gatewayTimerRange(
-                            deadline: state.deadline
-                        ),
-                        countsDown: true,
-                        showsHours: false
-                    )
-                    .font(.system(size: 26, weight: .heavy, design: .rounded).monospacedDigit())
-                    .foregroundStyle(.white)
-                    .multilineTextAlignment(.trailing)
-                    .frame(maxWidth: 96, alignment: .trailing)
-                }
+                Spacer(minLength: 4)
 
-                if let startedAt = state.startedAt {
-                    ProgressView(
-                        timerInterval: gatewayProgressRange(
-                            startedAt: startedAt,
-                            deadline: state.deadline
-                        ),
-                        countsDown: true
-                    )
-                    .progressViewStyle(.linear)
-                    .tint(accent)
-                }
+                Text(
+                    timerInterval: gatewayTimerRange(
+                        deadline: state.deadline
+                    ),
+                    countsDown: true,
+                    showsHours: false
+                )
+                .font(.system(size: 22, weight: .semibold).monospacedDigit())
+                .foregroundStyle(.white)
+                .multilineTextAlignment(.trailing)
+                .frame(maxWidth: 90, alignment: .trailing)
             }
-            .padding(12)
-            .background(
-                Color.white.opacity(0.055),
-                in: RoundedRectangle(cornerRadius: 16, style: .continuous)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .stroke(Color.white.opacity(0.07), lineWidth: 1)
-            )
+
+            if let startedAt = state.startedAt {
+                ProgressView(
+                    timerInterval: gatewayProgressRange(
+                        startedAt: startedAt,
+                        deadline: state.deadline
+                    ),
+                    countsDown: true
+                ) {
+                    EmptyView()
+                } currentValueLabel: {
+                    EmptyView()
+                }
+                .progressViewStyle(.linear)
+                .tint(activeColor)
+            }
         }
         .padding(16)
-        .background(alignment: .topTrailing) {
-            Circle()
-                .stroke(unoLiveAccent.opacity(0.12), lineWidth: 14)
-                .frame(width: 150, height: 150)
-                .offset(x: 48, y: -72)
-        }
     }
 }
 
