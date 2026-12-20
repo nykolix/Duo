@@ -297,6 +297,16 @@ final class DiscordUnreadStore {
         let count = totalUnreadExcludingMuted
         UNUserNotificationCenter.current().setBadgeCount(count) { _ in }
     }
+
+    func clearUnreadData() {
+        lock.lock()
+        defaults.removeObject(forKey: baselinesKey)
+        defaults.removeObject(forKey: unreadCountsKey)
+        defaults.removeObject(forKey: channelGuildsKey)
+        lock.unlock()
+
+        updateBadge()
+    }
 }
 
 struct DiscordUnreadSnapshot {

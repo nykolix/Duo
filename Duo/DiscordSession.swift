@@ -299,6 +299,7 @@ final class DiscordSession: ObservableObject {
         DiscordSpotifyPresence.shared.setPreferredStatus(DiscordPresenceStatus.online.gatewayValue)
 
         ApiKeyManager.shared.remove(key: DiscordConfig.userTokenKey)
+        DiscordUnreadStore.shared.clearUnreadData()
     }
 
     private func loadDMPreviewsSoon() {
@@ -1038,6 +1039,15 @@ final class DiscordSession: ObservableObject {
         gateway.onMessageCreate = { [weak self] message in
             self?.handleGatewayMessage(message)
         }
+        gateway.onMessageUpdate = { [weak self] message in
+            self?.handleGatewayMessageUpdate(message)
+        }
+        gateway.onMessageDelete = { [weak self] channelID, messageID in
+            self?.handleGatewayMessageDelete(
+                channelID: channelID,
+                messageID: messageID
+            )
+        }
         gateway.onTypingStart = { [weak self] event in
             self?.handleGatewayTyping(event)
         }
@@ -1452,6 +1462,46 @@ final class DiscordSession: ObservableObject {
         if activeChannelID == channelID {
             activeChannelID = nil
             activeConversation = nil
+        }
+    }
+
+    private func handleGatewayMessageUpdate(_ message: DiscordMessage) {
+        let channelID = message.channelId
+        guard var current = messagesByChannel[channelID],
+              let index = current.firstIndex(where: { $0.id == message.id }) else {
+            return
+        }
+
+        var updated = message
+        if updated.reactions == nil {
+            updated.reactions = current[index].reactions
+        }
+        if updated.pinned == nil {
+            updated.pinned = current[index].pinned
+        }
+
+        current[index] = updated
+        messagesByChannel[channelID] = current
+
+        if dmPreviews[channelID]?.id == updated.id {
+            dmPreviews[channelID] = updated
+        }
+    }
+
+    private func handleGatewayMessageDelete(
+        channelID: String,
+        messageID: String
+    ) {
+        guard var current = messagesByChannel[channelID],
+              let index = current.firstIndex(where: { $0.id == messageID }) else {
+            return
+        }
+
+        current.remove(at: index)
+        messagesByChannel[channelID] = current
+
+        if dmPreviews[channelID]?.id == messageID {
+            dmPreviews[channelID] = current.last
         }
     }
 

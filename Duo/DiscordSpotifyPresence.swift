@@ -130,12 +130,14 @@ final class DiscordSpotifyPresence {
 
         Task { @MainActor [weak self] in
             var snapshot: DiscordNowPlayingSnapshot?
+            var clearWhenEmpty = false
 
             switch await DiscordSpotifyWeb.shared.currentTrack() {
             case .track(let spotify):
                 snapshot = Self.snapshot(from: spotify)
             case .noPlayback:
                 snapshot = nil
+                clearWhenEmpty = true
             case .unavailable:
                 snapshot = await DiscordNowPlayingReader.read()
 
@@ -149,7 +151,7 @@ final class DiscordSpotifyPresence {
 
             guard let self, self.pollGeneration == generation else { return }
             self.isPolling = false
-            self.handle(snapshot: snapshot)
+            self.handle(snapshot: snapshot, clearWhenEmpty: clearWhenEmpty)
         }
     }
 
@@ -183,11 +185,27 @@ final class DiscordSpotifyPresence {
         )
     }
 
-    private func handle(snapshot: DiscordNowPlayingSnapshot?) {
+    private func handle(
+        snapshot: DiscordNowPlayingSnapshot?,
+        clearWhenEmpty: Bool = false
+    ) {
         guard !isFrozen else { return }
         guard let snapshot,
               snapshot.playbackRate > 0,
               isSpotify(snapshot) else {
+            if clearWhenEmpty,
+               currentActivityPayload != nil || displayedActivity != nil {
+                currentActivityPayload = nil
+                lastSignature = nil
+                setDisplayedActivity(nil)
+
+                if let gateway, gateway.isReady {
+                    gateway.updatePresence(
+                        activity: nil,
+                        status: preferredStatus
+                    )
+                }
+            }
             return
         }
 

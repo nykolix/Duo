@@ -23,6 +23,8 @@ final class DiscordGatewayClient {
 
     private(set) var isReady = false
     var onMessageCreate: ((DiscordMessage) -> Void)?
+    var onMessageUpdate: ((DiscordMessage) -> Void)?
+    var onMessageDelete: ((String, String) -> Void)?
     var onTypingStart: ((DiscordTypingEvent) -> Void)?
     var onPresenceUpdate: (([String: Any]) -> Void)?
     var onReady: (() -> Void)?
@@ -257,6 +259,16 @@ final class DiscordGatewayClient {
         case "MESSAGE_CREATE":
             guard let data, let message = decodeMessage(data) else { return }
             onMessageCreate?(message)
+
+        case "MESSAGE_UPDATE":
+            guard let data, let message = decodeMessage(data) else { return }
+            onMessageUpdate?(message)
+
+        case "MESSAGE_DELETE":
+            guard let data = data as? [String: Any],
+                  let channelID = data["channel_id"] as? String,
+                  let messageID = data["id"] as? String else { return }
+            onMessageDelete?(channelID, messageID)
 
         case "TYPING_START":
             guard let data, let event = decodeTyping(data) else { return }

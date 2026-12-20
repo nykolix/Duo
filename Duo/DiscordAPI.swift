@@ -58,14 +58,19 @@ private struct DiscordErrorPayload: Decodable {
 
 final class DiscordAPIClient: @unchecked Sendable {
     private var token: String
+    private let tokenLock = NSLock()
     private let session: URLSession
 
     var authToken: String {
-        token
+        tokenLock.lock()
+        defer { tokenLock.unlock() }
+        return token
     }
 
     func updateToken(_ newToken: String) {
+        tokenLock.lock()
         token = newToken
+        tokenLock.unlock()
     }
 
     init(token: String, session: URLSession = .shared) {
@@ -454,7 +459,7 @@ final class DiscordAPIClient: @unchecked Sendable {
 
         var request = URLRequest(url: url)
         request.httpMethod = method
-        request.setValue(token, forHTTPHeaderField: "Authorization")
+        request.setValue(authToken, forHTTPHeaderField: "Authorization")
         request.setValue(DiscordClientProperties.userAgent, forHTTPHeaderField: "User-Agent")
         request.setValue(DiscordClientProperties.header, forHTTPHeaderField: "X-Super-Properties")
         request.setValue("en-US", forHTTPHeaderField: "X-Discord-Locale")
@@ -487,9 +492,9 @@ final class DiscordAPIClient: @unchecked Sendable {
                 throw DiscordAPIError.invalidResponse
             }
 
-            if http.statusCode == 429, attempt == 0 {
+            if http.statusCode == 429, attempt < 3 {
                 let payload = try? JSONDecoder().decode(DiscordErrorPayload.self, from: data)
-                let delay = min(max(payload?.retryAfter ?? 1, 0), 5)
+                let delay = min(max(payload?.retryAfter ?? 1, 0), 10)
 
                 attempt += 1
                 try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
