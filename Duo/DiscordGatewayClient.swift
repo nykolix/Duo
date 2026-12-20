@@ -367,7 +367,9 @@ final class DiscordGatewayClient {
                 "properties": DiscordClientProperties.gatewayProperties(),
                 "compress": false,
                 "large_threshold": 250,
-                "capabilities": 22013,
+                // Do not enable AUTH_TOKEN_REFRESH: Discord's READY token
+                // rotation was replacing the pasted token and kicking sessions.
+                "capabilities": 21757,
                 "client_state": [
                     "guild_versions": [String: Int](),
                     "highest_last_message_id": "0",
