@@ -6,10 +6,27 @@ struct DiscordTokenView: View {
     @State private var token = ""
     @State private var isConnecting = false
     @State private var showQRLogin = false
+    @State private var email = ""
+    @State private var password = ""
+    @State private var isPasswordLoggingIn = false
+    @State private var passwordError: String?
+    @State private var mfaPrompt: DiscordPasswordMFAPrompt?
+    @State private var mfaCode = ""
+    @State private var smsPhone: String?
+    @State private var isSendingSMSCode = false
     @FocusState private var tokenFocused: Bool
+    @FocusState private var mfaFocused: Bool
 
     private var normalizedInput: String {
         DiscordConfig.normalizedToken(token)
+    }
+
+    private var normalizedEmail: String {
+        email.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var normalizedMFACode: String {
+        mfaCode.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     var body: some View {
@@ -180,6 +197,186 @@ struct DiscordTokenView: View {
                     .controlSize(.large)
                     .disabled(isConnecting || normalizedInput.isEmpty)
 
+                    HStack(spacing: 10) {
+                        Rectangle()
+                            .fill(DiscordTheme.divider)
+                            .frame(height: 1)
+
+                        Text("OR USE EMAIL AND PASSWORD")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(DiscordTheme.muted)
+                            .fixedSize()
+
+                        Rectangle()
+                            .fill(DiscordTheme.divider)
+                            .frame(height: 1)
+                    }
+
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("EMAIL OR PHONE")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(DiscordTheme.muted)
+
+                        TextField("Discord email or phone", text: $email)
+                            .textContentType(.username)
+                            .keyboardType(.emailAddress)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .foregroundStyle(DiscordTheme.text)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 13)
+                            .background(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .fill(DiscordTheme.input)
+                            )
+
+                        Text("PASSWORD")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(DiscordTheme.muted)
+
+                        SecureField("Discord password", text: $password)
+                            .textContentType(.password)
+                            .foregroundStyle(DiscordTheme.text)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 13)
+                            .background(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .fill(DiscordTheme.input)
+                            )
+                    }
+
+                    if let mfaPrompt {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(mfaPrompt.usesSMSOnly ? "SMS CODE" : "TWO-FACTOR CODE")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(DiscordTheme.muted)
+
+                            Text(
+                                mfaPrompt.usesSMSOnly
+                                    ? "Discord texts a code to \(smsPhone ?? "your phone")."
+                                    : "Enter the 6-digit code from your authenticator app, or a backup code."
+                            )
+                            .font(.footnote)
+                            .foregroundStyle(DiscordTheme.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+
+                            if mfaPrompt.usesSMSOnly && smsPhone == nil {
+                                Button {
+                                    sendSMSCode()
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        if isSendingSMSCode {
+                                            ProgressView()
+                                                .tint(DiscordTheme.text)
+                                        }
+                                        Text(isSendingSMSCode ? "Sending…" : "Send SMS code")
+                                            .font(.subheadline.weight(.semibold))
+                                            .foregroundStyle(DiscordTheme.text)
+                                    }
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 11)
+                                    .background(
+                                        DiscordTheme.surface,
+                                        in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(isSendingSMSCode)
+                            } else {
+                                TextField("6-digit code", text: $mfaCode)
+                                    .keyboardType(.numberPad)
+                                    .textContentType(.oneTimeCode)
+                                    .focused($mfaFocused)
+                                    .foregroundStyle(DiscordTheme.text)
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 13)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                            .fill(DiscordTheme.input)
+                                    )
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                            .stroke(
+                                                mfaFocused ? DiscordTheme.accent : Color.clear,
+                                                lineWidth: 1
+                                            )
+                                    )
+
+                                Button {
+                                    verifyMFA(mfaPrompt)
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        if isPasswordLoggingIn {
+                                            ProgressView()
+                                                .tint(.white)
+                                        }
+                                        Text(isPasswordLoggingIn ? "Verifying…" : "Verify code")
+                                            .font(.headline)
+                                    }
+                                    .frame(maxWidth: .infinity)
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .tint(DiscordTheme.accent)
+                                .controlSize(.large)
+                                .disabled(
+                                    isPasswordLoggingIn || normalizedMFACode.isEmpty
+                                )
+                            }
+
+                            Button("Cancel") {
+                                resetMFA()
+                            }
+                            .font(.footnote)
+                            .foregroundStyle(DiscordTheme.muted)
+                            .frame(maxWidth: .infinity)
+                            .buttonStyle(.plain)
+                        }
+                        .padding(14)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .fill(DiscordTheme.sidebar)
+                        )
+                    } else {
+                        Button {
+                            logInWithPassword()
+                        } label: {
+                            HStack(spacing: 8) {
+                                if isPasswordLoggingIn {
+                                    ProgressView()
+                                        .tint(.white)
+                                }
+                                Text(isPasswordLoggingIn ? "Logging in…" : "Log in with password")
+                                    .font(.headline)
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(DiscordTheme.accent)
+                        .controlSize(.large)
+                        .disabled(
+                            isPasswordLoggingIn ||
+                                normalizedEmail.isEmpty ||
+                                password.isEmpty
+                        )
+                    }
+
+                    if let passwordError {
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                            Text(passwordError)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .font(.footnote)
+                        .foregroundStyle(DiscordTheme.danger)
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(DiscordTheme.danger.opacity(0.12))
+                        )
+                    }
+
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Using a token")
                             .font(.footnote.weight(.semibold))
@@ -227,5 +424,101 @@ struct DiscordTokenView: View {
             _ = await session.connect(token: trimmed)
             isConnecting = false
         }
+    }
+
+    private func logInWithPassword() {
+        let account = normalizedEmail
+        let secret = password
+        guard !account.isEmpty, !secret.isEmpty, !isPasswordLoggingIn else { return }
+
+        isPasswordLoggingIn = true
+        passwordError = nil
+        session.errorMessage = nil
+
+        Task { @MainActor in
+            defer { isPasswordLoggingIn = false }
+
+            do {
+                let outcome = try await DiscordPasswordLogin.logIn(
+                    email: account,
+                    password: secret
+                )
+
+                switch outcome {
+                case .token(let newToken):
+                    await finishPasswordLogin(token: newToken)
+                case .mfa(let prompt):
+                    smsPhone = nil
+                    mfaCode = ""
+                    mfaPrompt = prompt
+                }
+            } catch {
+                passwordError = error.localizedDescription
+            }
+        }
+    }
+
+    private func sendSMSCode() {
+        guard let prompt = mfaPrompt, !isSendingSMSCode else { return }
+
+        isSendingSMSCode = true
+        passwordError = nil
+
+        Task { @MainActor in
+            defer { isSendingSMSCode = false }
+
+            do {
+                smsPhone = try await DiscordPasswordLogin.sendSMSCode(prompt: prompt)
+            } catch {
+                passwordError = error.localizedDescription
+            }
+        }
+    }
+
+    private func verifyMFA(_ prompt: DiscordPasswordMFAPrompt) {
+        let code = normalizedMFACode
+        guard !code.isEmpty, !isPasswordLoggingIn else { return }
+
+        isPasswordLoggingIn = true
+        passwordError = nil
+
+        Task { @MainActor in
+            defer { isPasswordLoggingIn = false }
+
+            do {
+                let newToken: String
+                if prompt.usesSMSOnly {
+                    newToken = try await DiscordPasswordLogin.verifySMS(
+                        code: code,
+                        prompt: prompt
+                    )
+                } else {
+                    newToken = try await DiscordPasswordLogin.verifyTOTP(
+                        code: code,
+                        prompt: prompt
+                    )
+                }
+                resetMFA()
+                await finishPasswordLogin(token: newToken)
+            } catch {
+                passwordError = error.localizedDescription
+            }
+        }
+    }
+
+    private func finishPasswordLogin(token newToken: String) async {
+        password = ""
+        let connected = await session.connect(token: newToken)
+        if !connected {
+            passwordError = session.errorMessage ?? "Couldn’t log in with that account."
+            session.errorMessage = nil
+        }
+    }
+
+    private func resetMFA() {
+        mfaPrompt = nil
+        mfaCode = ""
+        smsPhone = nil
+        passwordError = nil
     }
 }
