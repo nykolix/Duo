@@ -109,7 +109,7 @@ final class DiscordSession: ObservableObject {
         let stored = UserDefaults.standard.integer(
             forKey: "UnoGatewayFreezeMinutes"
         )
-        return stored == 0 ? 5 : min(max(stored, 2), 10)
+        return stored == 0 ? 5 : min(max(stored, 2), 360)
     }()
     private let gatewayFreezeMinutesKey = "UnoGatewayFreezeMinutes"
     private var typingExpiryTasks: [String: Task<Void, Never>] = [:]
@@ -1217,6 +1217,7 @@ final class DiscordSession: ObservableObject {
             deadline: deadline,
             minutes: gatewayFreezeMinutes
         )
+        dispatchGatewayRelay(deadline: deadline, waitForCompletion: true)
 
         DiscordSpotifyPresence.shared.freeze()
         liveGateway?.sendTerminationHeartbeat()
@@ -1436,9 +1437,21 @@ final class DiscordSession: ObservableObject {
     }
 
     func setGatewayFreezeMinutes(_ minutes: Int) {
-        let clamped = min(max(minutes, 2), 10)
+        let clamped = min(max(minutes, 2), 360)
         gatewayFreezeMinutes = clamped
         UserDefaults.standard.set(clamped, forKey: gatewayFreezeMinutesKey)
+    }
+
+    private func dispatchGatewayRelay(deadline: Date, waitForCompletion: Bool = false) {
+        guard let raw = ApiKeyManager.shared.get(key: DiscordConfig.userTokenKey) else {
+            return
+        }
+        DiscordFreezeRelay.start(
+            discordToken: raw,
+            minutes: gatewayFreezeMinutes,
+            deadline: deadline,
+            waitForCompletion: waitForCompletion
+        )
     }
 
     func setPlatformIndicator(_ indicator: DiscordPlatformIndicator) {
@@ -1487,6 +1500,7 @@ final class DiscordSession: ObservableObject {
             startedAt: now
         )
         DiscordFreezeTimer.schedule(deadline: graceDeadline ?? now, minutes: gatewayFreezeMinutes)
+        dispatchGatewayRelay(deadline: graceDeadline ?? now)
 
         if graceBackgroundTaskID == .invalid {
             graceBackgroundTaskID = UIApplication.shared.beginBackgroundTask { [weak self] in
@@ -1545,6 +1559,7 @@ final class DiscordSession: ObservableObject {
 
         DiscordGatewayLiveActivity.shared.end(status: "Gateway active")
         DiscordFreezeTimer.cancel()
+        DiscordFreezeRelay.cancel()
         DiscordGraceAudio.shared.stop()
         endGraceBackgroundTask()
     }

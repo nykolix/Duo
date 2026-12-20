@@ -1580,6 +1580,22 @@ private struct DiscordAccountSheet: View {
         return String(format: "%d:%02d", remaining / 60, remaining % 60)
     }
 
+    private var gatewayFreezeOptions: [Int] {
+        [2, 5, 10, 15, 30, 60, 120, 240, 360]
+    }
+
+    private func freezeLabel(_ minutes: Int) -> String {
+        if minutes >= 60 {
+            let hours = minutes / 60
+            let remainder = minutes % 60
+            if remainder == 0 {
+                return "\(hours) hr"
+            }
+            return "\(hours) hr \(remainder) min"
+        }
+        return "\(minutes) min"
+    }
+
     private var themeSummary: String {
         if theme.accent == .default {
             return theme.palette.title
@@ -1812,7 +1828,7 @@ private struct DiscordAccountSheet: View {
                                 .font(.system(size: 15, weight: .semibold))
                                 .foregroundStyle(DiscordTheme.text)
 
-                            Text("Stay frozen after leaving Uno for \(session.gatewayFreezeMinutes) min")
+                            Text("Stay frozen after leaving Uno for \(freezeLabel(session.gatewayFreezeMinutes))")
                                 .font(.system(size: 12))
                                 .foregroundStyle(DiscordTheme.muted)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -1821,20 +1837,20 @@ private struct DiscordAccountSheet: View {
                         Spacer(minLength: 0)
 
                         Menu {
-                            ForEach(2...10, id: \.self) { minutes in
+                            ForEach(gatewayFreezeOptions, id: \.self) { minutes in
                                 Button {
                                     session.setGatewayFreezeMinutes(minutes)
                                 } label: {
                                     if session.gatewayFreezeMinutes == minutes {
-                                        Label("\(minutes) min", systemImage: "checkmark")
+                                        Label(freezeLabel(minutes), systemImage: "checkmark")
                                     } else {
-                                        Text("\(minutes) min")
+                                        Text(freezeLabel(minutes))
                                     }
                                 }
                             }
                         } label: {
                             HStack(spacing: 4) {
-                                Text("\(session.gatewayFreezeMinutes) min")
+                                Text(freezeLabel(session.gatewayFreezeMinutes))
                                     .font(.system(size: 14, weight: .semibold))
                                     .foregroundStyle(DiscordTheme.accent)
 
