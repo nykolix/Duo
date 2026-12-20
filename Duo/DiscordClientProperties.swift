@@ -81,6 +81,32 @@ enum DiscordPlatformIndicator: String, CaseIterable, Identifiable {
             return "desktop"
         }
     }
+
+    /// The identity whose client properties match the ones Discord's own web
+    /// page used when it created the token during the built-in login.
+    static func matching(
+        superProperties: [String: Any]
+    ) -> DiscordPlatformIndicator? {
+        let browser = (superProperties["browser"] as? String ?? "").lowercased()
+        let os = (superProperties["os"] as? String ?? "").lowercased()
+
+        if browser.contains("discord ios") {
+            return .discordMobile
+        }
+        if browser.contains("discord") {
+            return .discordDesktop
+        }
+        if browser.contains("chrome") {
+            return .chromeWeb
+        }
+        if browser.contains("safari") {
+            return .safariMobile
+        }
+        if os.contains("ios") {
+            return .safariMobile
+        }
+        return nil
+    }
 }
 
 enum DiscordClientProperties {
@@ -111,7 +137,41 @@ enum DiscordClientProperties {
         DiscordPlatformIndicator.current
     }
 
+    private static let webLoginKey = "UnoWebLoginProperties"
+
+    /// The super properties captured from the built-in Discord login page. When
+    /// a token was made there, Uno sends these exact properties (and its
+    /// browser user agent) so every request presents the client that created
+    /// the token.
+    static var webLoginProperties: [String: Any]? {
+        get {
+            guard let data = UserDefaults.standard.data(forKey: webLoginKey),
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                return nil
+            }
+            return json
+        }
+        set {
+            guard let newValue,
+                  let data = try? JSONSerialization.data(withJSONObject: newValue) else {
+                UserDefaults.standard.removeObject(forKey: webLoginKey)
+                return
+            }
+            UserDefaults.standard.set(data, forKey: webLoginKey)
+        }
+    }
+
+    static var usesWebLogin: Bool {
+        webLoginProperties != nil
+    }
+
     static var userAgent: String {
+        if let override = webLoginProperties,
+           let userAgent = override["browser_user_agent"] as? String,
+           !userAgent.isEmpty {
+            return userAgent
+        }
+
         switch indicator {
         case .discordMobile:
             return "Discord/58755 CFNetwork/1494.0.7 Darwin/23.4.0"
@@ -125,6 +185,10 @@ enum DiscordClientProperties {
     }
 
     private static var base: [String: Any] {
+        if let override = webLoginProperties {
+            return override
+        }
+
         switch indicator {
         case .discordMobile:
             return [
@@ -218,8 +282,10 @@ enum DiscordClientProperties {
 
     static func gatewayProperties() -> [String: Any] {
         var properties = base
-        properties["is_fast_connect"] = false
-        properties["gateway_connect_reasons"] = "AppSkeleton"
+        if webLoginProperties == nil {
+            properties["is_fast_connect"] = false
+            properties["gateway_connect_reasons"] = "AppSkeleton"
+        }
         return properties
     }
 

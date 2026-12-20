@@ -365,6 +365,7 @@ final class DiscordSession: ObservableObject {
 
         ApiKeyManager.shared.remove(key: DiscordConfig.userTokenKey)
         ApiKeyManager.shared.remove(key: DiscordConfig.previousUserTokenKey)
+        DiscordClientProperties.webLoginProperties = nil
         DiscordQoSToken.clear()
         DiscordSpotifyWeb.shared.reset()
         DiscordUnreadStore.shared.clearUnreadData()

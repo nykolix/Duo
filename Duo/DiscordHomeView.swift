@@ -1768,7 +1768,11 @@ private struct DiscordAccountSheet: View {
                                     .font(.system(size: 15, weight: .semibold))
                                     .foregroundStyle(DiscordTheme.text)
 
-                                Text("\(session.platformIndicator.title) · used for every request")
+                                Text(
+                                    DiscordClientProperties.usesWebLogin
+                                        ? "Discord login · used for every request"
+                                        : "\(session.platformIndicator.title) · used for every request"
+                                )
                                     .font(.system(size: 12))
                                     .foregroundStyle(DiscordTheme.muted)
                             }

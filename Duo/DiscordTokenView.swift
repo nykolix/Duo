@@ -6,6 +6,7 @@ struct DiscordTokenView: View {
     @State private var token = ""
     @State private var isConnecting = false
     @State private var showQRLogin = false
+    @State private var showWebLogin = false
     @State private var showTokenSource = false
     @State private var email = ""
     @State private var password = ""
@@ -60,6 +61,51 @@ struct DiscordTokenView: View {
                             .foregroundStyle(DiscordTheme.muted)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+
+                    Button {
+                        showWebLogin = true
+                    } label: {
+                        HStack(spacing: 12) {
+                            ZStack {
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .fill(DiscordTheme.accent.opacity(0.18))
+
+                                Image(systemName: "person.badge.key.fill")
+                                    .font(.system(size: 22, weight: .semibold))
+                                    .foregroundStyle(DiscordTheme.text)
+                            }
+                            .frame(width: 44, height: 44)
+
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Log in with passkey")
+                                    .font(.system(size: 17, weight: .semibold))
+                                    .foregroundStyle(DiscordTheme.text)
+
+                                Text("Passkey, password, or QR — inside Uno")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(DiscordTheme.muted)
+                                    .lineLimit(2)
+                            }
+
+                            Spacer(minLength: 0)
+
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(DiscordTheme.subtle)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
+                        .background(
+                            DiscordTheme.surface,
+                            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .stroke(DiscordTheme.accent.opacity(0.45), lineWidth: 1)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Log in to Discord with a passkey, password, or QR code inside Uno")
 
                     Button {
                         showQRLogin = true
@@ -469,6 +515,9 @@ struct DiscordTokenView: View {
         }
         .sheet(isPresented: $showQRLogin) {
             DiscordQRLoginSheet(session: session)
+        }
+        .sheet(isPresented: $showWebLogin) {
+            DiscordWebLoginSheet(session: session)
         }
         .sheet(isPresented: $showTokenSource) {
             DiscordPlatformPickerView(session: session)
