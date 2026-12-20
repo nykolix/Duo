@@ -196,6 +196,12 @@ struct DiscordTokenView: View {
                         RoundedRectangle(cornerRadius: 14, style: .continuous)
                             .fill(DiscordTheme.sidebar)
                     )
+
+                    Text("Build \(DiscordConfig.buildLabel)")
+                        .font(.system(size: 11))
+                        .foregroundStyle(DiscordTheme.subtle)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                        .textSelection(.enabled)
                 }
                 .padding(24)
             }

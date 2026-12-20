@@ -24,6 +24,20 @@ enum DiscordConfig {
 
         return value.trimmingCharacters(in: .whitespacesAndNewlines)
     }
+
+    static var buildLabel: String {
+        if let commit = Bundle.main.object(forInfoDictionaryKey: "UnoBuildCommit") as? String,
+           !commit.isEmpty {
+            return commit
+        }
+        let version = Bundle.main.object(
+            forInfoDictionaryKey: "CFBundleShortVersionString"
+        ) as? String ?? "1.0"
+        let build = Bundle.main.object(
+            forInfoDictionaryKey: "CFBundleVersion"
+        ) as? String ?? "1"
+        return "\(version) (\(build))"
+    }
 }
 
 struct DiscordUserSettings: Codable {
