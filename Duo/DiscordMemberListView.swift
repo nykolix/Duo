@@ -2,6 +2,7 @@ import SwiftUI
 
 struct DiscordMemberListView: View {
     @ObservedObject var session: DiscordSession
+    @ObservedObject private var theme = DiscordThemeManager.shared
     let guildID: String
 
     @Environment(\.dismiss) private var dismiss
@@ -41,7 +42,7 @@ struct DiscordMemberListView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(DiscordTheme.sidebar, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
-            .toolbarColorScheme(.dark, for: .navigationBar)
+            .toolbarColorScheme(DiscordTheme.preferredColorScheme, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") {
@@ -63,7 +64,7 @@ struct DiscordMemberListView: View {
                 )
             }
         }
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(DiscordTheme.preferredColorScheme)
         .task {
             await load()
         }
@@ -365,6 +366,6 @@ private struct DiscordMemberDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(DiscordTheme.sidebar, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
-        .toolbarColorScheme(.dark, for: .navigationBar)
+        .toolbarColorScheme(DiscordTheme.preferredColorScheme, for: .navigationBar)
     }
 }

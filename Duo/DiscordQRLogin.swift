@@ -506,7 +506,7 @@ struct DiscordQRLoginSheet: View {
         }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(DiscordTheme.preferredColorScheme)
     }
 
     @ViewBuilder

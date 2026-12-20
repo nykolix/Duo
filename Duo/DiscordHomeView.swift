@@ -5,6 +5,7 @@ import UserNotifications
 struct DiscordHomeView: View {
     @ObservedObject var session: DiscordSession
     @ObservedObject private var notificationRouter = DiscordNotificationRouter.shared
+    @ObservedObject private var theme = DiscordThemeManager.shared
     @State private var path: [DiscordConversation] = []
     @State private var showJoinSheet = false
     @State private var showAccountSheet = false
@@ -55,7 +56,7 @@ struct DiscordHomeView: View {
                 }
             }
         }
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(DiscordTheme.preferredColorScheme)
         .task {
             await openPendingNotificationRoute()
         }
@@ -1171,7 +1172,7 @@ private struct DiscordJoinServerSheet: View {
         }
         .presentationDetents([.medium])
         .presentationDragIndicator(.visible)
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(DiscordTheme.preferredColorScheme)
         .task {
             try? await Task.sleep(nanoseconds: 120_000_000)
             fieldFocused = true
@@ -1279,7 +1280,7 @@ private struct DiscordAddFriendSheet: View {
         }
         .presentationDetents([.medium])
         .presentationDragIndicator(.visible)
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(DiscordTheme.preferredColorScheme)
         .task {
             try? await Task.sleep(nanoseconds: 120_000_000)
             fieldFocused = true
@@ -1419,7 +1420,7 @@ private struct DiscordNewMessageSheet: View {
         }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(DiscordTheme.preferredColorScheme)
     }
 
     private func friendRow(_ friend: DiscordUser) -> some View {
@@ -1495,13 +1496,22 @@ private struct DiscordNewMessageSheet: View {
 private struct DiscordAccountSheet: View {
     @ObservedObject var session: DiscordSession
     @ObservedObject private var spotify = SpotifyAuthManager.shared
+    @ObservedObject private var theme = DiscordThemeManager.shared
     let user: DiscordUser
     @Environment(\.dismiss) private var dismiss
     @State private var confirmLogout = false
+    @State private var showThemePicker = false
 
     private var graceClock: String {
         let remaining = max(0, session.graceSecondsRemaining)
         return String(format: "%d:%02d", remaining / 60, remaining % 60)
+    }
+
+    private var themeSummary: String {
+        if theme.accent == .default {
+            return theme.palette.title
+        }
+        return "\(theme.palette.title) · \(theme.accent.title)"
     }
 
     private var buildLabel: String {
@@ -1628,6 +1638,49 @@ private struct DiscordAccountSheet: View {
                             .textSelection(.enabled)
                     }
 
+                    Button {
+                        showThemePicker = true
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "paintpalette.fill")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(DiscordTheme.accent)
+                                .frame(width: 36, height: 36)
+                                .background(
+                                    DiscordTheme.selected,
+                                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                )
+
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Theme")
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(DiscordTheme.text)
+
+                                Text(themeSummary)
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(DiscordTheme.muted)
+                            }
+
+                            Spacer()
+
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(DiscordTheme.subtle)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(
+                            DiscordTheme.surface,
+                            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        )
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .stroke(Color.white.opacity(0.04), lineWidth: 1)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Theme")
+
                     VStack(spacing: 0) {
                         HStack {
                             Text("User ID")
@@ -1707,10 +1760,13 @@ private struct DiscordAccountSheet: View {
             } message: {
                 Text("Your token will be removed from Keychain on this device.")
             }
+            .sheet(isPresented: $showThemePicker) {
+                DiscordThemePickerView()
+            }
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(DiscordTheme.preferredColorScheme)
     }
 }
 
@@ -1981,7 +2037,7 @@ private struct DiscordNotificationsSheet: View {
         }
         .presentationDetents([.medium])
         .presentationDragIndicator(.visible)
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(DiscordTheme.preferredColorScheme)
     }
 
     private var statusTitle: String {
@@ -2187,7 +2243,7 @@ private struct DiscordInviteSheet: View {
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(DiscordTheme.preferredColorScheme)
     }
 
     private func createInvite() {
@@ -2289,7 +2345,7 @@ private struct DiscordEventsSheet: View {
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(DiscordTheme.preferredColorScheme)
     }
 
     private func eventRow(_ event: DiscordScheduledEvent) -> some View {

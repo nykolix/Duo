@@ -5,6 +5,7 @@ struct DiscordVoiceAttachmentView: View {
     let attachment: DiscordAttachment
     let url: URL
 
+    @ObservedObject private var theme = DiscordThemeManager.shared
     @StateObject private var playback: DiscordVoicePlayback
 
     init(attachment: DiscordAttachment, url: URL) {

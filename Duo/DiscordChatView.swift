@@ -4,6 +4,7 @@ import UIKit
 
 struct DiscordChatView: View {
     @ObservedObject var session: DiscordSession
+    @ObservedObject private var theme = DiscordThemeManager.shared
     let conversation: DiscordConversation
 
     @State private var draft = ""
@@ -118,7 +119,7 @@ struct DiscordChatView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(DiscordTheme.chat, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
-        .toolbarColorScheme(.dark, for: .navigationBar)
+        .toolbarColorScheme(DiscordTheme.preferredColorScheme, for: .navigationBar)
         .toolbar(.visible, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .principal) {

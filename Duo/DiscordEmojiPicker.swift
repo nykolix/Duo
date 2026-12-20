@@ -15,6 +15,7 @@ struct DiscordEmojiPickerView: View {
     let onSelect: (String) -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var theme = DiscordThemeManager.shared
     @State private var query = ""
     @State private var customEmoji = ""
     @FocusState private var searchFocused: Bool
@@ -220,6 +221,6 @@ struct DiscordEmojiPickerView: View {
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(DiscordTheme.preferredColorScheme)
     }
 }

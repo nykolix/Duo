@@ -2,6 +2,7 @@ import SwiftUI
 
 struct DiscordRootView: View {
     @StateObject private var session = DiscordSession()
+    @ObservedObject private var theme = DiscordThemeManager.shared
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -24,7 +25,7 @@ struct DiscordRootView: View {
                 DiscordTokenView(session: session)
             }
         }
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(DiscordTheme.preferredColorScheme)
         .task {
             await session.restoreIfNeeded()
 
