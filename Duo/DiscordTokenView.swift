@@ -218,10 +218,7 @@ struct DiscordTokenView: View {
         session.errorMessage = nil
 
         Task { @MainActor in
-            let connected = await session.connect(token: trimmed)
-            if connected {
-                _ = ApiKeyManager.shared.set(key: DiscordConfig.userTokenKey, value: trimmed)
-            }
+            _ = await session.connect(token: trimmed)
             isConnecting = false
         }
     }

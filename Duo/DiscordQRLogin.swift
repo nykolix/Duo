@@ -676,10 +676,6 @@ struct DiscordQRLoginSheet: View {
             let connected = await session.connect(token: token)
 
             if connected {
-                _ = ApiKeyManager.shared.set(
-                    key: DiscordConfig.userTokenKey,
-                    value: token
-                )
                 isConnecting = false
                 dismiss()
             } else {

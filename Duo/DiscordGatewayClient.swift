@@ -35,6 +35,7 @@ final class DiscordGatewayClient {
     var onCloseDetail: ((String) -> Void)?
     var initialPresenceStatus = "unknown"
     private var platformOverrideEnabled = true
+    private var omitAuthRefresh = false
 
     init(token: String) {
         self.token = token
@@ -374,7 +375,7 @@ final class DiscordGatewayClient {
                 ),
                 "compress": false,
                 "large_threshold": 250,
-                "capabilities": 22013,
+                "capabilities": omitAuthRefresh ? 21757 : 22013,
                 "presence": [
                     "since": 0,
                     "activities": [],
@@ -480,8 +481,18 @@ final class DiscordGatewayClient {
         }
         var shouldRetry = true
         if code == 4004 {
+            if let rawToken = ApiKeyManager.shared.get(
+                key: DiscordConfig.userTokenKey
+            ) {
+                let latestToken = DiscordConfig.normalizedToken(rawToken)
+                if !latestToken.isEmpty {
+                    token = latestToken
+                }
+            }
             if platformOverrideEnabled {
                 platformOverrideEnabled = false
+            } else if !omitAuthRefresh {
+                omitAuthRefresh = true
             } else {
                 // The token itself was rejected; wait for the user to sign in
                 // again instead of hammering Discord with more IDENTIFYs.

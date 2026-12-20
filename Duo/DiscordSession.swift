@@ -242,6 +242,14 @@ final class DiscordSession: ObservableObject {
         let guilds = account.guilds
         let dmChannels = account.dmChannels
 
+        // Persist the token that actually authenticated before the Gateway
+        // starts, so a rotated token from READY can never be overwritten by the
+        // originally pasted token.
+        _ = ApiKeyManager.shared.set(
+            key: DiscordConfig.userTokenKey,
+            value: client.authToken
+        )
+
         connectGeneration += 1
         self.client = client
         self.user = user
@@ -356,6 +364,7 @@ final class DiscordSession: ObservableObject {
         DiscordSpotifyPresence.shared.setPreferredStatus(DiscordPresenceStatus.online.gatewayValue)
 
         ApiKeyManager.shared.remove(key: DiscordConfig.userTokenKey)
+        ApiKeyManager.shared.remove(key: DiscordConfig.previousUserTokenKey)
         DiscordSpotifyWeb.shared.reset()
         DiscordUnreadStore.shared.clearUnreadData()
     }
