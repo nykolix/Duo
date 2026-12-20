@@ -77,6 +77,24 @@ final class DiscordWebLoginModel: NSObject, ObservableObject, WKNavigationDelega
         }
     }
 
+    func focusPasswordField() {
+        let script = """
+        (function() {
+          var inputs = document.querySelectorAll('input');
+          for (var i = 0; i < inputs.length; i++) {
+            var input = inputs[i];
+            if (input.type === 'password' || (input.name || '').toLowerCase().indexOf('password') !== -1) {
+              input.scrollIntoView({ block: 'center' });
+              input.focus();
+              return true;
+            }
+          }
+          return false;
+        })();
+        """
+        webView.evaluateJavaScript(script)
+    }
+
     func goBack() {
         guard webView.canGoBack else { return }
         webView.goBack()
@@ -304,6 +322,7 @@ struct DiscordWebLoginSheet: View {
     @State private var connectError: String?
     @State private var isPasskeyRunning = false
     @State private var passkeyMessage: String?
+    @State private var showQRLogin = false
 
     var body: some View {
         NavigationStack {
@@ -330,8 +349,8 @@ struct DiscordWebLoginSheet: View {
                     }
                 }
                 ToolbarItem(placement: .primaryAction) {
-                    Button("Use Passkey") {
-                        signInWithPasskey()
+                    Button("QR Login") {
+                        showQRLogin = true
                     }
                     .font(.system(size: 15, weight: .semibold))
                     .disabled(isPasskeyRunning || isConnecting)
@@ -376,10 +395,14 @@ struct DiscordWebLoginSheet: View {
                             .multilineTextAlignment(.center)
                             .fixedSize(horizontal: false, vertical: true)
 
-                        Button("Try Again") {
-                            self.connectError = nil
-                            passkeyMessage = nil
-                            handledToken = false
+                        Button(passkeyMessage == nil ? "Try Again" : "Use Password") {
+                            if passkeyMessage != nil {
+                                usePassword()
+                            } else {
+                                self.connectError = nil
+                                passkeyMessage = nil
+                                handledToken = false
+                            }
                         }
                         .buttonStyle(.borderedProminent)
                         .tint(DiscordTheme.accent)
@@ -408,6 +431,16 @@ struct DiscordWebLoginSheet: View {
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .preferredColorScheme(DiscordTheme.preferredColorScheme)
+        .sheet(isPresented: $showQRLogin) {
+            DiscordQRLoginSheet(session: session)
+        }
+    }
+
+    private func usePassword() {
+        passkeyMessage = nil
+        connectError = nil
+        handledToken = false
+        model.focusPasswordField()
     }
 
     private func signInWithPasskey() {

@@ -6,6 +6,7 @@ enum DiscordPasskeyError: LocalizedError {
     case canceled
     case invalidChallenge
     case unsupportedCredential
+    case notAssociated
     case rejected(String)
 
     var errorDescription: String? {
@@ -16,6 +17,8 @@ enum DiscordPasskeyError: LocalizedError {
             return "Discord sent a passkey challenge Uno couldn’t read."
         case .unsupportedCredential:
             return "That passkey type isn’t supported here. Use a passkey saved in iCloud Keychain."
+        case .notAssociated:
+            return "Discord only accepts passkeys from its own App ID. Use your email and password below, or QR login instead."
         case .rejected(let message):
             return message
         }
@@ -275,6 +278,12 @@ final class DiscordPasskeyAssertionController: NSObject, ASAuthorizationControll
         if let authorizationError = error as? ASAuthorizationError,
            authorizationError.code == .canceled {
             finish(with: .failure(DiscordPasskeyError.canceled))
+            return
+        }
+
+        let description = (error as NSError).localizedDescription
+        if description.localizedCaseInsensitiveContains("not associated with domain") {
+            finish(with: .failure(DiscordPasskeyError.notAssociated))
             return
         }
 
