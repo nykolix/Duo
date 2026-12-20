@@ -43,8 +43,10 @@ final class DiscordGatewayLiveActivity {
     }
 
     func end(status: String) {
-        guard let activity else { return }
-        self.activity = nil
+        activity = nil
+
+        let activities = Activity<UnoGatewayActivityAttributes>.activities
+        guard !activities.isEmpty else { return }
 
         let content = ActivityContent(
             state: UnoGatewayActivityAttributes.ContentState(
@@ -57,7 +59,9 @@ final class DiscordGatewayLiveActivity {
         )
 
         Task {
-            await activity.end(content, dismissalPolicy: .immediate)
+            for item in activities {
+                await item.end(content, dismissalPolicy: .immediate)
+            }
         }
     }
 }
