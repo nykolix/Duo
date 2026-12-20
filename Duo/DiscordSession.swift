@@ -362,6 +362,7 @@ final class DiscordSession: ObservableObject {
         presenceActivity = nil
         clearAllTyping()
         DiscordSpotifyPresence.shared.setPreferredStatus(DiscordPresenceStatus.online.gatewayValue)
+        DiscordRobloxPresence.shared.stop()
 
         ApiKeyManager.shared.remove(key: DiscordConfig.userTokenKey)
         ApiKeyManager.shared.remove(key: DiscordConfig.previousUserTokenKey)
@@ -1095,6 +1096,7 @@ final class DiscordSession: ObservableObject {
             liveGateway.start()
             gatewayReady = liveGateway.isReady
             DiscordSpotifyPresence.shared.start(gateway: liveGateway)
+            DiscordRobloxPresence.shared.start()
             return
         }
 
@@ -1149,6 +1151,7 @@ final class DiscordSession: ObservableObject {
         gateway.initialPresenceStatus = presenceStatus.gatewayValue
         DiscordSpotifyPresence.shared.setPreferredStatus(presenceStatus.gatewayValue)
         DiscordSpotifyPresence.shared.start(gateway: gateway)
+        DiscordRobloxPresence.shared.start()
         gateway.start()
     }
 
@@ -1225,6 +1228,7 @@ final class DiscordSession: ObservableObject {
 
     func stopLiveGateway() {
         DiscordSpotifyPresence.shared.stop()
+        DiscordRobloxPresence.shared.stop()
         liveGateway?.disconnect()
         gatewayReady = false
         gatewayStatus = "Stopped"
@@ -1572,6 +1576,7 @@ final class DiscordSession: ObservableObject {
         hasFinishedGraceForCurrentAway = true
 
         DiscordSpotifyPresence.shared.stop()
+        DiscordRobloxPresence.shared.stop()
         liveGateway?.disconnect()
         liveGateway = nil
         gatewayReady = false

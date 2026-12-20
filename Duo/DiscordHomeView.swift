@@ -1574,6 +1574,7 @@ private struct DiscordAccountSheet: View {
     @State private var confirmLogout = false
     @State private var showThemePicker = false
     @State private var showPlatformPicker = false
+    @AppStorage("UnoRobloxUsername") private var robloxUsername = ""
 
     private var graceClock: String {
         let remaining = max(0, session.graceSecondsRemaining)
@@ -1866,6 +1867,51 @@ private struct DiscordAccountSheet: View {
                             )
                         }
                         .accessibilityLabel("Gateway freeze duration")
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(
+                        DiscordTheme.surface,
+                        in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    )
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .stroke(Color.white.opacity(0.04), lineWidth: 1)
+                    }
+
+                    HStack(spacing: 12) {
+                        Image(systemName: "gamecontroller.fill")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(DiscordTheme.accent)
+                            .frame(width: 36, height: 36)
+                            .background(
+                                DiscordTheme.selected,
+                                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            )
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Roblox game presence")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(DiscordTheme.text)
+
+                            TextField("Roblox username", text: $robloxUsername)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .font(.system(size: 13))
+                                .foregroundStyle(DiscordTheme.text)
+                                .padding(.horizontal, 10)
+                                .frame(height: 32)
+                                .background(
+                                    DiscordTheme.selected,
+                                    in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                )
+                                .onSubmit {
+                                    DiscordRobloxPresence.shared.refreshNow()
+                                }
+                                .onChange(of: robloxUsername) { _, _ in
+                                    DiscordRobloxPresence.shared.scheduleRefresh()
+                                }
+                        }
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)

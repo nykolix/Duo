@@ -16,6 +16,7 @@ final class DiscordSpotifyPresence {
     private var isPolling = false
     private var isFrozen = false
     private var pollGeneration = 0
+    private var robloxOverride: (payload: [String: Any], displayed: DiscordPresenceActivity?)?
 
     var onActivityChange: ((DiscordPresenceActivity?) -> Void)?
 
@@ -57,6 +58,7 @@ final class DiscordSpotifyPresence {
         lastSignature = nil
         lastDiscordSignature = nil
         currentActivityPayload = nil
+        robloxOverride = nil
         isPolling = false
         isFrozen = false
         pollGeneration += 1
@@ -103,6 +105,10 @@ final class DiscordSpotifyPresence {
         }
 
         lastSignature = nil
+        if robloxOverride != nil {
+            pushPresence()
+            return
+        }
         if currentActivityPayload == nil {
             gateway?.updatePresence(activity: nil, status: preferredStatus)
         }
@@ -191,6 +197,7 @@ final class DiscordSpotifyPresence {
         clearWhenEmpty: Bool = false
     ) {
         guard !isFrozen else { return }
+        guard robloxOverride == nil else { return }
         guard let snapshot, snapshot.playbackRate > 0 else {
             if clearWhenEmpty {
                 clearCurrentActivity()
@@ -335,6 +342,7 @@ final class DiscordSpotifyPresence {
         endsAt: Date?
     ) {
         guard !isFrozen else { return }
+        guard robloxOverride == nil else { return }
         let start = startedAt ?? Date()
         setDisplayedActivity(
             DiscordPresenceActivity(
@@ -349,7 +357,38 @@ final class DiscordSpotifyPresence {
         SpotifyAuthManager.shared.clearError()
     }
 
+    /// Replaces the Spotify activity with a game activity (for example Roblox),
+    /// or removes the override and resumes Spotify when `payload` is nil.
+    func setRobloxActivity(
+        payload: [String: Any]?,
+        displayed: DiscordPresenceActivity?
+    ) {
+        if let payload {
+            robloxOverride = (payload, displayed)
+            currentActivityPayload = payload
+            lastSignature = nil
+            setDisplayedActivity(displayed)
+
+            if let gateway, gateway.isReady {
+                gateway.updatePresence(activity: payload, status: preferredStatus)
+            }
+            return
+        }
+
+        guard robloxOverride != nil else { return }
+        robloxOverride = nil
+        currentActivityPayload = nil
+        lastSignature = nil
+        setDisplayedActivity(nil)
+
+        if let gateway, gateway.isReady {
+            gateway.updatePresence(activity: nil, status: preferredStatus)
+        }
+        poll()
+    }
+
     private func clearCurrentActivity() {
+        guard robloxOverride == nil else { return }
         guard currentActivityPayload != nil || displayedActivity != nil else {
             return
         }
