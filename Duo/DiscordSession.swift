@@ -1134,6 +1134,9 @@ final class DiscordSession: ObservableObject {
         gateway.onAuthToken = { [weak self] freshToken in
             self?.applyRotatedToken(freshToken)
         }
+        gateway.onTokenRejected = { [weak self] in
+            self?.handleTokenRejected()
+        }
         gateway.onConnectionStateChange = { [weak self] ready in
             self?.gatewayReady = ready
             if !ready {
@@ -1215,6 +1218,16 @@ final class DiscordSession: ObservableObject {
                 _ = try? await client.updateUserStatus(gatewayValue)
             }
         }
+    }
+
+    /// Discord closed the Gateway with 4004 for a token that did not change:
+    /// the token is dead (usually because it was used from another client than
+    /// the one that created it). Drop it and return to the sign-in screen with
+    /// a plain message instead of leaving a dead session on screen.
+    private func handleTokenRejected() {
+        guard user != nil else { return }
+        logout()
+        errorMessage = "Discord rejected that token. Pick the app you copied it from, then paste a new token."
     }
 
     /// READY can carry a rotated `auth_token`; Discord expects the client to

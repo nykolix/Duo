@@ -31,6 +31,7 @@ final class DiscordGatewayClient {
     var onReady: (() -> Void)?
     var onReadyData: (([String: Any]) -> Void)?
     var onAuthToken: ((String) -> Void)?
+    var onTokenRejected: (() -> Void)?
     var onConnectionStateChange: ((Bool) -> Void)?
     var onStatusChange: ((String) -> Void)?
     var onCloseDetail: ((String) -> Void)?
@@ -533,6 +534,8 @@ final class DiscordGatewayClient {
 
         if shouldRun, shouldRetry {
             scheduleReconnect()
+        } else if shouldRun, code == 4004 {
+            onTokenRejected?()
         }
     }
 

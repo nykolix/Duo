@@ -8,8 +8,8 @@ import Foundation
 /// Gateway closes with 4004. Every request must therefore use the identity of
 /// the client the token was copied from.
 enum DiscordPlatformIndicator: String, CaseIterable, Identifiable {
-    case safariMobile
     case discordMobile
+    case safariMobile
     case discordDesktop
     case chromeWeb
 
@@ -19,7 +19,7 @@ enum DiscordPlatformIndicator: String, CaseIterable, Identifiable {
         get {
             guard let raw = UserDefaults.standard.string(forKey: storageKey),
                   let saved = DiscordPlatformIndicator(rawValue: raw) else {
-                return .safariMobile
+                return .discordMobile
             }
             return saved
         }
