@@ -12,7 +12,7 @@ final class DiscordGatewayLiveActivity {
 
     private init() {}
 
-    func start(deadline: Date, detail: String?) {
+    func start(deadline: Date, detail: String?, startedAt: Date? = nil) {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
 
         generation += 1
@@ -22,7 +22,8 @@ final class DiscordGatewayLiveActivity {
             status: "Gateway frozen",
             detail: detail,
             isFrozen: true,
-            deadline: deadline
+            deadline: deadline,
+            startedAt: startedAt
         )
         let content = ActivityContent(state: state, staleDate: deadline)
 

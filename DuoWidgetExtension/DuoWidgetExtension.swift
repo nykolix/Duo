@@ -44,59 +44,125 @@ struct DuoWidgetExtensionWidget: Widget {
     }
 }
 
+private let unoLiveAccent = Color(red: 0.45, green: 0.48, blue: 1.0)
+private let unoLiveMint = Color(red: 0.45, green: 0.90, blue: 0.68)
+private let unoLiveInk = Color(red: 0.055, green: 0.06, blue: 0.10)
+
 struct UnoGatewayLiveActivityWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: UnoGatewayActivityAttributes.self) { context in
             UnoGatewayLiveActivityLockScreenView(context: context)
-                .activityBackgroundTint(Color.black.opacity(0.86))
+                .activityBackgroundTint(unoLiveInk)
                 .activitySystemActionForegroundColor(.white)
         } dynamicIsland: { context in
-            DynamicIsland {
+            let state = context.state
+            let accent = state.isFrozen ? unoLiveMint : unoLiveAccent
+
+            return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Label(context.attributes.title, systemImage: "hourglass")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(.white)
+                    HStack(spacing: 8) {
+                        ZStack {
+                            Circle()
+                                .fill(accent.opacity(0.22))
+                                .frame(width: 30, height: 30)
+                            Circle()
+                                .stroke(accent.opacity(0.55), lineWidth: 1)
+                                .frame(width: 30, height: 30)
+                            Image(systemName: state.isFrozen ? "snowflake" : "hourglass")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(accent)
+                        }
+
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(context.attributes.title)
+                                .font(.system(size: 14, weight: .bold, design: .rounded))
+                                .foregroundStyle(.white)
+                            Text(state.isFrozen ? "Freeze active" : "Gateway active")
+                                .font(.system(size: 9, weight: .semibold))
+                                .foregroundStyle(.white.opacity(0.55))
+                        }
+                    }
                 }
 
                 DynamicIslandExpandedRegion(.trailing) {
                     Text(
                         timerInterval: gatewayTimerRange(
-                            deadline: context.state.deadline
+                            deadline: state.deadline
                         ),
                         countsDown: true,
                         showsHours: false
                     )
-                    .font(.system(size: 14, weight: .semibold).monospacedDigit())
+                    .font(.system(size: 18, weight: .heavy, design: .rounded).monospacedDigit())
                     .foregroundStyle(.white)
-                    .frame(maxWidth: 64)
+                    .multilineTextAlignment(.trailing)
+                    .frame(maxWidth: 72, alignment: .trailing)
                 }
 
-                DynamicIslandExpandedRegion(.center) {
-                    Text(gatewayDetail(context.state))
-                        .font(.system(size: 12))
-                        .foregroundStyle(.white.opacity(0.8))
-                        .lineLimit(1)
+                DynamicIslandExpandedRegion(.bottom) {
+                    VStack(spacing: 7) {
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(accent)
+                                .frame(width: 6, height: 6)
+                            Text(state.status)
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(accent)
+
+                            if let detail = state.detail, !detail.isEmpty {
+                                Text("·")
+                                    .foregroundStyle(.white.opacity(0.3))
+                                Image(systemName: "music.note")
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .foregroundStyle(.white.opacity(0.8))
+                                Text(detail)
+                                    .font(.system(size: 11, weight: .medium))
+                                    .foregroundStyle(.white.opacity(0.85))
+                                    .lineLimit(1)
+                            }
+
+                            Spacer(minLength: 0)
+                        }
+
+                        if let startedAt = state.startedAt {
+                            ProgressView(
+                                timerInterval: gatewayProgressRange(
+                                    startedAt: startedAt,
+                                    deadline: state.deadline
+                                ),
+                                countsDown: true
+                            )
+                            .progressViewStyle(.linear)
+                            .tint(accent)
+                        }
+                    }
                 }
             } compactLeading: {
-                Image(systemName: "hourglass")
-                    .foregroundStyle(.white)
+                ZStack {
+                    Circle()
+                        .fill(accent.opacity(0.22))
+                        .frame(width: 22, height: 22)
+                    Image(systemName: state.isFrozen ? "snowflake" : "hourglass")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(accent)
+                }
             } compactTrailing: {
                 Text(
                     timerInterval: gatewayTimerRange(
-                        deadline: context.state.deadline
+                        deadline: state.deadline
                     ),
                     countsDown: true,
                     showsHours: false
                 )
-                .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                .font(.system(size: 13, weight: .bold, design: .rounded).monospacedDigit())
                 .foregroundStyle(.white)
                 .frame(maxWidth: 52)
             } minimal: {
-                Image(systemName: "hourglass")
-                    .foregroundStyle(.white)
+                Image(systemName: state.isFrozen ? "snowflake" : "hourglass")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(accent)
             }
             .widgetURL(URL(string: "uno://gateway"))
-            .keylineTint(Color(red: 0.35, green: 0.39, blue: 0.95))
+            .keylineTint(accent)
         }
     }
 }
@@ -104,69 +170,145 @@ struct UnoGatewayLiveActivityWidget: Widget {
 private struct UnoGatewayLiveActivityLockScreenView: View {
     let context: ActivityViewContext<UnoGatewayActivityAttributes>
 
+    private var state: UnoGatewayActivityAttributes.ContentState {
+        context.state
+    }
+
+    private var accent: Color {
+        state.isFrozen ? unoLiveMint : unoLiveAccent
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Image(systemName: "hourglass.circle.fill")
-                    .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(Color(red: 0.45, green: 0.48, blue: 1.0))
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                ZStack {
+                    Circle()
+                        .fill(unoLiveAccent.opacity(0.20))
+                        .frame(width: 38, height: 38)
+                    Circle()
+                        .stroke(unoLiveAccent.opacity(0.65), lineWidth: 1)
+                        .frame(width: 38, height: 38)
+                    Image(systemName: state.isFrozen ? "snowflake" : "hourglass")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(unoLiveAccent)
+                }
 
-                Text(context.attributes.title)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.white)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(context.attributes.title)
+                        .font(.system(size: 16, weight: .heavy, design: .rounded))
+                        .foregroundStyle(.white)
+                    Text(state.isFrozen ? "FREEZE ACTIVE" : "GATEWAY ACTIVE")
+                        .font(.system(size: 9, weight: .bold))
+                        .kerning(1.1)
+                        .foregroundStyle(.white.opacity(0.45))
+                }
 
-                Spacer(minLength: 0)
+                Spacer(minLength: 8)
 
-                Text(context.state.status)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(
-                        context.state.isFrozen
-                            ? Color(red: 0.45, green: 0.86, blue: 0.64)
-                            : Color.white.opacity(0.7)
-                    )
-            }
-
-            if let detail = context.state.detail, !detail.isEmpty {
-                Text(detail)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.86))
-                    .lineLimit(1)
-            }
-
-            HStack(spacing: 8) {
-                Text("Gateway stays online for")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.white.opacity(0.65))
-
-                Spacer(minLength: 0)
-
-                Text(
-                    timerInterval: gatewayTimerRange(
-                        deadline: context.state.deadline
-                    ),
-                    countsDown: true,
-                    showsHours: false
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(accent)
+                        .frame(width: 6, height: 6)
+                    Text(state.status)
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(accent)
+                }
+                .padding(.horizontal, 9)
+                .padding(.vertical, 5)
+                .background(accent.opacity(0.14), in: Capsule())
+                .overlay(
+                    Capsule()
+                        .stroke(accent.opacity(0.30), lineWidth: 0.8)
                 )
-                .font(.system(size: 14, weight: .semibold).monospacedDigit())
-                .foregroundStyle(.white)
             }
+
+            if let detail = state.detail, !detail.isEmpty {
+                HStack(spacing: 7) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(unoLiveAccent.opacity(0.16))
+                            .frame(width: 24, height: 24)
+                        Image(systemName: "music.note")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(unoLiveAccent)
+                    }
+
+                    Text(detail)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.92))
+                        .lineLimit(1)
+                }
+            }
+
+            VStack(spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Gateway stays online for")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.55))
+                        Text(state.isFrozen ? "Freeze timer · ends automatically" : "Gateway connection")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.white.opacity(0.35))
+                            .lineLimit(1)
+                    }
+
+                    Spacer(minLength: 4)
+
+                    Text(
+                        timerInterval: gatewayTimerRange(
+                            deadline: state.deadline
+                        ),
+                        countsDown: true,
+                        showsHours: false
+                    )
+                    .font(.system(size: 26, weight: .heavy, design: .rounded).monospacedDigit())
+                    .foregroundStyle(.white)
+                    .multilineTextAlignment(.trailing)
+                    .frame(maxWidth: 96, alignment: .trailing)
+                }
+
+                if let startedAt = state.startedAt {
+                    ProgressView(
+                        timerInterval: gatewayProgressRange(
+                            startedAt: startedAt,
+                            deadline: state.deadline
+                        ),
+                        countsDown: true
+                    )
+                    .progressViewStyle(.linear)
+                    .tint(accent)
+                }
+            }
+            .padding(12)
+            .background(
+                Color.white.opacity(0.055),
+                in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(Color.white.opacity(0.07), lineWidth: 1)
+            )
         }
         .padding(16)
+        .background(alignment: .topTrailing) {
+            Circle()
+                .stroke(unoLiveAccent.opacity(0.12), lineWidth: 14)
+                .frame(width: 150, height: 150)
+                .offset(x: 48, y: -72)
+        }
     }
-}
-
-private func gatewayDetail(
-    _ state: UnoGatewayActivityAttributes.ContentState
-) -> String {
-    if let detail = state.detail, !detail.isEmpty {
-        return detail
-    }
-    return state.status
 }
 
 private func gatewayTimerRange(deadline: Date) -> ClosedRange<Date> {
     let now = Date()
     return now...max(now.addingTimeInterval(1), deadline)
+}
+
+private func gatewayProgressRange(startedAt: Date, deadline: Date) -> ClosedRange<Date> {
+    let now = Date()
+    let upper = max(deadline, now.addingTimeInterval(1))
+    let lower = min(startedAt, upper.addingTimeInterval(-1))
+    return lower...upper
 }
 
 @main

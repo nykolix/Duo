@@ -1210,7 +1210,8 @@ final class DiscordSession: ObservableObject {
 
         DiscordGatewayLiveActivity.shared.start(
             deadline: deadline,
-            detail: presenceActivity?.details
+            detail: presenceActivity?.details,
+            startedAt: now
         )
         DiscordFreezeTimer.schedule(
             deadline: deadline,
@@ -1454,12 +1455,16 @@ final class DiscordSession: ObservableObject {
 
         if isInGracePeriod, graceTask != nil {
             DiscordGraceAudio.shared.start()
+            let deadline = graceDeadline ?? Date()
             DiscordGatewayLiveActivity.shared.start(
-                deadline: graceDeadline ?? Date(),
-                detail: presenceActivity?.details
+                deadline: deadline,
+                detail: presenceActivity?.details,
+                startedAt: deadline.addingTimeInterval(
+                    -TimeInterval(gatewayFreezeMinutes * 60)
+                )
             )
             DiscordFreezeTimer.schedule(
-                deadline: graceDeadline ?? Date(),
+                deadline: deadline,
                 minutes: gatewayFreezeMinutes
             )
             return
@@ -1478,7 +1483,8 @@ final class DiscordSession: ObservableObject {
         DiscordGraceAudio.shared.start()
         DiscordGatewayLiveActivity.shared.start(
             deadline: graceDeadline ?? now,
-            detail: presenceActivity?.details
+            detail: presenceActivity?.details,
+            startedAt: now
         )
         DiscordFreezeTimer.schedule(deadline: graceDeadline ?? now, minutes: gatewayFreezeMinutes)
 

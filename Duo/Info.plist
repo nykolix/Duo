@@ -22,6 +22,14 @@
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
+			<string>uno.gateway</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>uno</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleURLName</key>
 			<string>uno.spotify</string>
 			<key>CFBundleURLSchemes</key>
 			<array>

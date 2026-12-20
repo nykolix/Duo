@@ -7,17 +7,20 @@ public struct UnoGatewayActivityAttributes: ActivityAttributes {
         public var detail: String?
         public var isFrozen: Bool
         public var deadline: Date
+        public var startedAt: Date?
 
         public init(
             status: String,
             detail: String?,
             isFrozen: Bool,
-            deadline: Date
+            deadline: Date,
+            startedAt: Date? = nil
         ) {
             self.status = status
             self.detail = detail
             self.isFrozen = isFrozen
             self.deadline = deadline
+            self.startedAt = startedAt
         }
     }
 
