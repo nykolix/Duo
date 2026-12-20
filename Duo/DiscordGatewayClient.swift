@@ -30,6 +30,7 @@ final class DiscordGatewayClient {
     var onPresenceUpdate: (([String: Any]) -> Void)?
     var onReady: (() -> Void)?
     var onReadyData: (([String: Any]) -> Void)?
+    var onAuthToken: ((String) -> Void)?
     var onConnectionStateChange: ((Bool) -> Void)?
     var onStatusChange: ((String) -> Void)?
     var onCloseDetail: ((String) -> Void)?
@@ -129,12 +130,12 @@ final class DiscordGatewayClient {
             let base = resumeGatewayURL.trimmingCharacters(
                 in: CharacterSet(charactersIn: "/")
             )
-            if let url = URL(string: "\(base)/?v=10&encoding=json") {
+            if let url = URL(string: "\(base)/?encoding=json&v=9") {
                 return url
             }
         }
 
-        return URL(string: "wss://gateway.discord.gg/?v=10&encoding=json")
+        return URL(string: "wss://gateway.discord.gg/?encoding=json&v=9")
     }
 
     private func receiveLoop(for socket: URLSessionWebSocketTask) async {
@@ -236,6 +237,16 @@ final class DiscordGatewayClient {
             }
             if let incomingResumeURL = ready["resume_gateway_url"] as? String {
                 resumeGatewayURL = incomingResumeURL
+            }
+
+            DiscordQoSToken.record(ready["qos_token"])
+
+            if let freshToken = ready["auth_token"] as? String {
+                let normalized = DiscordConfig.normalizedToken(freshToken)
+                if !normalized.isEmpty {
+                    token = normalized
+                    onAuthToken?(normalized)
+                }
             }
 
             reconnectAttempt = 0
@@ -360,22 +371,39 @@ final class DiscordGatewayClient {
     }
 
     private func sendIdentify() async {
+        let status = initialPresenceStatus == "unknown"
+            ? "online"
+            : initialPresenceStatus
+
+        var data: [String: Any] = [
+            "token": token,
+            "capabilities": DiscordClientProperties.capabilities,
+            "properties": DiscordClientProperties.gatewayProperties(),
+            "compress": false,
+            "client_state": [
+                "guild_versions": [String: Any](),
+                "highest_last_message_id": "0",
+                "read_state_version": 0,
+                "user_guild_settings_version": -1,
+                "user_settings_version": -1,
+                "private_channels_version": 0,
+                "api_code_version": 0
+            ],
+            "presence": [
+                "status": status,
+                "since": 0,
+                "activities": [Any](),
+                "afk": false
+            ]
+        ]
+
+        if let qosToken = DiscordQoSToken.identifyToken() {
+            data["qos_token"] = qosToken
+        }
+
         await sendPayload([
             "op": 2,
-            "d": [
-                "token": token,
-                "properties": DiscordClientProperties.gatewayProperties(),
-                "compress": false,
-                // Discord revokes user tokens that send intents or console
-                // properties, so this matches the web client's identify with
-                // trimmed capabilities (LAZY_USER_NOTES through
-                // PRIORITIZED_READY_PAYLOAD, AUTO_CALL_CONNECT and
-                // AUTO_LOBBY_CONNECT).
-                "capabilities": 69_695,
-                "client_state": [
-                    "guild_versions": [String: Any]()
-                ]
-            ]
+            "d": data
         ])
     }
 

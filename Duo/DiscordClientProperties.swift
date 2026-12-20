@@ -1,10 +1,10 @@
 import Foundation
 
 enum DiscordPlatformIndicator: String, CaseIterable, Identifiable {
-    case web
+    case desktop
 
     static var current: DiscordPlatformIndicator {
-        .web
+        .desktop
     }
 
     var id: String {
@@ -12,60 +12,79 @@ enum DiscordPlatformIndicator: String, CaseIterable, Identifiable {
     }
 
     var title: String {
-        "Web"
+        "Desktop"
     }
 
     var subtitle: String {
-        "Chrome on Windows · globe icon"
+        "Discord desktop app · desktop icon"
     }
 
     var iconName: String {
-        "globe"
+        "desktopcomputer"
     }
 
     var activityPlatform: String {
-        "web"
+        "desktop"
     }
 }
 
 enum DiscordClientProperties {
-    // Uno identifies as the Discord web client in Chrome on Windows. Discord
-    // revokes user tokens that identify with mobile/console-style properties
-    // (close code 4004), while the web identity stays accepted.
-    private static let chromeMajor = "159"
-    private static let fallbackBuildNumber = 685_495
+    // Uno identifies as the official Discord desktop client (Windows,
+    // 0.0.421, build 663810). Its IDENTIFY sends capabilities 1734653
+    // (which includes AUTH_TOKEN_REFRESH) and echoes READY's qos_token.
+    private static let clientVersion = "0.0.421"
+    private static let buildNumber = 663_810
+    private static let electronVersion = "37.6.0"
+    private static let chromeVersion = "138.0.7204.251"
 
-    static let userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/\(chromeMajor).0.0.0 Safari/537.36"
+    static let userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) discord/\(clientVersion) Chrome/\(chromeVersion) Electron/\(electronVersion) Safari/537.36"
+
+    static let capabilities = 1_734_653
 
     private static let launchID = UUID().uuidString.lowercased()
-    private static let heartbeatSessionID = UUID().uuidString.lowercased()
+
+    static let installationID: String = {
+        let key = "UnoInstallationID"
+        if let stored = UserDefaults.standard.string(forKey: key),
+           !stored.isEmpty {
+            return stored
+        }
+
+        let identifier = UUID().uuidString.lowercased()
+        UserDefaults.standard.set(identifier, forKey: key)
+        return identifier
+    }()
 
     private static let base: [String: Any] = [
         "os": "Windows",
-        "browser": "Chrome",
+        "browser": "Discord Client",
         "device": "",
         "device_model_name": "",
         "system_locale": "en-US",
         "has_client_mods": false,
-        "browser_user_agent": userAgent,
-        "browser_version": "\(chromeMajor).0.0.0",
-        "os_version": "10",
-        "referrer": "",
-        "referring_domain": "",
-        "referrer_current": "",
-        "referring_domain_current": "",
+        "client_version": clientVersion,
+        "os_version": "10.0.22631",
+        "os_sdk_version": "10",
+        "os_arch": "x64",
+        "app_arch": "x64",
         "release_channel": "stable",
-        "client_build_number": fallbackBuildNumber,
+        "client_build_number": buildNumber,
+        "native_build_number": 0,
         "client_event_source": NSNull(),
         "client_launch_id": launchID,
-        "client_heartbeat_session_id": heartbeatSessionID,
-        "client_app_state": "focused"
+        "browser_user_agent": userAgent,
+        "browser_version": electronVersion
     ]
 
     static let header: String = encodeHeader(base)
 
     static func gatewayProperties() -> [String: Any] {
-        base
+        var properties = base
+        properties["client_app_state"] = "focused"
+        properties["is_fast_connect"] = false
+        properties["gateway_connect_reasons"] = "COLD_START"
+        properties["installation_id"] = installationID
+        return properties
     }
 
     private static func encodeHeader(_ properties: [String: Any]) -> String {

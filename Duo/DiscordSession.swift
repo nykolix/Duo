@@ -365,6 +365,7 @@ final class DiscordSession: ObservableObject {
 
         ApiKeyManager.shared.remove(key: DiscordConfig.userTokenKey)
         ApiKeyManager.shared.remove(key: DiscordConfig.previousUserTokenKey)
+        DiscordQoSToken.clear()
         DiscordSpotifyWeb.shared.reset()
         DiscordUnreadStore.shared.clearUnreadData()
     }
@@ -1130,6 +1131,9 @@ final class DiscordSession: ObservableObject {
         gateway.onReadyData = { [weak self] ready in
             self?.handleGatewayReady(ready)
         }
+        gateway.onAuthToken = { [weak self] freshToken in
+            self?.applyRotatedToken(freshToken)
+        }
         gateway.onConnectionStateChange = { [weak self] ready in
             self?.gatewayReady = ready
             if !ready {
@@ -1211,6 +1215,31 @@ final class DiscordSession: ObservableObject {
                 _ = try? await client.updateUserStatus(gatewayValue)
             }
         }
+    }
+
+    /// READY can carry a rotated `auth_token`; Discord expects the client to
+    /// persist and use it from then on. Keeping the old token makes the next
+    /// IDENTIFY fail with close code 4004.
+    private func applyRotatedToken(_ raw: String) {
+        let normalized = DiscordConfig.normalizedToken(raw)
+        guard !normalized.isEmpty else { return }
+
+        if let current = ApiKeyManager.shared.get(key: DiscordConfig.userTokenKey) {
+            let normalizedCurrent = DiscordConfig.normalizedToken(current)
+            if !normalizedCurrent.isEmpty, normalizedCurrent != normalized {
+                _ = ApiKeyManager.shared.set(
+                    key: DiscordConfig.previousUserTokenKey,
+                    value: normalizedCurrent
+                )
+            }
+        }
+
+        _ = ApiKeyManager.shared.set(
+            key: DiscordConfig.userTokenKey,
+            value: normalized
+        )
+        client?.updateToken(normalized)
+        liveGateway?.updateToken(normalized)
     }
 
     private func handleGatewayReady(_ ready: [String: Any]) {

@@ -8,7 +8,7 @@ struct DiscordPlatformPickerView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Text("Uno shows as the Discord web client (Chrome on Windows) on Discord.")
+                    Text("Uno shows as the Discord desktop client on Discord.")
                         .font(.system(size: 13))
                         .foregroundStyle(DiscordTheme.muted)
                         .fixedSize(horizontal: false, vertical: true)
@@ -19,17 +19,17 @@ struct DiscordPlatformPickerView: View {
                                 .fill(DiscordTheme.green.opacity(0.16))
                                 .frame(width: 40, height: 40)
 
-                            Image(systemName: "globe")
+                            Image(systemName: "desktopcomputer")
                                 .font(.system(size: 18, weight: .semibold))
                                 .foregroundStyle(DiscordTheme.green)
                         }
 
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Web")
+                            Text("Desktop")
                                 .font(.system(size: 15, weight: .semibold))
                                 .foregroundStyle(DiscordTheme.text)
 
-                            Text("Chrome on Windows · globe icon")
+                            Text("Discord desktop app · desktop icon")
                                 .font(.system(size: 12))
                                 .foregroundStyle(DiscordTheme.muted)
                         }
@@ -51,7 +51,7 @@ struct DiscordPlatformPickerView: View {
                             .stroke(DiscordTheme.accent, lineWidth: 1.5)
                     }
                     .accessibilityElement(children: .combine)
-                    .accessibilityLabel("Web platform indicator")
+                    .accessibilityLabel("Desktop platform indicator")
                 }
                 .padding(18)
             }
