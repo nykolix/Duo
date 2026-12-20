@@ -33,7 +33,7 @@ struct DuoWidgetExtensionEntryView: View {
 }
 
 struct DuoWidgetExtensionWidget: Widget {
-    let kind: String = "com.zeesign.uno.duowidgetextension.widget"
+    let kind: String = "com.zeesign.uno2.duowidgetextension.widget"
 
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: kind, provider: DuoWidgetExtensionProvider()) { entry in
