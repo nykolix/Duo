@@ -11,6 +11,7 @@ struct DiscordMemberListView: View {
     @State private var roles: [String: DiscordRole] = [:]
     @State private var isLoading = true
     @State private var errorMessage: String?
+    @State private var selectedMember: DiscordGuildMember?
 
     private var searchQuery: String {
         query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -57,14 +58,17 @@ struct DiscordMemberListView: View {
                 placement: .navigationBarDrawer(displayMode: .always),
                 prompt: "Search members"
             )
-            .navigationDestination(for: DiscordGuildMember.self) { member in
-                DiscordMemberDetailView(
-                    member: member,
-                    roles: roles(for: member)
-                )
-            }
         }
         .preferredColorScheme(DiscordTheme.preferredColorScheme)
+        .sheet(item: $selectedMember) { member in
+            DiscordMemberProfileSheet(
+                session: session,
+                guildID: guildID,
+                user: member.user,
+                initialMember: member,
+                initialRoles: roles(for: member)
+            )
+        }
         .task {
             await load()
         }
@@ -115,12 +119,16 @@ struct DiscordMemberListView: View {
         } else {
             List {
                 ForEach(filteredMembers) { member in
-                    NavigationLink(value: member) {
+                    Button {
+                        selectedMember = member
+                    } label: {
                         DiscordMemberListRow(
                             member: member,
                             roles: roles(for: member)
                         )
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                     .listRowBackground(DiscordTheme.sidebar)
                     .listRowSeparatorTint(DiscordTheme.divider)
                 }
@@ -239,7 +247,7 @@ private struct DiscordMemberListRow: View {
     }
 }
 
-private struct DiscordMemberRolePill: View {
+struct DiscordMemberRolePill: View {
     let role: DiscordRole
 
     private var colorValue: UInt32 {

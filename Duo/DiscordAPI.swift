@@ -123,6 +123,13 @@ final class DiscordAPIClient: @unchecked Sendable {
         )
     }
 
+    func guildMember(
+        guildID: String,
+        userID: String
+    ) async throws -> DiscordGuildMember {
+        try await request("guilds/\(guildID)/members/\(userID)")
+    }
+
     func messages(channelID: String, limit: Int = 50) async throws -> [DiscordMessage] {
         try await request(
             "channels/\(channelID)/messages",

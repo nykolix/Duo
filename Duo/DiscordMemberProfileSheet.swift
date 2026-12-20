@@ -1,0 +1,430 @@
+import SwiftUI
+
+struct DiscordProfileTarget: Identifiable {
+    let user: DiscordUser
+    let guildID: String?
+
+    var id: String {
+        "\(guildID ?? "direct")-\(user.id)"
+    }
+}
+
+struct DiscordMemberProfileSheet: View {
+    @ObservedObject private var session: DiscordSession
+    @ObservedObject private var theme = DiscordThemeManager.shared
+    let guildID: String?
+    let user: DiscordUser
+    let initialMember: DiscordGuildMember?
+    let initialRoles: [DiscordRole]
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var member: DiscordGuildMember?
+    @State private var roles: [DiscordRole]
+    @State private var isLoading = false
+    @State private var detailsUnavailable = false
+    @State private var rolesUnavailable = false
+
+    init(
+        session: DiscordSession,
+        guildID: String?,
+        user: DiscordUser,
+        initialMember: DiscordGuildMember? = nil,
+        initialRoles: [DiscordRole] = []
+    ) {
+        _session = ObservedObject(wrappedValue: session)
+        self.guildID = guildID
+        self.user = user
+        self.initialMember = initialMember
+        self.initialRoles = initialRoles
+        _member = State(initialValue: initialMember)
+        _roles = State(initialValue: initialRoles)
+    }
+
+    private var displayUser: DiscordUser {
+        member?.user ?? initialMember?.user ?? user
+    }
+
+    private var displayName: String {
+        if let member {
+            return member.displayName
+        }
+        if let initialMember {
+            return initialMember.displayName
+        }
+        return user.displayName
+    }
+
+    private var memberRoles: [DiscordRole] {
+        (member?.roles ?? initialMember?.roles ?? [])
+            .compactMap { roleID in roles.first(where: { $0.id == roleID }) }
+            .sorted { lhs, rhs in
+                let lhsPosition = lhs.position ?? 0
+                let rhsPosition = rhs.position ?? 0
+                if lhsPosition != rhsPosition {
+                    return lhsPosition > rhsPosition
+                }
+                return lhs.name.localizedCaseInsensitiveCompare(rhs.name)
+                    == .orderedAscending
+            }
+    }
+
+    private var joinedDate: Date? {
+        member?.joinedDate ?? initialMember?.joinedDate
+    }
+
+    private var joinedLabel: String {
+        guard let joinedDate else { return "Unknown" }
+        return joinedDate.formatted(.dateTime.year().month(.wide).day())
+    }
+
+    private var badges: [DiscordProfileBadge] {
+        var result: [DiscordProfileBadge] = []
+        let flags = displayUser.publicFlags ?? 0
+
+        if (displayUser.premiumType ?? 0) > 0 {
+            result.append(
+                DiscordProfileBadge(
+                    id: "nitro",
+                    title: "Nitro",
+                    systemImage: "sparkles",
+                    color: Color(hex: 0xFF73FA)
+                )
+            )
+        }
+        if flags & (1 << 0) != 0 {
+            result.append(
+                DiscordProfileBadge(
+                    id: "staff",
+                    title: "Staff",
+                    systemImage: "star.fill",
+                    color: DiscordTheme.accent
+                )
+            )
+        }
+        if flags & (1 << 1) != 0 {
+            result.append(
+                DiscordProfileBadge(
+                    id: "partner",
+                    title: "Partner",
+                    systemImage: "handshake.fill",
+                    color: DiscordTheme.accent
+                )
+            )
+        }
+        if flags & (1 << 2) != 0 ||
+            flags & (1 << 6) != 0 ||
+            flags & (1 << 7) != 0 ||
+            flags & (1 << 8) != 0 {
+            result.append(
+                DiscordProfileBadge(
+                    id: "hypesquad",
+                    title: "HypeSquad",
+                    systemImage: "bolt.fill",
+                    color: Color(hex: 0xEB459E)
+                )
+            )
+        }
+        if flags & (1 << 3) != 0 || flags & (1 << 14) != 0 {
+            result.append(
+                DiscordProfileBadge(
+                    id: "bug-hunter",
+                    title: "Bug Hunter",
+                    systemImage: "ladybug.fill",
+                    color: DiscordTheme.green
+                )
+            )
+        }
+        if flags & (1 << 9) != 0 {
+            result.append(
+                DiscordProfileBadge(
+                    id: "early-supporter",
+                    title: "Early Supporter",
+                    systemImage: "heart.fill",
+                    color: Color(hex: 0xEB459E)
+                )
+            )
+        }
+        if flags & (1 << 17) != 0 {
+            result.append(
+                DiscordProfileBadge(
+                    id: "verified-developer",
+                    title: "Verified Developer",
+                    systemImage: "checkmark.seal.fill",
+                    color: DiscordTheme.accent
+                )
+            )
+        }
+        if flags & (1 << 18) != 0 {
+            result.append(
+                DiscordProfileBadge(
+                    id: "moderator",
+                    title: "Moderator",
+                    systemImage: "shield.checkered",
+                    color: DiscordTheme.yellow
+                )
+            )
+        }
+        if flags & (1 << 22) != 0 {
+            result.append(
+                DiscordProfileBadge(
+                    id: "active-developer",
+                    title: "Active Developer",
+                    systemImage: "hammer.fill",
+                    color: DiscordTheme.green
+                )
+            )
+        }
+        if displayUser.bot == true {
+            result.append(
+                DiscordProfileBadge(
+                    id: "bot",
+                    title: "Bot",
+                    systemImage: "cpu",
+                    color: DiscordTheme.accent
+                )
+            )
+        }
+
+        return result
+    }
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                DiscordTheme.sidebar.ignoresSafeArea()
+
+                ScrollView {
+                    VStack(spacing: 18) {
+                        VStack(spacing: 10) {
+                            DiscordAvatar(
+                                url: displayUser.avatarURL,
+                                name: displayName,
+                                size: 84
+                            )
+
+                            Text(displayName)
+                                .font(.system(size: 22, weight: .bold))
+                                .foregroundStyle(DiscordTheme.text)
+                                .lineLimit(1)
+                                .multilineTextAlignment(.center)
+
+                            Text("@\(displayUser.username)")
+                                .font(.system(size: 14))
+                                .foregroundStyle(DiscordTheme.muted)
+                                .lineLimit(1)
+
+                            if let tag = displayUser.primaryGuild?.displayTag {
+                                DiscordTagBadge(tag: tag)
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+
+                        detailsCard
+                    }
+                    .padding(20)
+                }
+            }
+            .navigationTitle("Profile")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(DiscordTheme.sidebar, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .toolbarColorScheme(DiscordTheme.preferredColorScheme, for: .navigationBar)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") {
+                        dismiss()
+                    }
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(DiscordTheme.accent)
+                }
+            }
+        }
+        .preferredColorScheme(DiscordTheme.preferredColorScheme)
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .presentationBackground(DiscordTheme.sidebar)
+        .task {
+            await load()
+        }
+    }
+
+    private var detailsCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if !badges.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Badges")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(DiscordTheme.subtle)
+
+                    LazyVGrid(
+                        columns: [
+                            GridItem(.adaptive(minimum: 100), spacing: 6, alignment: .leading)
+                        ],
+                        alignment: .leading,
+                        spacing: 6
+                    ) {
+                        ForEach(badges) { badge in
+                            DiscordProfileBadgePill(badge: badge)
+                        }
+                    }
+                }
+
+                Rectangle()
+                    .fill(DiscordTheme.divider)
+                    .frame(height: 1)
+            }
+
+            if isLoading, member == nil {
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .tint(DiscordTheme.accent)
+
+                    Text("Loading member details…")
+                        .font(.system(size: 13))
+                        .foregroundStyle(DiscordTheme.muted)
+
+                    Spacer(minLength: 0)
+                }
+            } else if member != nil || initialMember != nil {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Roles")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(DiscordTheme.subtle)
+
+                    if rolesUnavailable {
+                        Text("Roles unavailable")
+                            .font(.system(size: 13))
+                            .foregroundStyle(DiscordTheme.muted)
+                    } else if memberRoles.isEmpty {
+                        Text("No roles")
+                            .font(.system(size: 13))
+                            .foregroundStyle(DiscordTheme.muted)
+                    } else {
+                        LazyVGrid(
+                            columns: [
+                                GridItem(.adaptive(minimum: 86), spacing: 6, alignment: .leading)
+                            ],
+                            alignment: .leading,
+                            spacing: 6
+                        ) {
+                            ForEach(memberRoles) { role in
+                                DiscordMemberRolePill(role: role)
+                            }
+                        }
+                    }
+                }
+
+                Rectangle()
+                    .fill(DiscordTheme.divider)
+                    .frame(height: 1)
+
+                HStack {
+                    Text("Joined")
+                        .font(.system(size: 13))
+                        .foregroundStyle(DiscordTheme.muted)
+
+                    Spacer()
+
+                    Text(joinedLabel)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(DiscordTheme.text)
+                }
+            } else {
+                HStack(spacing: 8) {
+                    Image(systemName: "person.crop.circle.badge.questionmark")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(DiscordTheme.subtle)
+
+                    Text("Member details unavailable.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(DiscordTheme.muted)
+
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+        .padding(16)
+        .background(
+            DiscordTheme.surface,
+            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(DiscordTheme.divider, lineWidth: 1)
+        }
+    }
+
+    @MainActor
+    private func load() async {
+        guard let guildID else {
+            if member == nil, initialMember == nil {
+                detailsUnavailable = true
+            }
+            isLoading = false
+            return
+        }
+
+        guard member == nil else {
+            isLoading = false
+            return
+        }
+
+        isLoading = true
+        detailsUnavailable = false
+        rolesUnavailable = false
+
+        do {
+            let loaded = try await session.guildMember(
+                guildID: guildID,
+                userID: user.id
+            )
+            member = loaded
+
+            do {
+                let loadedRoles = try await session.guildRoles(guildID: guildID)
+                roles = loadedRoles
+            } catch {
+                rolesUnavailable = true
+            }
+        } catch {
+            detailsUnavailable = true
+        }
+
+        isLoading = false
+    }
+}
+
+private struct DiscordProfileBadge: Identifiable {
+    let id: String
+    let title: String
+    let systemImage: String
+    let color: Color
+}
+
+private struct DiscordProfileBadgePill: View {
+    let badge: DiscordProfileBadge
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Image(systemName: badge.systemImage)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(badge.color)
+
+            Text(badge.title)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(DiscordTheme.text)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 26)
+        .background(
+            badge.color.opacity(0.16),
+            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .stroke(badge.color.opacity(0.35), lineWidth: 1)
+        }
+        .accessibilityLabel(badge.title)
+    }
+}

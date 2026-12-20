@@ -25,6 +25,7 @@ struct DiscordChatView: View {
     @State private var isSearching = false
     @State private var searchText = ""
     @State private var showMemberList = false
+    @State private var profileTarget: DiscordProfileTarget?
     @FocusState private var composerFocused: Bool
     @FocusState private var searchFocused: Bool
 
@@ -178,6 +179,13 @@ struct DiscordChatView: View {
             if let guildID = conversation.guildID {
                 DiscordMemberListView(session: session, guildID: guildID)
             }
+        }
+        .sheet(item: $profileTarget) { target in
+            DiscordMemberProfileSheet(
+                session: session,
+                guildID: target.guildID,
+                user: target.user
+            )
         }
         .onChange(of: photoItem) { _, item in
             guard item != nil else { return }
@@ -362,6 +370,12 @@ struct DiscordChatView: View {
                                 showsHeader: item.showsHeader,
                                 isHighlighted: isFiltering,
                                 isOwnMessage: item.message.author.id == session.user?.id,
+                                onOpenProfile: {
+                                    profileTarget = DiscordProfileTarget(
+                                        user: item.message.author,
+                                        guildID: conversation.guildID
+                                    )
+                                },
                                 onReply: {
                                     if editingTarget != nil {
                                         editingTarget = nil
@@ -1270,6 +1284,7 @@ private struct DiscordMessageRow: View {
     let showsHeader: Bool
     let isHighlighted: Bool
     let isOwnMessage: Bool
+    let onOpenProfile: () -> Void
     let onReply: () -> Void
     let onEdit: () -> Void
     let onDelete: () -> Void
@@ -1280,10 +1295,16 @@ private struct DiscordMessageRow: View {
         HStack(alignment: .top, spacing: 12) {
             Group {
                 if showsHeader {
-                    DiscordAvatar(
-                        url: message.author.avatarURL,
-                        name: message.author.displayName,
-                        size: 40
+                    Button(action: onOpenProfile) {
+                        DiscordAvatar(
+                            url: message.author.avatarURL,
+                            name: message.author.displayName,
+                            size: 40
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(
+                        "View \(message.author.displayName)’s profile"
                     )
                 } else {
                     Color.clear
@@ -1301,10 +1322,16 @@ private struct DiscordMessageRow: View {
 
                 if showsHeader {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(message.author.displayName)
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(DiscordTheme.text)
-                            .lineLimit(1)
+                        Button(action: onOpenProfile) {
+                            Text(message.author.displayName)
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(DiscordTheme.text)
+                                .lineLimit(1)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(
+                            "View \(message.author.displayName)’s profile"
+                        )
 
                         if message.author.bot == true {
                             DiscordBotTag()

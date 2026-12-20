@@ -172,6 +172,8 @@ struct DiscordUser: Codable, Identifiable, Hashable {
     let avatar: String?
     let bot: Bool?
     let primaryGuild: DiscordPrimaryGuild?
+    let publicFlags: Int?
+    let premiumType: Int?
 
     private enum CodingKeys: String, CodingKey {
         case id
@@ -180,6 +182,8 @@ struct DiscordUser: Codable, Identifiable, Hashable {
         case avatar
         case bot
         case primaryGuild = "primary_guild"
+        case publicFlags = "public_flags"
+        case premiumType = "premium_type"
     }
 
     var displayName: String {

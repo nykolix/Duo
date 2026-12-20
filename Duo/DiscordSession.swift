@@ -920,6 +920,20 @@ final class DiscordSession: ObservableObject {
         )
     }
 
+    func guildMember(
+        guildID: String,
+        userID: String
+    ) async throws -> DiscordGuildMember {
+        guard let client else {
+            throw DiscordSessionError.notConnected
+        }
+
+        return try await client.guildMember(
+            guildID: guildID,
+            userID: userID
+        )
+    }
+
     func loadScheduledEvents(guildID: String) async throws -> [DiscordScheduledEvent] {
         guard let client else {
             throw DiscordSessionError.notConnected
