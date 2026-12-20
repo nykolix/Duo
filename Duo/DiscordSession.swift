@@ -85,6 +85,7 @@ final class DiscordSession: ObservableObject {
     private var isApplicationActive = true
     private var graceTask: Task<Void, Never>?
     private var graceDeadline: Date?
+    private var hasFinishedGraceForCurrentAway = false
     private var graceBackgroundTaskID: UIBackgroundTaskIdentifier = .invalid
     @Published private(set) var isInGracePeriod = false
     @Published private(set) var graceSecondsRemaining = 0
@@ -1258,6 +1259,7 @@ final class DiscordSession: ObservableObject {
 
     func beginOfflineGracePeriod() {
         guard user != nil else { return }
+        if hasFinishedGraceForCurrentAway { return }
 
         if isInGracePeriod, graceTask != nil {
             DiscordGraceAudio.shared.start()
@@ -1271,6 +1273,7 @@ final class DiscordSession: ObservableObject {
         graceDeadline = now.addingTimeInterval(duration)
         graceSecondsRemaining = gatewayFreezeMinutes * 60
         isInGracePeriod = true
+        hasFinishedGraceForCurrentAway = false
 
         graceTask?.cancel()
         DiscordGraceAudio.shared.start()
@@ -1294,6 +1297,8 @@ final class DiscordSession: ObservableObject {
     private func tickOfflineGrace() {
         guard isInGracePeriod, let graceDeadline else { return }
 
+        DiscordGraceAudio.shared.ensurePlaying()
+
         let remaining = Int(ceil(graceDeadline.timeIntervalSinceNow))
         if remaining <= 0 {
             graceSecondsRemaining = 0
@@ -1311,6 +1316,7 @@ final class DiscordSession: ObservableObject {
         graceTask = nil
         graceDeadline = nil
         graceSecondsRemaining = 0
+        hasFinishedGraceForCurrentAway = false
 
         if isInGracePeriod {
             isInGracePeriod = false
@@ -1326,6 +1332,7 @@ final class DiscordSession: ObservableObject {
         graceDeadline = nil
         graceSecondsRemaining = 0
         isInGracePeriod = false
+        hasFinishedGraceForCurrentAway = true
 
         DiscordSpotifyPresence.shared.stop()
         liveGateway?.disconnect()
@@ -1350,6 +1357,7 @@ final class DiscordSession: ObservableObject {
         isApplicationActive = active
 
         guard active else { return }
+        hasFinishedGraceForCurrentAway = false
 
         refreshUnreadSnapshot()
         DiscordSpotifyPresence.shared.refresh()

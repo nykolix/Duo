@@ -112,13 +112,10 @@ final class DiscordGraceAudio {
 
         guard type == .ended else { return }
 
-        let optionsValue = info[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
-        let options = AVAudioSession.InterruptionOptions(
-            rawValue: optionsValue
-        )
+        restartPlayback(forceNewPlayer: false)
 
-        if options.contains(.shouldResume) {
-            restartPlayback(forceNewPlayer: false)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+            self?.restartPlaybackIfNeeded()
         }
     }
 
