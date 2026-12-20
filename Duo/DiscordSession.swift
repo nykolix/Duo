@@ -1307,6 +1307,10 @@ final class DiscordSession: ObservableObject {
 
         graceTask?.cancel()
         DiscordGraceAudio.shared.start()
+        DiscordGatewayLiveActivity.shared.start(
+            deadline: graceDeadline ?? now,
+            detail: presenceActivity?.details
+        )
 
         if graceBackgroundTaskID == .invalid {
             graceBackgroundTaskID = UIApplication.shared.beginBackgroundTask { [weak self] in
@@ -1353,6 +1357,7 @@ final class DiscordSession: ObservableObject {
             DiscordSpotifyPresence.shared.refresh()
         }
 
+        DiscordGatewayLiveActivity.shared.end(status: "Gateway active")
         DiscordGraceAudio.shared.stop()
         endGraceBackgroundTask()
     }
@@ -1371,6 +1376,7 @@ final class DiscordSession: ObservableObject {
         presenceActivity = nil
         gatewayStatus = "Offline (grace ended)"
 
+        DiscordGatewayLiveActivity.shared.end(status: "Gateway offline")
         DiscordGraceAudio.shared.stop()
         endGraceBackgroundTask()
     }
