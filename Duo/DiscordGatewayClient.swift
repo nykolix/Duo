@@ -374,9 +374,7 @@ final class DiscordGatewayClient {
                 ),
                 "compress": false,
                 "large_threshold": 250,
-                // Omit AUTH_TOKEN_REFRESH (1 << 8) so Discord does not
-                // rotate the token and sign out the user's other sessions.
-                "capabilities": 21757,
+                "capabilities": 22013,
                 "presence": [
                     "since": 0,
                     "activities": [],

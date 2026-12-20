@@ -150,7 +150,9 @@ enum DiscordClientProperties {
             "system_locale": "en-US",
             "browser_user_agent": gatewayUserAgent,
             "browser_version": "268.0",
-            "os_version": "17.4.1"
+            "os_version": "17.4.1",
+            "referrer": "",
+            "referring_domain": ""
         ]
         for (key, value) in sharedProperties {
             properties[key] = value
