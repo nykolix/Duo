@@ -376,6 +376,15 @@ final class DiscordGatewayClient {
                 "compress": false,
                 "large_threshold": 250,
                 "capabilities": omitAuthRefresh ? 21757 : 22013,
+                "client_state": [
+                    "guild_versions": [String: Int](),
+                    "highest_last_message_id": "0",
+                    "read_state_version": 0,
+                    "user_guild_settings_version": -1,
+                    "user_settings_version": -1,
+                    "private_channels_version": "0",
+                    "api_code_version": 0
+                ],
                 "presence": [
                     "since": 0,
                     "activities": [],
