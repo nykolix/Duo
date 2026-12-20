@@ -23,6 +23,8 @@ final class DiscordUnreadStore {
     private let unreadCountsKey = "discord.unread.counts"
     private let currentUserIDKey = "discord.unread.currentUserID"
     private let channelGuildsKey = "discord.unread.channelGuilds"
+    private let mutedChannelsKey = "discord.unread.mutedChannels"
+    private let mutedGuildsKey = "discord.unread.mutedGuilds"
 
     private init() {}
 
@@ -69,6 +71,77 @@ final class DiscordUnreadStore {
     private func storedChannelGuilds() -> [String: String] {
         let raw = defaults.dictionary(forKey: channelGuildsKey) ?? [:]
         return raw.compactMapValues { $0 as? String }
+    }
+
+    private func storedMutedChannels() -> Set<String> {
+        Set(defaults.stringArray(forKey: mutedChannelsKey) ?? [])
+    }
+
+    private func storedMutedGuilds() -> Set<String> {
+        Set(defaults.stringArray(forKey: mutedGuildsKey) ?? [])
+    }
+
+    func mutedChannels() -> Set<String> {
+        lock.lock()
+        defer { lock.unlock() }
+        return storedMutedChannels()
+    }
+
+    func mutedGuilds() -> Set<String> {
+        lock.lock()
+        defer { lock.unlock() }
+        return storedMutedGuilds()
+    }
+
+    func isMuted(channelID: String) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+
+        if storedMutedChannels().contains(channelID) {
+            return true
+        }
+        if let guildID = storedChannelGuilds()[channelID] {
+            return storedMutedGuilds().contains(guildID)
+        }
+        return false
+    }
+
+    func isGuildMuted(_ guildID: String) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return storedMutedGuilds().contains(guildID)
+    }
+
+    func setChannelMuted(_ muted: Bool, for channelID: String) {
+        guard !channelID.isEmpty else { return }
+
+        lock.lock()
+        var values = storedMutedChannels()
+        if muted {
+            values.insert(channelID)
+        } else {
+            values.remove(channelID)
+        }
+        defaults.set(Array(values).sorted(), forKey: mutedChannelsKey)
+        lock.unlock()
+
+        updateBadge()
+    }
+
+    func setGuildMuted(_ muted: Bool, for guildID: String) {
+        guard !guildID.isEmpty else { return }
+
+        lock.lock()
+        var values = storedMutedGuilds()
+        if muted {
+            values.insert(guildID)
+        } else {
+            values.remove(guildID)
+        }
+        defaults.set(Array(values).sorted(), forKey: mutedGuildsKey)
+        lock.unlock()
+
+        updateBadge()
     }
 
     @discardableResult
@@ -199,8 +272,29 @@ final class DiscordUnreadStore {
         )
     }
 
+    var totalUnreadExcludingMuted: Int {
+        lock.lock()
+        defer { lock.unlock() }
+
+        let counts = storedCounts()
+        let guilds = storedChannelGuilds()
+        let mutedChannels = storedMutedChannels()
+        let mutedGuilds = storedMutedGuilds()
+
+        return counts.reduce(0) { result, entry in
+            let channelID = entry.key
+            if mutedChannels.contains(channelID) {
+                return result
+            }
+            if let guildID = guilds[channelID], mutedGuilds.contains(guildID) {
+                return result
+            }
+            return result + entry.value
+        }
+    }
+
     func updateBadge() {
-        let count = totalUnread
+        let count = totalUnreadExcludingMuted
         UNUserNotificationCenter.current().setBadgeCount(count) { _ in }
     }
 }

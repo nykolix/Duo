@@ -140,6 +140,23 @@ private struct DiscordServerRailView: View {
                             cornerRadius: 15
                         )
                     }
+                    .contextMenu {
+                        Button {
+                            session.setGuildMuted(
+                                !session.isGuildMuted(guild.id),
+                                for: guild.id
+                            )
+                        } label: {
+                            Label(
+                                session.isGuildMuted(guild.id)
+                                    ? "Unmute Server"
+                                    : "Mute Server",
+                                systemImage: session.isGuildMuted(guild.id)
+                                    ? "bell.fill"
+                                    : "bell.slash.fill"
+                            )
+                        }
+                    }
                 }
 
                 Button(action: onAddServer) {
@@ -330,6 +347,23 @@ private struct DiscordDirectMessagesSidebarView: View {
                             )
                         }
                         .buttonStyle(.plain)
+                        .contextMenu {
+                            Button {
+                                session.setChannelMuted(
+                                    !session.isChannelMuted(conversation.id),
+                                    for: conversation.id
+                                )
+                            } label: {
+                                Label(
+                                    session.isChannelMuted(conversation.id)
+                                        ? "Unmute Channel"
+                                        : "Mute Channel",
+                                    systemImage: session.isChannelMuted(conversation.id)
+                                        ? "bell.fill"
+                                        : "bell.slash.fill"
+                                )
+                            }
+                        }
                     }
 
                     if displayedConversations.isEmpty {
@@ -922,6 +956,23 @@ private struct DiscordGuildSidebarView: View {
                 )
             }
             .buttonStyle(.plain)
+            .contextMenu {
+                Button {
+                    session.setChannelMuted(
+                        !session.isChannelMuted(entry.conversation.id),
+                        for: entry.conversation.id
+                    )
+                } label: {
+                    Label(
+                        session.isChannelMuted(entry.conversation.id)
+                            ? "Unmute Channel"
+                            : "Mute Channel",
+                        systemImage: session.isChannelMuted(entry.conversation.id)
+                            ? "bell.fill"
+                            : "bell.slash.fill"
+                    )
+                }
+            }
         } else {
             DiscordChannelRowContent(entry: entry, unread: 0)
         }

@@ -160,11 +160,14 @@ enum DiscordUnreadChecker {
             guard !newMessages.isEmpty else { return }
 
             store.addUnread(count: newMessages.count, channelID: channelID)
-            await DiscordBackgroundNotifications.schedule(
-                messages: newMessages,
-                conversation: conversation,
-                guildName: guildName
-            )
+
+            if !store.isMuted(channelID: channelID) {
+                await DiscordBackgroundNotifications.schedule(
+                    messages: newMessages,
+                    conversation: conversation,
+                    guildName: guildName
+                )
+            }
         } catch {
             // Leave the baseline unchanged so the next refresh tries this channel again.
         }

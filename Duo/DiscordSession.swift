@@ -98,6 +98,8 @@ final class DiscordSession: ObservableObject {
     @Published private(set) var gatewayStatus = "Not started"
     @Published private(set) var gatewayLastClose = ""
     @Published private(set) var typingByChannel: [String: [DiscordTypingUser]] = [:]
+    @Published private(set) var mutedChannelIDs: Set<String> = []
+    @Published private(set) var mutedGuildIDs: Set<String> = []
     private var typingExpiryTasks: [String: Task<Void, Never>] = [:]
     private var hasChosenStatus = false
 
@@ -143,6 +145,26 @@ final class DiscordSession: ObservableObject {
 
     func refreshUnreadSnapshot() {
         unreadSnapshot = DiscordUnreadStore.shared.snapshot()
+        mutedChannelIDs = DiscordUnreadStore.shared.mutedChannels()
+        mutedGuildIDs = DiscordUnreadStore.shared.mutedGuilds()
+    }
+
+    func isChannelMuted(_ channelID: String) -> Bool {
+        mutedChannelIDs.contains(channelID)
+    }
+
+    func isGuildMuted(_ guildID: String) -> Bool {
+        mutedGuildIDs.contains(guildID)
+    }
+
+    func setChannelMuted(_ muted: Bool, for channelID: String) {
+        DiscordUnreadStore.shared.setChannelMuted(muted, for: channelID)
+        mutedChannelIDs = DiscordUnreadStore.shared.mutedChannels()
+    }
+
+    func setGuildMuted(_ muted: Bool, for guildID: String) {
+        DiscordUnreadStore.shared.setGuildMuted(muted, for: guildID)
+        mutedGuildIDs = DiscordUnreadStore.shared.mutedGuilds()
     }
 
     func restoreIfNeeded() async {
@@ -1424,6 +1446,7 @@ final class DiscordSession: ObservableObject {
             DiscordUnreadStore.shared.updateBadge()
 
             if !isApplicationActive,
+               !DiscordUnreadStore.shared.isMuted(channelID: channelID),
                let conversation = activeConversationForNotifications(channelID) {
                 let guildName = conversation.guildID.flatMap { id in
                     guilds.first(where: { $0.id == id })?.name
