@@ -34,8 +34,6 @@ final class DiscordGatewayClient {
     var onStatusChange: ((String) -> Void)?
     var onCloseDetail: ((String) -> Void)?
     var initialPresenceStatus = "unknown"
-    private var platformOverrideEnabled = true
-    private var omitAuthRefresh = false
 
     init(token: String) {
         self.token = token
@@ -88,15 +86,11 @@ final class DiscordGatewayClient {
 
         var request = URLRequest(url: url)
         request.setValue(
-            platformOverrideEnabled
-                ? DiscordClientProperties.gatewayUserAgent
-                : DiscordClientProperties.userAgent,
+            DiscordClientProperties.gatewayUserAgent,
             forHTTPHeaderField: "User-Agent"
         )
         request.setValue(
-            platformOverrideEnabled
-                ? DiscordClientProperties.gatewayHeader
-                : DiscordClientProperties.header,
+            DiscordClientProperties.gatewayHeader,
             forHTTPHeaderField: "X-Super-Properties"
         )
         request.setValue("en-US", forHTTPHeaderField: "X-Discord-Locale")
@@ -370,12 +364,10 @@ final class DiscordGatewayClient {
             "op": 2,
             "d": [
                 "token": token,
-                "properties": DiscordClientProperties.gatewayProperties(
-                    platformOverride: platformOverrideEnabled
-                ),
+                "properties": DiscordClientProperties.gatewayProperties(),
                 "compress": false,
                 "large_threshold": 250,
-                "capabilities": omitAuthRefresh ? 21757 : 22013,
+                "capabilities": 22013,
                 "client_state": [
                     "guild_versions": [String: Int](),
                     "highest_last_message_id": "0",
@@ -490,6 +482,7 @@ final class DiscordGatewayClient {
         }
         var shouldRetry = true
         if code == 4004 {
+            let previousToken = token
             if let rawToken = ApiKeyManager.shared.get(
                 key: DiscordConfig.userTokenKey
             ) {
@@ -498,13 +491,9 @@ final class DiscordGatewayClient {
                     token = latestToken
                 }
             }
-            if platformOverrideEnabled {
-                platformOverrideEnabled = false
-            } else if !omitAuthRefresh {
-                omitAuthRefresh = true
-            } else {
+            if token == previousToken {
                 // The token itself was rejected; wait for the user to sign in
-                // again instead of hammering Discord with more IDENTIFYs.
+                // again instead of retrying the same token.
                 shouldRetry = false
             }
         }
