@@ -86,11 +86,11 @@ final class DiscordGatewayClient {
 
         var request = URLRequest(url: url)
         request.setValue(
-            DiscordClientProperties.gatewayUserAgent,
+            DiscordClientProperties.userAgent,
             forHTTPHeaderField: "User-Agent"
         )
         request.setValue(
-            DiscordClientProperties.gatewayHeader,
+            DiscordClientProperties.header,
             forHTTPHeaderField: "X-Super-Properties"
         )
         request.setValue("en-US", forHTTPHeaderField: "X-Discord-Locale")
@@ -370,15 +370,6 @@ final class DiscordGatewayClient {
                 // Do not enable AUTH_TOKEN_REFRESH: Discord's READY token
                 // rotation was replacing the pasted token and kicking sessions.
                 "capabilities": 21757,
-                "client_state": [
-                    "guild_versions": [String: Int](),
-                    "highest_last_message_id": "0",
-                    "read_state_version": 0,
-                    "user_guild_settings_version": -1,
-                    "user_settings_version": -1,
-                    "private_channels_version": "0",
-                    "api_code_version": 0
-                ],
                 "presence": [
                     "since": 0,
                     "activities": [],

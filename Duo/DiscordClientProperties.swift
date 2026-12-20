@@ -32,10 +32,6 @@ enum DiscordClientProperties {
     // REST uses the browser fingerprint that Discord already accepts.
     static let userAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1"
 
-    // The Gateway always uses the mobile Discord identity. This is the profile
-    // that reaches READY without switching to any other platform.
-    static let gatewayUserAgent = "Discord/268.0 CFNetwork/1474 Darwin/23.0.0"
-
     private static let launchID = UUID().uuidString.lowercased()
     private static let heartbeatSessionID = UUID().uuidString.lowercased()
 
@@ -64,29 +60,11 @@ enum DiscordClientProperties {
         return properties
     }()
 
-    private static let gatewayBase: [String: Any] = {
-        var properties: [String: Any] = [
-            "os": "iOS",
-            "browser": "Discord iOS",
-            "device": "iPhone16,2",
-            "system_locale": "en-US",
-            "browser_user_agent": gatewayUserAgent,
-            "browser_version": "268.0",
-            "os_version": "17.4.1",
-            "referrer": "",
-            "referring_domain": ""
-        ]
-        for (key, value) in sharedProperties {
-            properties[key] = value
-        }
-        return properties
-    }()
-
     static let header: String = encodeHeader(base)
-    static let gatewayHeader: String = encodeHeader(gatewayBase)
 
     static func gatewayProperties() -> [String: Any] {
-        var properties = gatewayBase
+        var properties = base
+        properties["browser"] = "Discord iOS"
         let nanoseconds = UInt64(Date().timeIntervalSince1970 * 1_000_000_000)
         properties["launch_signature"] = String(nanoseconds)
         return properties
