@@ -10,7 +10,7 @@ The app’s display name is **Uno**. The project folder, scheme, target and bund
 - An App Store Connect app record for Uno with a bundle identifier that matches the Xcode project.
 - A GitHub repository with Actions enabled. The workflow uses a macOS 26 runner.
 
-The project’s bundle identifier is currently `com.uno.ios`. If that identifier is already taken by another team, change the project’s bundle identifier before creating the app record, and create the app record with the new identifier.
+The project’s bundle identifier is currently `com.zeesign.uno` (with widget extension `com.zeesign.uno.duowidgetextension`), matching the ZeeSigner slot so the extension is detected and signed. If that identifier is already taken by another team, change the project’s bundle identifier before creating the app record, and create the app record with the new identifier.
 
 ## 1. Create the App Store Connect app record
 
