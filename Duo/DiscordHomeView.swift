@@ -1778,7 +1778,7 @@ private struct DiscordAccountSheet: View {
                                     .font(.system(size: 15, weight: .semibold))
                                     .foregroundStyle(DiscordTheme.text)
 
-                                Text("\(session.platformIndicator.title) · shown on Discord")
+                                Text("\(session.platformIndicator.title) · applies on reconnect")
                                     .font(.system(size: 12))
                                     .foregroundStyle(DiscordTheme.muted)
                             }

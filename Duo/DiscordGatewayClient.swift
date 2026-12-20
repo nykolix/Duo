@@ -70,17 +70,6 @@ final class DiscordGatewayClient {
         closeSocket()
     }
 
-    func reconnectForPlatformChange() {
-        guard shouldRun else { return }
-
-        platformOverrideEnabled = true
-        clearSession()
-        reconnectTask?.cancel()
-        reconnectTask = nil
-        reconnectAttempt = 0
-        reconnect(reason: "platform changed")
-    }
-
     private func connect() {
         guard shouldRun, !isConnecting, socket == nil else { return }
 
@@ -99,14 +88,14 @@ final class DiscordGatewayClient {
         var request = URLRequest(url: url)
         request.setValue(
             platformOverrideEnabled
-                ? DiscordClientProperties.platformUserAgent
-                : DiscordClientProperties.activeUserAgent,
+                ? DiscordClientProperties.gatewayUserAgent
+                : DiscordClientProperties.userAgent,
             forHTTPHeaderField: "User-Agent"
         )
         request.setValue(
             platformOverrideEnabled
-                ? DiscordClientProperties.platformHeader
-                : DiscordClientProperties.activeHeader,
+                ? DiscordClientProperties.gatewayHeader
+                : DiscordClientProperties.header,
             forHTTPHeaderField: "X-Super-Properties"
         )
         request.setValue("en-US", forHTTPHeaderField: "X-Discord-Locale")
@@ -491,8 +480,15 @@ final class DiscordGatewayClient {
         if nonResumable.contains(code) {
             clearSession()
         }
-        if code == 4004, platformOverrideEnabled {
-            platformOverrideEnabled = false
+        var shouldRetry = true
+        if code == 4004 {
+            if platformOverrideEnabled {
+                platformOverrideEnabled = false
+            } else {
+                // The token itself was rejected; wait for the user to sign in
+                // again instead of hammering Discord with more IDENTIFYs.
+                shouldRetry = false
+            }
         }
 
         closeSocket()
@@ -500,7 +496,7 @@ final class DiscordGatewayClient {
         onStatusChange?(status)
         onCloseDetail?(status)
 
-        if shouldRun {
+        if shouldRun, shouldRetry {
             scheduleReconnect()
         }
     }

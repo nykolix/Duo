@@ -8,7 +8,7 @@ struct DiscordPlatformPickerView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Text("Choose the platform indicator Discord shows next to your name. Switching reconnects your gateway session.")
+                    Text("Choose the platform indicator Discord shows after Uno reconnects. Changing it no longer interrupts your active Gateway session.")
                         .font(.system(size: 13))
                         .foregroundStyle(DiscordTheme.muted)
                         .fixedSize(horizontal: false, vertical: true)

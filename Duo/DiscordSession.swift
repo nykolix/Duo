@@ -1397,8 +1397,6 @@ final class DiscordSession: ObservableObject {
 
         platformIndicator = indicator
         DiscordPlatformIndicator.current = indicator
-        DiscordSpotifyPresence.shared.platformDidChange()
-        liveGateway?.reconnectForPlatformChange()
     }
 
     func beginOfflineGracePeriod() {

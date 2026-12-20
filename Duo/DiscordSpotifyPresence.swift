@@ -121,13 +121,6 @@ final class DiscordSpotifyPresence {
         poll()
     }
 
-    func platformDidChange() {
-        lastSignature = nil
-        isPolling = false
-        pollGeneration += 1
-        poll()
-    }
-
     private func poll() {
         guard gateway != nil, !isPolling, !isFrozen else { return }
         isPolling = true
