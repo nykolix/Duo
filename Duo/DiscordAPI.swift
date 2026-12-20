@@ -137,6 +137,10 @@ final class DiscordAPIClient: @unchecked Sendable {
         )
     }
 
+    func pinnedMessages(channelID: String) async throws -> [DiscordMessage] {
+        try await request("channels/\(channelID)/pins")
+    }
+
     func lastMessage(channelID: String) async throws -> DiscordMessage? {
         let messages: [DiscordMessage] = try await request(
             "channels/\(channelID)/messages",

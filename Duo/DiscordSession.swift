@@ -1539,6 +1539,39 @@ final class DiscordSession: ObservableObject {
         messagesByChannel[channelID] ?? []
     }
 
+    func pinnedMessages(for channelID: String) async throws -> [DiscordMessage] {
+        guard let client else {
+            throw DiscordSessionError.notConnected
+        }
+
+        return try await client.pinnedMessages(channelID: channelID)
+    }
+
+    func showMessage(
+        _ message: DiscordMessage,
+        in conversation: DiscordConversation
+    ) {
+        let channelID = conversation.id
+        var current = messagesByChannel[channelID] ?? []
+
+        if let index = current.firstIndex(where: { $0.id == message.id }) {
+            current[index] = message
+        } else {
+            current.append(message)
+            current.sort { lhs, rhs in
+                let lhsKey = DiscordSnowflake.sortKey(lhs.id)
+                let rhsKey = DiscordSnowflake.sortKey(rhs.id)
+                if lhsKey != rhsKey {
+                    return lhsKey < rhsKey
+                }
+                return lhs.timestamp < rhs.timestamp
+            }
+        }
+
+        messagesByChannel[channelID] = current
+        messagesLoadedAt[channelID] = Date()
+    }
+
     func isLoadingMessages(for channelID: String) -> Bool {
         loadingMessageIDs.contains(channelID)
     }

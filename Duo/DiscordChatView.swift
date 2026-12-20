@@ -25,6 +25,8 @@ struct DiscordChatView: View {
     @State private var isSearching = false
     @State private var searchText = ""
     @State private var showMemberList = false
+    @State private var showPinnedMessages = false
+    @State private var pendingJumpMessageID: String?
     @State private var profileTarget: DiscordProfileTarget?
     @FocusState private var composerFocused: Bool
     @FocusState private var searchFocused: Bool
@@ -128,6 +130,15 @@ struct DiscordChatView: View {
             }
 
             ToolbarItemGroup(placement: .topBarTrailing) {
+                Button {
+                    showPinnedMessages = true
+                } label: {
+                    Image(systemName: "pin.fill")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(DiscordTheme.muted)
+                }
+                .accessibilityLabel("Pinned messages")
+
                 if conversation.kind == .textChannel,
                    conversation.guildID != nil {
                     Button {
@@ -173,6 +184,18 @@ struct DiscordChatView: View {
                 allowsCustomEmoji: target.allowsCustomEmoji
             ) { emoji in
                 selectEmoji(emoji, for: target)
+            }
+        }
+        .sheet(isPresented: $showPinnedMessages) {
+            DiscordPinnedMessagesView(
+                session: session,
+                channelID: conversation.id
+            ) { message in
+                if isSearching {
+                    closeSearch()
+                }
+                session.showMessage(message, in: conversation)
+                pendingJumpMessageID = message.id
             }
         }
         .sheet(isPresented: $showMemberList) {
@@ -460,6 +483,21 @@ struct DiscordChatView: View {
 
                 withAnimation(.easeOut(duration: 0.2)) {
                     proxy.scrollTo(lastID, anchor: .bottom)
+                }
+            }
+            .onChange(of: pendingJumpMessageID) { _, target in
+                guard let target else { return }
+
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 180_000_000)
+
+                    withAnimation(.easeOut(duration: 0.25)) {
+                        proxy.scrollTo(target, anchor: .center)
+                    }
+
+                    if pendingJumpMessageID == target {
+                        pendingJumpMessageID = nil
+                    }
                 }
             }
             .onAppear {
