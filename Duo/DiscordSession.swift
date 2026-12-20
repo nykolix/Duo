@@ -1195,6 +1195,15 @@ final class DiscordSession: ObservableObject {
     private func handleWillTerminate() {
         guard user != nil else { return }
 
+        if !isInGracePeriod, !hasFinishedGraceForCurrentAway {
+            beginOfflineGracePeriod()
+        } else if let graceDeadline {
+            DiscordFreezeTimer.schedule(
+                deadline: graceDeadline,
+                minutes: gatewayFreezeMinutes
+            )
+        }
+
         DiscordSpotifyPresence.shared.freeze()
         liveGateway?.sendTerminationHeartbeat()
     }
@@ -1436,6 +1445,10 @@ final class DiscordSession: ObservableObject {
                 deadline: graceDeadline ?? Date(),
                 detail: presenceActivity?.details
             )
+            DiscordFreezeTimer.schedule(
+                deadline: graceDeadline ?? Date(),
+                minutes: gatewayFreezeMinutes
+            )
             return
         }
 
@@ -1454,6 +1467,7 @@ final class DiscordSession: ObservableObject {
             deadline: graceDeadline ?? now,
             detail: presenceActivity?.details
         )
+        DiscordFreezeTimer.schedule(deadline: graceDeadline ?? now, minutes: gatewayFreezeMinutes)
 
         if graceBackgroundTaskID == .invalid {
             graceBackgroundTaskID = UIApplication.shared.beginBackgroundTask { [weak self] in
@@ -1501,6 +1515,7 @@ final class DiscordSession: ObservableObject {
         }
 
         DiscordGatewayLiveActivity.shared.end(status: "Gateway active")
+        DiscordFreezeTimer.cancel()
         DiscordGraceAudio.shared.stop()
         endGraceBackgroundTask()
     }
@@ -1520,6 +1535,7 @@ final class DiscordSession: ObservableObject {
         gatewayStatus = "Offline (grace ended)"
 
         DiscordGatewayLiveActivity.shared.end(status: "Gateway offline")
+        DiscordFreezeTimer.expire()
         DiscordGraceAudio.shared.stop()
         endGraceBackgroundTask()
     }

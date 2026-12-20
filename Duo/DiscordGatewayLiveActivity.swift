@@ -35,10 +35,6 @@ final class DiscordGatewayLiveActivity {
             return
         }
 
-        guard UIApplication.shared.applicationState != .background else {
-            return
-        }
-
         let attributes = UnoGatewayActivityAttributes(title: "Uno")
 
         do {
