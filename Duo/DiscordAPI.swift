@@ -459,7 +459,8 @@ final class DiscordAPIClient: @unchecked Sendable {
 
         var request = URLRequest(url: url)
         request.httpMethod = method
-        request.setValue(authToken, forHTTPHeaderField: "Authorization")
+        let requestToken = authToken
+        request.setValue(requestToken, forHTTPHeaderField: "Authorization")
         request.setValue(DiscordClientProperties.userAgent, forHTTPHeaderField: "User-Agent")
         request.setValue(DiscordClientProperties.header, forHTTPHeaderField: "X-Super-Properties")
         request.setValue("en-US", forHTTPHeaderField: "X-Discord-Locale")
@@ -478,6 +479,7 @@ final class DiscordAPIClient: @unchecked Sendable {
         }
 
         var attempt = 0
+        var authRetried = false
         while true {
             let data: Data
             let response: URLResponse
@@ -499,6 +501,27 @@ final class DiscordAPIClient: @unchecked Sendable {
                 attempt += 1
                 try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
                 continue
+            }
+
+            if http.statusCode == 401, !authRetried {
+                authRetried = true
+
+                // The Gateway may rotate the user token right as another
+                // request is in flight. Pick up the newer token and retry once.
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                if let rawToken = ApiKeyManager.shared.get(
+                    key: DiscordConfig.userTokenKey
+                ) {
+                    let latestToken = DiscordConfig.normalizedToken(rawToken)
+                    if !latestToken.isEmpty, latestToken != requestToken {
+                        updateToken(latestToken)
+                        request.setValue(
+                            latestToken,
+                            forHTTPHeaderField: "Authorization"
+                        )
+                        continue
+                    }
+                }
             }
 
             guard (200..<300).contains(http.statusCode) else {

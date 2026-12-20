@@ -203,70 +203,125 @@ final class DiscordSession: ObservableObject {
         liveGateway = nil
         cancelOfflineGracePeriod()
 
-        let client = DiscordAPIClient(token: trimmed)
+        var client = DiscordAPIClient(token: trimmed)
+        var account: (
+            user: DiscordUser,
+            guilds: [DiscordGuild],
+            dmChannels: [DiscordDMChannel]
+        )
 
         do {
-            async let currentUserRequest = client.currentUser()
-            async let guildsRequest = client.guilds()
-            async let dmChannelsRequest = client.dmChannels()
-
-            let (user, guilds, dmChannels) = try await (
-                currentUserRequest,
-                guildsRequest,
-                dmChannelsRequest
-            )
-
-            connectGeneration += 1
-            self.client = client
-            self.user = user
-            self.guilds = guilds
-            self.activeChannelID = nil
-            self.activeConversation = nil
-            self.dmConversations = dmChannels
-                .compactMap { DiscordConversation(dm: $0) }
-                .sorted { lhs, rhs in
-                    DiscordSnowflake.sortKey(lhs.lastMessageID ?? "0") >
-                        DiscordSnowflake.sortKey(rhs.lastMessageID ?? "0")
-                }
-            self.selectedGuildID = nil
-            self.guildSections = []
-            self.messagesByChannel = [:]
-            self.loadingMessageIDs = []
-            self.messageErrors = [:]
-            self.messagesLoadedAt = [:]
-            self.channelGuildCache = [:]
-            self.dmPreviews = [:]
-            self.channelError = nil
-            self.errorMessage = nil
-            self.presenceStatus = .online
-            self.hasChosenStatus = false
-            self.gatewayReady = false
-            self.presenceActivity = nil
-            self.clearAllTyping()
-
-            let unreadStore = DiscordUnreadStore.shared
-            unreadStore.activate(userID: user.id)
-            for dmChannel in dmChannels {
-                guard let conversation = DiscordConversation(dm: dmChannel) else { continue }
-                unreadStore.setGuildID(nil, for: conversation.id)
-                if let lastMessageID = dmChannel.lastMessageId {
-                    unreadStore.seedBaselineIfMissing(lastMessageID, for: conversation.id)
-                }
-            }
-            refreshUnreadSnapshot()
-            loadDMPreviewsSoon()
-            await refreshPresenceStatus()
-
-            Task { @MainActor [weak self] in
-                await Task.yield()
-                self?.startLiveGatewayIfNeeded()
-            }
-
-            return true
+            account = try await loadAccount(with: client)
         } catch {
-            errorMessage = error.localizedDescription
-            return false
+            if case DiscordAPIError.http(401, _) = error,
+               let previous = previousUserToken(excluding: trimmed) {
+                let fallbackClient = DiscordAPIClient(token: previous)
+                if let recovered = try? await loadAccount(
+                    with: fallbackClient
+                ) {
+                    client = fallbackClient
+                    account = recovered
+                    _ = ApiKeyManager.shared.set(
+                        key: DiscordConfig.userTokenKey,
+                        value: previous
+                    )
+                    ApiKeyManager.shared.remove(
+                        key: DiscordConfig.previousUserTokenKey
+                    )
+                } else {
+                    errorMessage = error.localizedDescription
+                    return false
+                }
+            } else {
+                errorMessage = error.localizedDescription
+                return false
+            }
         }
+
+        let user = account.user
+        let guilds = account.guilds
+        let dmChannels = account.dmChannels
+
+        connectGeneration += 1
+        self.client = client
+        self.user = user
+        self.guilds = guilds
+        self.activeChannelID = nil
+        self.activeConversation = nil
+        self.dmConversations = dmChannels
+            .compactMap { DiscordConversation(dm: $0) }
+            .sorted { lhs, rhs in
+                DiscordSnowflake.sortKey(lhs.lastMessageID ?? "0") >
+                    DiscordSnowflake.sortKey(rhs.lastMessageID ?? "0")
+            }
+        self.selectedGuildID = nil
+        self.guildSections = []
+        self.messagesByChannel = [:]
+        self.loadingMessageIDs = []
+        self.messageErrors = [:]
+        self.messagesLoadedAt = [:]
+        self.channelGuildCache = [:]
+        self.dmPreviews = [:]
+        self.channelError = nil
+        self.errorMessage = nil
+        self.presenceStatus = .online
+        self.hasChosenStatus = false
+        self.gatewayReady = false
+        self.presenceActivity = nil
+        self.clearAllTyping()
+
+        let unreadStore = DiscordUnreadStore.shared
+        unreadStore.activate(userID: user.id)
+        for dmChannel in dmChannels {
+            guard let conversation = DiscordConversation(dm: dmChannel) else { continue }
+            unreadStore.setGuildID(nil, for: conversation.id)
+            if let lastMessageID = dmChannel.lastMessageId {
+                unreadStore.seedBaselineIfMissing(lastMessageID, for: conversation.id)
+            }
+        }
+        refreshUnreadSnapshot()
+        loadDMPreviewsSoon()
+        await refreshPresenceStatus()
+
+        Task { @MainActor [weak self] in
+            await Task.yield()
+            self?.startLiveGatewayIfNeeded()
+        }
+
+        return true
+    }
+
+    private func loadAccount(
+        with client: DiscordAPIClient
+    ) async throws -> (
+        user: DiscordUser,
+        guilds: [DiscordGuild],
+        dmChannels: [DiscordDMChannel]
+    ) {
+        async let currentUserRequest = client.currentUser()
+        async let guildsRequest = client.guilds()
+        async let dmChannelsRequest = client.dmChannels()
+
+        let (user, guilds, dmChannels) = try await (
+            currentUserRequest,
+            guildsRequest,
+            dmChannelsRequest
+        )
+        return (user, guilds, dmChannels)
+    }
+
+    private func previousUserToken(excluding current: String) -> String? {
+        guard let raw = ApiKeyManager.shared.get(
+            key: DiscordConfig.previousUserTokenKey
+        ) else {
+            return nil
+        }
+
+        let normalized = DiscordConfig.normalizedToken(raw)
+        guard !normalized.isEmpty, normalized != current else {
+            return nil
+        }
+        return normalized
     }
 
     func logout() {
@@ -1153,6 +1208,20 @@ final class DiscordSession: ObservableObject {
         if let freshToken = ready["auth_token"] as? String {
             let normalized = DiscordConfig.normalizedToken(freshToken)
             if !normalized.isEmpty {
+                if let current = ApiKeyManager.shared.get(
+                    key: DiscordConfig.userTokenKey
+                ) {
+                    let normalizedCurrent = DiscordConfig.normalizedToken(
+                        current
+                    )
+                    if !normalizedCurrent.isEmpty,
+                       normalizedCurrent != normalized {
+                        _ = ApiKeyManager.shared.set(
+                            key: DiscordConfig.previousUserTokenKey,
+                            value: normalizedCurrent
+                        )
+                    }
+                }
                 ApiKeyManager.shared.set(
                     key: DiscordConfig.userTokenKey,
                     value: normalized

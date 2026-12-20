@@ -36,6 +36,7 @@ final class DiscordGatewayClient {
     var initialPresenceStatus = "unknown"
     private var presenceActivity: [String: Any]?
     private var hasIdentified = false
+    private var platformOverrideEnabled = true
 
     init(token: String) {
         self.token = token
@@ -74,6 +75,7 @@ final class DiscordGatewayClient {
     func reconnectForPlatformChange() {
         guard shouldRun else { return }
 
+        platformOverrideEnabled = true
         clearSession()
         reconnectTask?.cancel()
         reconnectTask = nil
@@ -383,10 +385,14 @@ final class DiscordGatewayClient {
             "op": 2,
             "d": [
                 "token": token,
-                "properties": DiscordClientProperties.gatewayProperties,
+                "properties": DiscordClientProperties.gatewayProperties(
+                    platformOverride: platformOverrideEnabled
+                ),
                 "compress": false,
                 "large_threshold": 250,
-                "capabilities": 22013,
+                // Omit AUTH_TOKEN_REFRESH (1 << 8) so Discord keeps the
+                // stored user token stable instead of rotating it.
+                "capabilities": 21757,
                 "presence": [
                     "since": 0,
                     "activities": activities,
@@ -490,6 +496,9 @@ final class DiscordGatewayClient {
         let nonResumable: Set<Int> = [4003, 4004, 4007, 4009, 4010, 4011, 4012, 4013, 4014]
         if nonResumable.contains(code) {
             clearSession()
+        }
+        if code == 4004, platformOverrideEnabled {
+            platformOverrideEnabled = false
         }
 
         closeSocket()
