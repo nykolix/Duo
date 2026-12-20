@@ -67,6 +67,7 @@ final class DiscordSpotifyPresence {
     /// the Gateway stays open but no new presence is sent.
     func freeze() {
         guard !isFrozen else { return }
+        pushPresence()
         isFrozen = true
         timer?.invalidate()
         timer = nil
