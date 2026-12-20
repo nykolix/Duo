@@ -168,9 +168,13 @@ struct DiscordMemberListView: View {
                 uniqueKeysWithValues: loadedRoles.map { ($0.id, $0) }
             )
 
-            var loaded = firstPage
+            var loaded: [String: DiscordGuildMember] = [:]
             var page = firstPage
             var pages = 1
+
+            for member in firstPage {
+                loaded[member.id] = member
+            }
 
             while page.count >= 100, pages < 10, let lastID = page.last?.id {
                 let nextPage = try await session.guildMembers(
@@ -179,12 +183,14 @@ struct DiscordMemberListView: View {
                 )
                 guard !nextPage.isEmpty else { break }
 
-                loaded.append(contentsOf: nextPage)
+                for member in nextPage {
+                    loaded[member.id] = member
+                }
                 page = nextPage
                 pages += 1
             }
 
-            members = loaded.sorted { lhs, rhs in
+            members = loaded.values.sorted { lhs, rhs in
                 lhs.displayName.localizedCaseInsensitiveCompare(rhs.displayName)
                     == .orderedAscending
             }

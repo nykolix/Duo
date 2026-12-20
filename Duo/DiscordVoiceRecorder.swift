@@ -18,15 +18,25 @@ final class DiscordVoiceRecorder: ObservableObject {
     private var fileURL: URL?
     private var timer: Timer?
     private var isStarting = false
+    private var startGeneration = 0
+    private var didActivateSession = false
 
     func start() async {
         guard !isRecording, !isStarting else { return }
 
         isStarting = true
-        defer { isStarting = false }
+        startGeneration += 1
+        let generation = startGeneration
         errorMessage = nil
 
+        defer {
+            if startGeneration == generation {
+                isStarting = false
+            }
+        }
+
         let granted = await requestPermission()
+        guard startGeneration == generation else { return }
         guard granted else {
             errorMessage = "Microphone access is off. Allow Uno to use the microphone in Settings."
             return
@@ -40,6 +50,7 @@ final class DiscordVoiceRecorder: ObservableObject {
                 options: [.defaultToSpeaker, .allowBluetooth]
             )
             try audioSession.setActive(true)
+            didActivateSession = true
 
             let url = FileManager.default.temporaryDirectory
                 .appendingPathComponent("voice-\(UUID().uuidString).m4a")
@@ -55,10 +66,7 @@ final class DiscordVoiceRecorder: ObservableObject {
 
             guard recorder.record() else {
                 errorMessage = "Couldn’t start recording."
-                try? audioSession.setActive(
-                    false,
-                    options: .notifyOthersOnDeactivation
-                )
+                deactivateSession()
                 return
             }
 
@@ -68,6 +76,7 @@ final class DiscordVoiceRecorder: ObservableObject {
             isRecording = true
             startTimer()
         } catch {
+            deactivateSession()
             errorMessage = "Couldn’t start recording."
         }
     }
@@ -100,9 +109,12 @@ final class DiscordVoiceRecorder: ObservableObject {
     }
 
     func cancel() {
-        guard isRecording else { return }
+        startGeneration += 1
+        isStarting = false
 
-        recorder?.stop()
+        if let recorder {
+            recorder.stop()
+        }
         timer?.invalidate()
         timer = nil
         recorder = nil
@@ -144,6 +156,8 @@ final class DiscordVoiceRecorder: ObservableObject {
     }
 
     private func deactivateSession() {
+        guard didActivateSession else { return }
+        didActivateSession = false
         try? AVAudioSession.sharedInstance().setActive(
             false,
             options: .notifyOthersOnDeactivation

@@ -469,6 +469,49 @@ struct DiscordMessage: Codable, Identifiable, Hashable {
     }
 }
 
+struct DiscordMessagePatch: Codable {
+    let id: String
+    let channelId: String?
+    let content: String?
+    let timestamp: String?
+    let author: DiscordUser?
+    let reactions: [DiscordReaction]?
+    let attachments: [DiscordAttachment]?
+    let messageReference: DiscordMessageReference?
+    let referencedMessage: DiscordMessagePreview?
+    let pinned: Bool?
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case channelId = "channel_id"
+        case content
+        case timestamp
+        case author
+        case reactions
+        case attachments
+        case messageReference = "message_reference"
+        case referencedMessage = "referenced_message"
+        case pinned
+    }
+}
+
+extension DiscordMessage {
+    func applying(_ patch: DiscordMessagePatch) -> DiscordMessage {
+        DiscordMessage(
+            id: id,
+            channelId: patch.channelId ?? channelId,
+            content: patch.content ?? content,
+            timestamp: patch.timestamp ?? timestamp,
+            author: patch.author ?? author,
+            reactions: patch.reactions ?? reactions,
+            attachments: patch.attachments ?? attachments,
+            messageReference: patch.messageReference ?? messageReference,
+            referencedMessage: patch.referencedMessage ?? referencedMessage,
+            pinned: patch.pinned ?? pinned
+        )
+    }
+}
+
 struct DiscordConversation: Identifiable, Hashable {
     enum Kind: Hashable {
         case directMessage

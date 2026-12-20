@@ -88,6 +88,7 @@ final class DiscordSession: ObservableObject {
     private var hasFinishedGraceForCurrentAway = false
     private var graceBackgroundTaskID: UIBackgroundTaskIdentifier = .invalid
     private var terminationObserver: NSObjectProtocol?
+    private var resignActiveObserver: NSObjectProtocol?
     @Published private(set) var isInGracePeriod = false
     @Published private(set) var graceSecondsRemaining = 0
     private var hasRestored = false
@@ -1043,6 +1044,9 @@ final class DiscordSession: ObservableObject {
         gateway.onMessageUpdate = { [weak self] message in
             self?.handleGatewayMessageUpdate(message)
         }
+        gateway.onMessageUpdatePartial = { [weak self] raw in
+            self?.handleGatewayMessageUpdatePartial(raw)
+        }
         gateway.onMessageDelete = { [weak self] channelID, messageID in
             self?.handleGatewayMessageDelete(
                 channelID: channelID,
@@ -1090,6 +1094,26 @@ final class DiscordSession: ObservableObject {
             } else {
                 Task { @MainActor in
                     self?.handleWillTerminate()
+                }
+            }
+        }
+
+        if resignActiveObserver == nil {
+            resignActiveObserver = NotificationCenter.default.addObserver(
+                forName: UIApplication.willResignActiveNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                if Thread.isMainThread {
+                    MainActor.assumeIsolated {
+                        self?.prepareBackgroundAudio()
+                        self?.beginOfflineGracePeriod()
+                    }
+                } else {
+                    Task { @MainActor in
+                        self?.prepareBackgroundAudio()
+                        self?.beginOfflineGracePeriod()
+                    }
                 }
             }
         }
@@ -1472,24 +1496,62 @@ final class DiscordSession: ObservableObject {
 
     private func handleGatewayMessageUpdate(_ message: DiscordMessage) {
         let channelID = message.channelId
-        guard var current = messagesByChannel[channelID],
-              let index = current.firstIndex(where: { $0.id == message.id }) else {
+
+        if var current = messagesByChannel[channelID],
+           let index = current.firstIndex(where: { $0.id == message.id }) {
+            var updated = message
+            if updated.reactions == nil {
+                updated.reactions = current[index].reactions
+            }
+            if updated.pinned == nil {
+                updated.pinned = current[index].pinned
+            }
+
+            current[index] = updated
+            messagesByChannel[channelID] = current
+
+            if dmPreviews[channelID]?.id == updated.id {
+                dmPreviews[channelID] = updated
+            }
             return
         }
 
-        var updated = message
-        if updated.reactions == nil {
-            updated.reactions = current[index].reactions
-        }
-        if updated.pinned == nil {
-            updated.pinned = current[index].pinned
-        }
-
-        current[index] = updated
-        messagesByChannel[channelID] = current
-
-        if dmPreviews[channelID]?.id == updated.id {
+        if let preview = dmPreviews[channelID], preview.id == message.id {
+            var updated = message
+            if updated.reactions == nil {
+                updated.reactions = preview.reactions
+            }
+            if updated.pinned == nil {
+                updated.pinned = preview.pinned
+            }
             dmPreviews[channelID] = updated
+        }
+    }
+
+    private func handleGatewayMessageUpdatePartial(_ raw: [String: Any]) {
+        guard let channelID = raw["channel_id"] as? String,
+              let messageID = raw["id"] as? String,
+              JSONSerialization.isValidJSONObject(raw),
+              let data = try? JSONSerialization.data(withJSONObject: raw),
+              let patch = try? JSONDecoder().decode(DiscordMessagePatch.self, from: data),
+              patch.id == messageID else {
+            return
+        }
+
+        if var current = messagesByChannel[channelID],
+           let index = current.firstIndex(where: { $0.id == messageID }) {
+            let updated = current[index].applying(patch)
+            current[index] = updated
+            messagesByChannel[channelID] = current
+
+            if dmPreviews[channelID]?.id == updated.id {
+                dmPreviews[channelID] = updated
+            }
+            return
+        }
+
+        if let preview = dmPreviews[channelID], preview.id == messageID {
+            dmPreviews[channelID] = preview.applying(patch)
         }
     }
 
@@ -1497,16 +1559,19 @@ final class DiscordSession: ObservableObject {
         channelID: String,
         messageID: String
     ) {
-        guard var current = messagesByChannel[channelID],
-              let index = current.firstIndex(where: { $0.id == messageID }) else {
+        if var current = messagesByChannel[channelID],
+           let index = current.firstIndex(where: { $0.id == messageID }) {
+            current.remove(at: index)
+            messagesByChannel[channelID] = current
+
+            if dmPreviews[channelID]?.id == messageID {
+                dmPreviews[channelID] = current.last
+            }
             return
         }
 
-        current.remove(at: index)
-        messagesByChannel[channelID] = current
-
         if dmPreviews[channelID]?.id == messageID {
-            dmPreviews[channelID] = current.last
+            dmPreviews[channelID] = nil
         }
     }
 

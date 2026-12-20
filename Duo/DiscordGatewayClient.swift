@@ -24,6 +24,7 @@ final class DiscordGatewayClient {
     private(set) var isReady = false
     var onMessageCreate: ((DiscordMessage) -> Void)?
     var onMessageUpdate: ((DiscordMessage) -> Void)?
+    var onMessageUpdatePartial: (([String: Any]) -> Void)?
     var onMessageDelete: ((String, String) -> Void)?
     var onTypingStart: ((DiscordTypingEvent) -> Void)?
     var onPresenceUpdate: (([String: Any]) -> Void)?
@@ -261,8 +262,12 @@ final class DiscordGatewayClient {
             onMessageCreate?(message)
 
         case "MESSAGE_UPDATE":
-            guard let data, let message = decodeMessage(data) else { return }
-            onMessageUpdate?(message)
+            guard let data else { return }
+            if let message = decodeMessage(data) {
+                onMessageUpdate?(message)
+            } else if let raw = data as? [String: Any] {
+                onMessageUpdatePartial?(raw)
+            }
 
         case "MESSAGE_DELETE":
             guard let data = data as? [String: Any],

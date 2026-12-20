@@ -138,15 +138,16 @@ final class DiscordSpotifyPresence {
             case .noPlayback:
                 snapshot = nil
                 clearWhenEmpty = true
-            case .unavailable:
+            case .unavailable, .unauthorized:
                 snapshot = await DiscordNowPlayingReader.read()
 
                 if snapshot == nil, SpotifyAuthManager.shared.isConnected {
                     let spotify = await SpotifyAuthManager.shared.nowPlaying()
                     snapshot = Self.snapshot(from: spotify)
                 }
-            case .unauthorized:
-                snapshot = await DiscordNowPlayingReader.read()
+                if snapshot == nil {
+                    clearWhenEmpty = true
+                }
             }
 
             guard let self, self.pollGeneration == generation else { return }
