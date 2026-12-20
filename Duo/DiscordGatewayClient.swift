@@ -103,9 +103,10 @@ final class DiscordGatewayClient {
         request.setValue("https://discord.com", forHTTPHeaderField: "Origin")
 
         let socket = session.webSocketTask(with: request)
-        socket.maximumMessageSize = 8 * 1024 * 1024
+        socket.maximumMessageSize = 64 * 1024 * 1024
         self.socket = socket
         socket.resume()
+        socket.maximumMessageSize = 64 * 1024 * 1024
 
         let socketForLoop = socket
 

@@ -226,8 +226,9 @@ final class DiscordSpotifyPresence {
             )
         )
 
-        guard let gateway, gateway.isReady else { return }
-        guard signature != lastSignature else { return }
+        if let gateway, gateway.isReady, signature == lastSignature {
+            return
+        }
 
         var activity: [String: Any] = [
             "name": "Spotify",
@@ -287,6 +288,8 @@ final class DiscordSpotifyPresence {
         }
 
         currentActivityPayload = activity
+
+        guard let gateway, gateway.isReady else { return }
         if gateway.updatePresence(activity: activity, status: preferredStatus) {
             lastSignature = signature
         }
