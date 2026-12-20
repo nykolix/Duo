@@ -3,7 +3,21 @@ import UIKit
 import UserNotifications
 
 final class DuoAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
-    static let refreshTaskIdentifier = "com.uno.ios.unread-check"
+    /// The identifier Info.plist permits, so re-signing with another bundle
+    /// identifier (e.g. a reused App ID slot) cannot make registration fail.
+    static var refreshTaskIdentifier: String {
+        let permitted = Bundle.main.object(
+            forInfoDictionaryKey: "BGTaskSchedulerPermittedIdentifiers"
+        ) as? [String]
+
+        if let match = permitted?.first(where: { $0.hasSuffix("unread-check") }) {
+            return match
+        }
+        if let first = permitted?.first, !first.isEmpty {
+            return first
+        }
+        return "com.uno.ios.unread-check"
+    }
 
     func application(
         _ application: UIApplication,
