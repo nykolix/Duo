@@ -1,10 +1,10 @@
 import Foundation
 
 enum DiscordPlatformIndicator: String, CaseIterable, Identifiable {
-    case mobile
+    case web
 
     static var current: DiscordPlatformIndicator {
-        .mobile
+        .web
     }
 
     var id: String {
@@ -12,62 +12,60 @@ enum DiscordPlatformIndicator: String, CaseIterable, Identifiable {
     }
 
     var title: String {
-        "Phone"
+        "Web"
     }
 
     var subtitle: String {
-        "Phone app · phone icon"
+        "Chrome on Windows · globe icon"
     }
 
     var iconName: String {
-        "iphone"
+        "globe"
     }
 
     var activityPlatform: String {
-        "ios"
+        "web"
     }
 }
 
 enum DiscordClientProperties {
-    // REST uses the browser fingerprint that Discord already accepts.
-    static let userAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1"
+    // Uno identifies as the Discord web client in Chrome on Windows. Discord
+    // revokes user tokens that identify with mobile/console-style properties
+    // (close code 4004), while the web identity stays accepted.
+    private static let chromeMajor = "159"
+    private static let fallbackBuildNumber = 685_495
+
+    static let userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/\(chromeMajor).0.0.0 Safari/537.36"
 
     private static let launchID = UUID().uuidString.lowercased()
     private static let heartbeatSessionID = UUID().uuidString.lowercased()
 
-    private static let sharedProperties: [String: Any] = [
-        "release_channel": "stable",
-        "client_build_number": 396_858,
+    private static let base: [String: Any] = [
+        "os": "Windows",
+        "browser": "Chrome",
+        "device": "",
+        "device_model_name": "",
+        "system_locale": "en-US",
         "has_client_mods": false,
+        "browser_user_agent": userAgent,
+        "browser_version": "\(chromeMajor).0.0.0",
+        "os_version": "10",
+        "referrer": "",
+        "referring_domain": "",
+        "referrer_current": "",
+        "referring_domain_current": "",
+        "release_channel": "stable",
+        "client_build_number": fallbackBuildNumber,
+        "client_event_source": NSNull(),
         "client_launch_id": launchID,
         "client_heartbeat_session_id": heartbeatSessionID,
         "client_app_state": "focused"
     ]
 
-    private static let base: [String: Any] = {
-        var properties: [String: Any] = [
-            "os": "iOS",
-            "browser": "Mobile Safari",
-            "device": "iPhone",
-            "system_locale": "en-US",
-            "browser_user_agent": userAgent,
-            "browser_version": "26.0",
-            "os_version": "26.0"
-        ]
-        for (key, value) in sharedProperties {
-            properties[key] = value
-        }
-        return properties
-    }()
-
     static let header: String = encodeHeader(base)
 
     static func gatewayProperties() -> [String: Any] {
-        var properties = base
-        properties["browser"] = "Discord iOS"
-        let nanoseconds = UInt64(Date().timeIntervalSince1970 * 1_000_000_000)
-        properties["launch_signature"] = String(nanoseconds)
-        return properties
+        base
     }
 
     private static func encodeHeader(_ properties: [String: Any]) -> String {

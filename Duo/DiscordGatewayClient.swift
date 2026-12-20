@@ -366,15 +366,14 @@ final class DiscordGatewayClient {
                 "token": token,
                 "properties": DiscordClientProperties.gatewayProperties(),
                 "compress": false,
-                "large_threshold": 250,
-                // Do not enable AUTH_TOKEN_REFRESH: Discord's READY token
-                // rotation was replacing the pasted token and kicking sessions.
-                "capabilities": 21757,
-                "presence": [
-                    "since": 0,
-                    "activities": [],
-                    "status": "unknown",
-                    "afk": false
+                // Discord revokes user tokens that send intents or console
+                // properties, so this matches the web client's identify with
+                // trimmed capabilities (LAZY_USER_NOTES through
+                // PRIORITIZED_READY_PAYLOAD, AUTO_CALL_CONNECT and
+                // AUTO_LOBBY_CONNECT).
+                "capabilities": 69_695,
+                "client_state": [
+                    "guild_versions": [String: Any]()
                 ]
             ]
         ])

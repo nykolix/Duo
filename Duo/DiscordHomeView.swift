@@ -1768,7 +1768,7 @@ private struct DiscordAccountSheet: View {
                                     .font(.system(size: 15, weight: .semibold))
                                     .foregroundStyle(DiscordTheme.text)
 
-                                Text("Phone · shown on Discord")
+                                Text("Web · shown on Discord")
                                     .font(.system(size: 12))
                                     .foregroundStyle(DiscordTheme.muted)
                             }
