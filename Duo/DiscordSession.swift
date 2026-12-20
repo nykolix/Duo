@@ -87,6 +87,7 @@ final class DiscordSession: ObservableObject {
     private var graceDeadline: Date?
     private var hasFinishedGraceForCurrentAway = false
     private var graceBackgroundTaskID: UIBackgroundTaskIdentifier = .invalid
+    private var terminationObserver: NSObjectProtocol?
     @Published private(set) var isInGracePeriod = false
     @Published private(set) var graceSecondsRemaining = 0
     private var hasRestored = false
@@ -1009,6 +1010,8 @@ final class DiscordSession: ObservableObject {
     func startLiveGatewayIfNeeded() {
         guard let client else { return }
 
+        installTerminationObserverIfNeeded()
+
         if let userID = user?.id {
             DiscordSpotifyPresence.shared.configure(userID: userID)
         }
@@ -1059,6 +1062,33 @@ final class DiscordSession: ObservableObject {
         DiscordSpotifyPresence.shared.setPreferredStatus(presenceStatus.gatewayValue)
         DiscordSpotifyPresence.shared.start(gateway: gateway)
         gateway.start()
+    }
+
+    private func installTerminationObserverIfNeeded() {
+        guard terminationObserver == nil else { return }
+
+        terminationObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.willTerminateNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            if Thread.isMainThread {
+                MainActor.assumeIsolated {
+                    self?.handleWillTerminate()
+                }
+            } else {
+                Task { @MainActor in
+                    self?.handleWillTerminate()
+                }
+            }
+        }
+    }
+
+    private func handleWillTerminate() {
+        guard user != nil else { return }
+
+        DiscordSpotifyPresence.shared.freeze()
+        liveGateway?.sendTerminationHeartbeat()
     }
 
     func stopLiveGateway() {

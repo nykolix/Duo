@@ -389,6 +389,28 @@ final class DiscordGatewayClient {
         try? await socket.send(.string(text))
     }
 
+    /// Best-effort heartbeat sent just before the app is killed, so the
+    /// Discord session stays alive for as long as its heartbeat timeout allows.
+    func sendTerminationHeartbeat() {
+        guard let socket else { return }
+
+        let payload: [String: Any] = [
+            "op": 1,
+            "d": sequence ?? NSNull()
+        ]
+
+        guard let data = try? JSONSerialization.data(withJSONObject: payload),
+              let text = String(data: data, encoding: .utf8) else {
+            return
+        }
+
+        let semaphore = DispatchSemaphore(value: 0)
+        socket.send(.string(text)) { _ in
+            semaphore.signal()
+        }
+        _ = semaphore.wait(timeout: .now() + 0.6)
+    }
+
     @discardableResult
     func updatePresence(activity: [String: Any]?, status: String) -> Bool {
         presenceActivity = activity
