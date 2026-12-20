@@ -29,6 +29,8 @@ struct DiscordChatView: View {
     @State private var pendingJumpMessageID: String?
     @State private var photoViewerTarget: DiscordPhotoViewerTarget?
     @State private var profileTarget: DiscordProfileTarget?
+    @State private var pinConfirmation: String?
+    @State private var pinConfirmationToken = UUID()
     @FocusState private var composerFocused: Bool
     @FocusState private var searchFocused: Bool
 
@@ -413,6 +415,34 @@ struct DiscordChatView: View {
                                         attachment: attachment
                                     )
                                 },
+                                isPinned: item.message.pinned == true,
+                                onTogglePin: {
+                                    let message = item.message
+                                    let isPinned = message.pinned == true
+
+                                    Task { @MainActor in
+                                        let succeeded: Bool
+                                        if isPinned {
+                                            succeeded = await session.unpinMessage(
+                                                message,
+                                                in: conversation
+                                            )
+                                        } else {
+                                            succeeded = await session.pinMessage(
+                                                message,
+                                                in: conversation
+                                            )
+                                        }
+
+                                        if succeeded {
+                                            showPinConfirmation(
+                                                isPinned
+                                                    ? "Message unpinned"
+                                                    : "Message pinned"
+                                            )
+                                        }
+                                    }
+                                },
                                 onReply: {
                                     if editingTarget != nil {
                                         editingTarget = nil
@@ -661,6 +691,24 @@ struct DiscordChatView: View {
 
     private var composer: some View {
         VStack(spacing: 8) {
+            if let pinConfirmation {
+                HStack(spacing: 6) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(DiscordTheme.green)
+
+                    Text(pinConfirmation)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(DiscordTheme.text)
+                        .lineLimit(1)
+
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 2)
+                .accessibilityLabel(pinConfirmation)
+            }
+
             if let typingLabel {
                 HStack(spacing: 6) {
                     Image(systemName: "ellipsis")
@@ -1216,6 +1264,18 @@ struct DiscordChatView: View {
         }
     }
 
+    private func showPinConfirmation(_ text: String) {
+        let token = UUID()
+        pinConfirmationToken = token
+        pinConfirmation = text
+
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            guard pinConfirmationToken == token else { return }
+            pinConfirmation = nil
+        }
+    }
+
     private func selectEmoji(_ emoji: String, for target: EmojiPickerTarget) {
         emojiTarget = nil
 
@@ -1338,6 +1398,8 @@ private struct DiscordMessageRow: View {
     let isOwnMessage: Bool
     let onOpenProfile: () -> Void
     let onOpenPhoto: (DiscordAttachment) -> Void
+    let isPinned: Bool
+    let onTogglePin: () -> Void
     let onReply: () -> Void
     let onEdit: () -> Void
     let onDelete: () -> Void
@@ -1434,6 +1496,15 @@ private struct DiscordMessageRow: View {
                 onReply()
             } label: {
                 Label("Reply", systemImage: "arrowshape.turn.up.left")
+            }
+
+            Button {
+                onTogglePin()
+            } label: {
+                Label(
+                    isPinned ? "Unpin Message" : "Pin Message",
+                    systemImage: isPinned ? "pin.slash.fill" : "pin.fill"
+                )
             }
 
             if isOwnMessage {

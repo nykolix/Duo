@@ -415,6 +415,7 @@ struct DiscordMessage: Codable, Identifiable, Hashable {
     let attachments: [DiscordAttachment]?
     let messageReference: DiscordMessageReference?
     let referencedMessage: DiscordMessagePreview?
+    var pinned: Bool?
 
     private enum CodingKeys: String, CodingKey {
         case id
@@ -426,6 +427,7 @@ struct DiscordMessage: Codable, Identifiable, Hashable {
         case attachments
         case messageReference = "message_reference"
         case referencedMessage = "referenced_message"
+        case pinned
     }
 
     var date: Date? {

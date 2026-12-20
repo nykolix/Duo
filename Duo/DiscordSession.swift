@@ -100,6 +100,7 @@ final class DiscordSession: ObservableObject {
     @Published private(set) var typingByChannel: [String: [DiscordTypingUser]] = [:]
     @Published private(set) var mutedChannelIDs: Set<String> = []
     @Published private(set) var mutedGuildIDs: Set<String> = []
+    @Published private(set) var pinnedRevision = 0
     private var typingExpiryTasks: [String: Task<Void, Never>] = [:]
     private var hasChosenStatus = false
 
@@ -1568,6 +1569,69 @@ final class DiscordSession: ObservableObject {
         }
 
         return try await client.pinnedMessages(channelID: channelID)
+    }
+
+    func pinMessage(
+        _ message: DiscordMessage,
+        in conversation: DiscordConversation
+    ) async -> Bool {
+        guard let client else { return false }
+
+        let channelID = conversation.id
+
+        do {
+            try await client.pinMessage(
+                channelID: channelID,
+                messageID: message.id
+            )
+            setMessagePinned(true, messageID: message.id, channelID: channelID)
+            pinnedRevision += 1
+            messageErrors[channelID] = nil
+            return true
+        } catch {
+            messageErrors[channelID] = error.localizedDescription
+            return false
+        }
+    }
+
+    func unpinMessage(
+        _ message: DiscordMessage,
+        in conversation: DiscordConversation
+    ) async -> Bool {
+        guard let client else { return false }
+
+        let channelID = conversation.id
+
+        do {
+            try await client.unpinMessage(
+                channelID: channelID,
+                messageID: message.id
+            )
+            setMessagePinned(false, messageID: message.id, channelID: channelID)
+            pinnedRevision += 1
+            messageErrors[channelID] = nil
+            return true
+        } catch {
+            messageErrors[channelID] = error.localizedDescription
+            return false
+        }
+    }
+
+    private func setMessagePinned(
+        _ pinned: Bool,
+        messageID: String,
+        channelID: String
+    ) {
+        if var current = messagesByChannel[channelID],
+           let index = current.firstIndex(where: { $0.id == messageID }) {
+            current[index].pinned = pinned
+            messagesByChannel[channelID] = current
+        }
+
+        if var preview = dmPreviews[channelID], preview.id == messageID {
+            preview.pinned = pinned
+            dmPreviews[channelID] = preview
+        }
     }
 
     func showMessage(

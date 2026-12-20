@@ -37,7 +37,7 @@ struct DiscordPinnedMessagesView: View {
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .presentationBackground(DiscordTheme.sidebar)
-        .task {
+        .task(id: session.pinnedRevision) {
             await load()
         }
     }
