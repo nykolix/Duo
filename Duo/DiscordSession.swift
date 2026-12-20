@@ -1195,14 +1195,27 @@ final class DiscordSession: ObservableObject {
     private func handleWillTerminate() {
         guard user != nil else { return }
 
-        if !isInGracePeriod, !hasFinishedGraceForCurrentAway {
-            beginOfflineGracePeriod()
-        } else if let graceDeadline {
-            DiscordFreezeTimer.schedule(
-                deadline: graceDeadline,
-                minutes: gatewayFreezeMinutes
-            )
-        }
+        // Start a fresh freeze timer at the moment Uno terminates, so the
+        // countdown still begins even when the app is closed from the switcher.
+        let now = Date()
+        let deadline = now.addingTimeInterval(
+            TimeInterval(gatewayFreezeMinutes * 60)
+        )
+        graceTask?.cancel()
+        graceTask = nil
+        graceDeadline = deadline
+        graceSecondsRemaining = gatewayFreezeMinutes * 60
+        isInGracePeriod = true
+        hasFinishedGraceForCurrentAway = false
+
+        DiscordGatewayLiveActivity.shared.start(
+            deadline: deadline,
+            detail: presenceActivity?.details
+        )
+        DiscordFreezeTimer.schedule(
+            deadline: deadline,
+            minutes: gatewayFreezeMinutes
+        )
 
         DiscordSpotifyPresence.shared.freeze()
         liveGateway?.sendTerminationHeartbeat()

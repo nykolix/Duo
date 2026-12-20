@@ -24,8 +24,8 @@ enum DiscordFreezeTimer {
         UserDefaults.standard.set(minutes, forKey: minutesKey)
 
         let content = UNMutableNotificationContent()
-        content.title = "Gateway freeze ended"
-        content.body = "Uno's \(minutes)-minute freeze is over. Discord now shows you offline."
+        content.title = "Gateway freeze timer ended"
+        content.body = "Uno's \(minutes)-minute freeze timer is finished."
         content.sound = .default
         content.threadIdentifier = "uno.gateway"
 
