@@ -123,13 +123,13 @@ enum DiscordPlatformIndicator: String, CaseIterable, Identifiable {
             ]
         case .vr:
             return [
-                "os": "Console",
+                "os": "Android",
                 "browser": "Discord VR",
-                "device": "VR-Headset",
+                "device": "Meta Quest 3",
                 "system_locale": "en-US",
-                "browser_user_agent": "DiscordVR/12.45",
-                "browser_version": "23.7.91",
-                "os_version": "10.0.45",
+                "browser_user_agent": "Discord-Android/247116;ROM:12;Device:Meta Quest 3",
+                "browser_version": "247.116",
+                "os_version": "12",
                 "referrer": "",
                 "referring_domain": ""
             ]
