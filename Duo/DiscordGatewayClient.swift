@@ -34,8 +34,6 @@ final class DiscordGatewayClient {
     var onStatusChange: ((String) -> Void)?
     var onCloseDetail: ((String) -> Void)?
     var initialPresenceStatus = "unknown"
-    private var presenceActivity: [String: Any]?
-    private var hasIdentified = false
     private var platformOverrideEnabled = true
 
     init(token: String) {
@@ -100,11 +98,15 @@ final class DiscordGatewayClient {
 
         var request = URLRequest(url: url)
         request.setValue(
-            DiscordClientProperties.userAgent,
+            platformOverrideEnabled
+                ? DiscordClientProperties.platformUserAgent
+                : DiscordClientProperties.userAgent,
             forHTTPHeaderField: "User-Agent"
         )
         request.setValue(
-            DiscordClientProperties.header,
+            platformOverrideEnabled
+                ? DiscordClientProperties.platformHeader
+                : DiscordClientProperties.header,
             forHTTPHeaderField: "X-Super-Properties"
         )
         request.setValue("en-US", forHTTPHeaderField: "X-Discord-Locale")
@@ -374,13 +376,6 @@ final class DiscordGatewayClient {
     }
 
     private func sendIdentify() async {
-        let isReidentify = hasIdentified
-        let presenceStatus = isReidentify ? initialPresenceStatus : "unknown"
-        let activities: [[String: Any]] = isReidentify
-            ? (presenceActivity.map { [$0] } ?? [])
-            : []
-        hasIdentified = true
-
         await sendPayload([
             "op": 2,
             "d": [
@@ -390,13 +385,11 @@ final class DiscordGatewayClient {
                 ),
                 "compress": false,
                 "large_threshold": 250,
-                // Omit AUTH_TOKEN_REFRESH (1 << 8) so Discord keeps the
-                // stored user token stable instead of rotating it.
-                "capabilities": 21757,
+                "capabilities": 22013,
                 "presence": [
                     "since": 0,
-                    "activities": activities,
-                    "status": presenceStatus,
+                    "activities": [],
+                    "status": "unknown",
                     "afk": false
                 ]
             ]
@@ -447,7 +440,6 @@ final class DiscordGatewayClient {
 
     @discardableResult
     func updatePresence(activity: [String: Any]?, status: String) -> Bool {
-        presenceActivity = activity
         guard socket != nil, isReady else { return false }
 
         let payload: [String: Any] = [
