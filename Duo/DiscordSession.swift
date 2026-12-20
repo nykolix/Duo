@@ -101,6 +101,13 @@ final class DiscordSession: ObservableObject {
     @Published private(set) var mutedChannelIDs: Set<String> = []
     @Published private(set) var mutedGuildIDs: Set<String> = []
     @Published private(set) var pinnedRevision = 0
+    @Published private(set) var gatewayFreezeMinutes: Int = {
+        let stored = UserDefaults.standard.integer(
+            forKey: "UnoGatewayFreezeMinutes"
+        )
+        return stored == 0 ? 5 : min(max(stored, 2), 10)
+    }()
+    private let gatewayFreezeMinutesKey = "UnoGatewayFreezeMinutes"
     private var typingExpiryTasks: [String: Task<Void, Never>] = [:]
     private var hasChosenStatus = false
 
@@ -1243,6 +1250,12 @@ final class DiscordSession: ObservableObject {
         DiscordGraceAudio.shared.ensurePlaying()
     }
 
+    func setGatewayFreezeMinutes(_ minutes: Int) {
+        let clamped = min(max(minutes, 2), 10)
+        gatewayFreezeMinutes = clamped
+        UserDefaults.standard.set(clamped, forKey: gatewayFreezeMinutesKey)
+    }
+
     func beginOfflineGracePeriod() {
         guard user != nil else { return }
 
@@ -1254,8 +1267,9 @@ final class DiscordSession: ObservableObject {
         DiscordSpotifyPresence.shared.freeze()
 
         let now = Date()
-        graceDeadline = now.addingTimeInterval(300)
-        graceSecondsRemaining = 300
+        let duration = TimeInterval(gatewayFreezeMinutes * 60)
+        graceDeadline = now.addingTimeInterval(duration)
+        graceSecondsRemaining = gatewayFreezeMinutes * 60
         isInGracePeriod = true
 
         graceTask?.cancel()

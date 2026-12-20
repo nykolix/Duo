@@ -1753,6 +1753,71 @@ private struct DiscordAccountSheet: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("Theme")
 
+                    HStack(spacing: 12) {
+                        Image(systemName: "hourglass")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(DiscordTheme.accent)
+                            .frame(width: 36, height: 36)
+                            .background(
+                                DiscordTheme.selected,
+                                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            )
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Gateway freeze")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(DiscordTheme.text)
+
+                            Text("Stay frozen after leaving Uno for \(session.gatewayFreezeMinutes) min")
+                                .font(.system(size: 12))
+                                .foregroundStyle(DiscordTheme.muted)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+
+                        Spacer(minLength: 0)
+
+                        Menu {
+                            ForEach(2...10, id: \.self) { minutes in
+                                Button {
+                                    session.setGatewayFreezeMinutes(minutes)
+                                } label: {
+                                    if session.gatewayFreezeMinutes == minutes {
+                                        Label("\(minutes) min", systemImage: "checkmark")
+                                    } else {
+                                        Text("\(minutes) min")
+                                    }
+                                }
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Text("\(session.gatewayFreezeMinutes) min")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(DiscordTheme.accent)
+
+                                Image(systemName: "chevron.up.chevron.down")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundStyle(DiscordTheme.subtle)
+                            }
+                            .padding(.horizontal, 10)
+                            .frame(height: 32)
+                            .background(
+                                DiscordTheme.selected,
+                                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            )
+                        }
+                        .accessibilityLabel("Gateway freeze duration")
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(
+                        DiscordTheme.surface,
+                        in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    )
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .stroke(Color.white.opacity(0.04), lineWidth: 1)
+                    }
+
                     VStack(spacing: 0) {
                         HStack {
                             Text("User ID")
