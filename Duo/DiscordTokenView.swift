@@ -115,6 +115,17 @@ struct DiscordTokenView: View {
                             .foregroundStyle(DiscordTheme.muted)
                             .fixedSize()
 
+                        Text("RECOMMENDED")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(DiscordTheme.green)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(
+                                DiscordTheme.green.opacity(0.16),
+                                in: Capsule()
+                            )
+                            .fixedSize()
+
                         Rectangle()
                             .fill(DiscordTheme.divider)
                             .frame(height: 1)
