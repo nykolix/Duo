@@ -27,6 +27,7 @@ struct DiscordChatView: View {
     @State private var showMemberList = false
     @State private var showPinnedMessages = false
     @State private var pendingJumpMessageID: String?
+    @State private var photoViewerTarget: DiscordPhotoViewerTarget?
     @State private var profileTarget: DiscordProfileTarget?
     @FocusState private var composerFocused: Bool
     @FocusState private var searchFocused: Bool
@@ -209,6 +210,14 @@ struct DiscordChatView: View {
                 guildID: target.guildID,
                 user: target.user
             )
+        }
+        .fullScreenCover(item: $photoViewerTarget) { target in
+            if let url = target.attachment.imageURL {
+                DiscordPhotoViewerView(
+                    attachment: target.attachment,
+                    url: url
+                )
+            }
         }
         .onChange(of: photoItem) { _, item in
             guard item != nil else { return }
@@ -397,6 +406,11 @@ struct DiscordChatView: View {
                                     profileTarget = DiscordProfileTarget(
                                         user: item.message.author,
                                         guildID: conversation.guildID
+                                    )
+                                },
+                                onOpenPhoto: { attachment in
+                                    photoViewerTarget = DiscordPhotoViewerTarget(
+                                        attachment: attachment
                                     )
                                 },
                                 onReply: {
@@ -1323,6 +1337,7 @@ private struct DiscordMessageRow: View {
     let isHighlighted: Bool
     let isOwnMessage: Bool
     let onOpenProfile: () -> Void
+    let onOpenPhoto: (DiscordAttachment) -> Void
     let onReply: () -> Void
     let onEdit: () -> Void
     let onDelete: () -> Void
@@ -1499,31 +1514,37 @@ private struct DiscordMessageRow: View {
     @ViewBuilder
     private func attachmentView(_ attachment: DiscordAttachment) -> some View {
         if let url = attachment.imageURL {
-            AsyncImage(url: url) { phase in
-                switch phase {
-                case .success(let image):
-                    image
-                        .resizable()
-                        .scaledToFit()
-                        .frame(maxWidth: 300, maxHeight: 340, alignment: .leading)
-                        .clipShape(
+            Button {
+                onOpenPhoto(attachment)
+            } label: {
+                AsyncImage(url: url) { phase in
+                    switch phase {
+                    case .success(let image):
+                        image
+                            .resizable()
+                            .scaledToFit()
+                            .frame(maxWidth: 300, maxHeight: 340, alignment: .leading)
+                            .clipShape(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            )
+                    case .empty:
+                        ZStack {
                             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        )
-                case .empty:
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(DiscordTheme.surface)
+                                .fill(DiscordTheme.surface)
 
-                        ProgressView()
-                            .tint(DiscordTheme.accent)
+                            ProgressView()
+                                .tint(DiscordTheme.accent)
+                        }
+                        .frame(width: 210, height: 150)
+                    case .failure:
+                        attachmentFallback(attachment)
+                    @unknown default:
+                        attachmentFallback(attachment)
                     }
-                    .frame(width: 210, height: 150)
-                case .failure:
-                    attachmentFallback(attachment)
-                @unknown default:
-                    attachmentFallback(attachment)
                 }
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Open photo \(attachment.filename)")
         } else if attachment.isAudio, let url = URL(string: attachment.url) {
             DiscordVoiceAttachmentView(attachment: attachment, url: url)
         } else {
