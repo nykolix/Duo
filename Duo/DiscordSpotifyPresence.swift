@@ -78,12 +78,12 @@ final class DiscordSpotifyPresence {
     private func startTimer() {
         timer?.invalidate()
 
-        let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
+        let timer = Timer(timeInterval: 8, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 self?.poll()
             }
         }
-        timer.tolerance = 0.5
+        timer.tolerance = 2
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
     }

@@ -1490,9 +1490,19 @@ final class DiscordSession: ObservableObject {
 
         graceTask = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard let self else { return }
 
-                guard !Task.isCancelled, let self else { return }
+                let remaining = self.graceDeadline?.timeIntervalSinceNow ?? 0
+                if remaining <= 0 {
+                    self.tickOfflineGrace()
+                    return
+                }
+
+                // Wake at most once every 15 seconds instead of every second.
+                let delay = min(15, max(1, remaining))
+                try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+
+                guard !Task.isCancelled else { return }
                 self.tickOfflineGrace()
             }
         }
@@ -1773,7 +1783,9 @@ final class DiscordSession: ObservableObject {
             }
         }
 
-        refreshUnreadSnapshot()
+        if isApplicationActive {
+            refreshUnreadSnapshot()
+        }
     }
 
     func typingUsers(for channelID: String) -> [DiscordTypingUser] {
@@ -1781,6 +1793,7 @@ final class DiscordSession: ObservableObject {
     }
 
     private func handleGatewayTyping(_ event: DiscordTypingEvent) {
+        guard isApplicationActive else { return }
         guard event.userID != user?.id else { return }
 
         let name = event.displayName ?? knownTypingName(
