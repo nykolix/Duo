@@ -29,20 +29,20 @@ enum DiscordQoSToken {
         UserDefaults.standard.removeObject(forKey: storeKey)
     }
 
-    static func identifyToken(isActive: Bool = false) -> String? {
-        guard let stored = UserDefaults.standard.string(forKey: storeKey),
-              let derived = Data(base64Encoded: stored),
-              !derived.isEmpty else {
-            return nil
-        }
-
+    static func identifyToken(isActive: Bool = true) -> String {
         var message = Data()
         // Field 1, length-delimited: client_provided { is_active }.
         message.append(contentsOf: [0x0A, 0x02, 0x08, isActive ? 0x01 : 0x00])
-        // Field 2, length-delimited: the derived block from READY.
-        message.append(0x12)
-        message.append(contentsOf: varint(UInt64(derived.count)))
-        message.append(derived)
+
+        if let stored = UserDefaults.standard.string(forKey: storeKey),
+           let derived = Data(base64Encoded: stored),
+           !derived.isEmpty {
+            // Field 2, length-delimited: the derived block from READY.
+            message.append(0x12)
+            message.append(contentsOf: varint(UInt64(derived.count)))
+            message.append(derived)
+        }
+
         return message.base64EncodedString()
     }
 

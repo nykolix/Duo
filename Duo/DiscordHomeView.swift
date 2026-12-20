@@ -1764,11 +1764,11 @@ private struct DiscordAccountSheet: View {
                                 )
 
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("Platform indicator")
+                                Text("Token source")
                                     .font(.system(size: 15, weight: .semibold))
                                     .foregroundStyle(DiscordTheme.text)
 
-                                Text("Desktop · shown on Discord")
+                                Text("\(session.platformIndicator.title) · used for every request")
                                     .font(.system(size: 12))
                                     .foregroundStyle(DiscordTheme.muted)
                             }
@@ -1791,7 +1791,7 @@ private struct DiscordAccountSheet: View {
                         }
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Platform indicator")
+                    .accessibilityLabel("Token source")
 
                     HStack(spacing: 12) {
                         Image(systemName: "hourglass")

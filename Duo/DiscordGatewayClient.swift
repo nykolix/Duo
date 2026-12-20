@@ -70,6 +70,16 @@ final class DiscordGatewayClient {
         closeSocket()
     }
 
+    func reconnectForPlatformChange() {
+        guard shouldRun else { return }
+
+        clearSession()
+        reconnectTask?.cancel()
+        reconnectTask = nil
+        reconnectAttempt = 0
+        reconnect(reason: "client identity changed")
+    }
+
     private func connect() {
         guard shouldRun, !isConnecting, socket == nil else { return }
 
@@ -397,9 +407,7 @@ final class DiscordGatewayClient {
             ]
         ]
 
-        if let qosToken = DiscordQoSToken.identifyToken() {
-            data["qos_token"] = qosToken
-        }
+        data["qos_token"] = DiscordQoSToken.identifyToken()
 
         await sendPayload([
             "op": 2,

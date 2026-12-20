@@ -1405,7 +1405,11 @@ final class DiscordSession: ObservableObject {
     }
 
     func setPlatformIndicator(_ indicator: DiscordPlatformIndicator) {
+        guard platformIndicator != indicator else { return }
+
         platformIndicator = indicator
+        DiscordPlatformIndicator.current = indicator
+        liveGateway?.reconnectForPlatformChange()
     }
 
     func beginOfflineGracePeriod() {

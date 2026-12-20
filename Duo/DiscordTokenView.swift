@@ -6,6 +6,7 @@ struct DiscordTokenView: View {
     @State private var token = ""
     @State private var isConnecting = false
     @State private var showQRLogin = false
+    @State private var showTokenSource = false
     @State private var email = ""
     @State private var password = ""
     @State private var isPasswordLoggingIn = false
@@ -129,6 +130,58 @@ struct DiscordTokenView: View {
                         Rectangle()
                             .fill(DiscordTheme.divider)
                             .frame(height: 1)
+                    }
+
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("TOKEN CAME FROM")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(DiscordTheme.muted)
+
+                        Button {
+                            showTokenSource = true
+                        } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: session.platformIndicator.iconName)
+                                    .font(.system(size: 16, weight: .semibold))
+                                    .foregroundStyle(
+                                        DiscordPlatformStyle.tint(
+                                            for: session.platformIndicator
+                                        )
+                                    )
+                                    .frame(width: 36, height: 36)
+                                    .background(
+                                        DiscordPlatformStyle.tint(
+                                            for: session.platformIndicator
+                                        ).opacity(0.14),
+                                        in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    )
+
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(session.platformIndicator.title)
+                                        .font(.system(size: 15, weight: .semibold))
+                                        .foregroundStyle(DiscordTheme.text)
+
+                                    Text(session.platformIndicator.subtitle)
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(DiscordTheme.muted)
+                                        .lineLimit(2)
+                                }
+
+                                Spacer(minLength: 0)
+
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 12, weight: .bold))
+                                    .foregroundStyle(DiscordTheme.subtle)
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 10)
+                            .background(
+                                DiscordTheme.surface,
+                                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Token source")
                     }
 
                     VStack(alignment: .leading, spacing: 10) {
@@ -416,6 +469,9 @@ struct DiscordTokenView: View {
         }
         .sheet(isPresented: $showQRLogin) {
             DiscordQRLoginSheet(session: session)
+        }
+        .sheet(isPresented: $showTokenSource) {
+            DiscordPlatformPickerView(session: session)
         }
     }
 
