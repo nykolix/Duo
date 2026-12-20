@@ -100,13 +100,13 @@ final class DiscordGatewayClient {
         request.setValue(
             platformOverrideEnabled
                 ? DiscordClientProperties.platformUserAgent
-                : DiscordClientProperties.userAgent,
+                : DiscordClientProperties.activeUserAgent,
             forHTTPHeaderField: "User-Agent"
         )
         request.setValue(
             platformOverrideEnabled
                 ? DiscordClientProperties.platformHeader
-                : DiscordClientProperties.header,
+                : DiscordClientProperties.activeHeader,
             forHTTPHeaderField: "X-Super-Properties"
         )
         request.setValue("en-US", forHTTPHeaderField: "X-Discord-Locale")

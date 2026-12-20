@@ -459,10 +459,17 @@ final class DiscordAPIClient: @unchecked Sendable {
 
         var request = URLRequest(url: url)
         request.httpMethod = method
-        let requestToken = authToken
-        request.setValue(requestToken, forHTTPHeaderField: "Authorization")
-        request.setValue(DiscordClientProperties.userAgent, forHTTPHeaderField: "User-Agent")
-        request.setValue(DiscordClientProperties.header, forHTTPHeaderField: "X-Super-Properties")
+        var identity = DiscordClientIdentity.active
+        var sentToken = authToken
+        request.setValue(sentToken, forHTTPHeaderField: "Authorization")
+        request.setValue(
+            DiscordClientProperties.userAgent(for: identity),
+            forHTTPHeaderField: "User-Agent"
+        )
+        request.setValue(
+            DiscordClientProperties.header(for: identity),
+            forHTTPHeaderField: "X-Super-Properties"
+        )
         request.setValue("en-US", forHTTPHeaderField: "X-Discord-Locale")
         request.setValue("en-US,en;q=0.9", forHTTPHeaderField: "Accept-Language")
 
@@ -480,6 +487,7 @@ final class DiscordAPIClient: @unchecked Sendable {
 
         var attempt = 0
         var authRetried = false
+        var triedIdentities: Set<DiscordClientIdentity> = [identity]
         while true {
             let data: Data
             let response: URLResponse
@@ -503,24 +511,43 @@ final class DiscordAPIClient: @unchecked Sendable {
                 continue
             }
 
-            if http.statusCode == 401, !authRetried {
-                authRetried = true
+            if http.statusCode == 401 {
+                if !authRetried {
+                    authRetried = true
 
-                // The Gateway may rotate the user token right as another
-                // request is in flight. Pick up the newer token and retry once.
-                try? await Task.sleep(nanoseconds: 250_000_000)
-                if let rawToken = ApiKeyManager.shared.get(
-                    key: DiscordConfig.userTokenKey
-                ) {
-                    let latestToken = DiscordConfig.normalizedToken(rawToken)
-                    if !latestToken.isEmpty, latestToken != requestToken {
-                        updateToken(latestToken)
-                        request.setValue(
-                            latestToken,
-                            forHTTPHeaderField: "Authorization"
-                        )
-                        continue
+                    // The Gateway may rotate the user token right as another
+                    // request is in flight. Pick up the newer token and retry.
+                    try? await Task.sleep(nanoseconds: 250_000_000)
+                    if let rawToken = ApiKeyManager.shared.get(
+                        key: DiscordConfig.userTokenKey
+                    ) {
+                        let latestToken = DiscordConfig.normalizedToken(rawToken)
+                        if !latestToken.isEmpty, latestToken != sentToken {
+                            updateToken(latestToken)
+                            sentToken = latestToken
+                            request.setValue(
+                                latestToken,
+                                forHTTPHeaderField: "Authorization"
+                            )
+                            continue
+                        }
                     }
+                }
+
+                if let next = DiscordClientIdentity.fallbackOrder.first(
+                    where: { !triedIdentities.contains($0) }
+                ) {
+                    triedIdentities.insert(next)
+                    identity = next
+                    request.setValue(
+                        DiscordClientProperties.userAgent(for: next),
+                        forHTTPHeaderField: "User-Agent"
+                    )
+                    request.setValue(
+                        DiscordClientProperties.header(for: next),
+                        forHTTPHeaderField: "X-Super-Properties"
+                    )
+                    continue
                 }
             }
 
@@ -529,6 +556,9 @@ final class DiscordAPIClient: @unchecked Sendable {
                 throw DiscordAPIError.http(http.statusCode, message)
             }
 
+            if DiscordClientIdentity.active != identity {
+                DiscordClientIdentity.active = identity
+            }
             return data
         }
     }

@@ -152,11 +152,42 @@ enum DiscordPlatformIndicator: String, CaseIterable, Identifiable {
     }
 }
 
+enum DiscordClientIdentity: String, CaseIterable {
+    case legacy
+    case desktop
+    case web
+    case mobile
+    case console
+    case vr
+
+    private static let storageKey = "UnoRESTIdentity"
+
+    static var active: DiscordClientIdentity {
+        get {
+            guard let raw = UserDefaults.standard.string(forKey: storageKey),
+                  let saved = DiscordClientIdentity(rawValue: raw) else {
+                return .legacy
+            }
+            return saved
+        }
+        set {
+            UserDefaults.standard.set(newValue.rawValue, forKey: storageKey)
+        }
+    }
+
+    static var fallbackOrder: [DiscordClientIdentity] {
+        [.legacy, .web, .desktop, .mobile, .console, .vr]
+    }
+
+    var platform: DiscordPlatformIndicator? {
+        DiscordPlatformIndicator(rawValue: rawValue)
+    }
+}
+
 enum DiscordClientProperties {
-    // The browser fingerprint that Discord already accepts for REST requests.
-    // Platform spoofing only affects the Gateway connection's headers and
-    // IDENTIFY properties, so REST token authentication keeps the same
-    // fingerprint that already works.
+    // The browser fingerprint that Discord originally accepted for REST
+    // requests. REST can also fall back through the other identities below
+    // when Discord rejects a fingerprint.
     static let userAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1"
 
     private static let launchID = UUID().uuidString.lowercased()
@@ -189,18 +220,48 @@ enum DiscordClientProperties {
 
     static let header: String = encodeHeader(base)
 
+    static var activeUserAgent: String {
+        userAgent(for: DiscordClientIdentity.active)
+    }
+
+    static var activeHeader: String {
+        header(for: DiscordClientIdentity.active)
+    }
+
     static var platformUserAgent: String {
-        DiscordPlatformIndicator.current.gatewayProfile[
-            "browser_user_agent"
-        ] as? String ?? userAgent
+        platformProfile["browser_user_agent"] as? String ?? userAgent
     }
 
     static var platformHeader: String {
-        encodeHeader(platformBase)
+        encodeHeader(platformProfile)
     }
 
-    private static var platformBase: [String: Any] {
+    private static var platformProfile: [String: Any] {
         var properties = DiscordPlatformIndicator.current.gatewayProfile
+        for (key, value) in sharedProperties {
+            properties[key] = value
+        }
+        return properties
+    }
+
+    static func userAgent(for identity: DiscordClientIdentity) -> String {
+        profile(for: identity)["browser_user_agent"] as? String ?? userAgent
+    }
+
+    static func header(for identity: DiscordClientIdentity) -> String {
+        encodeHeader(profile(for: identity))
+    }
+
+    private static func profile(
+        for identity: DiscordClientIdentity
+    ) -> [String: Any] {
+        if identity == .legacy {
+            return base
+        }
+        guard let platform = identity.platform else {
+            return base
+        }
+        var properties = platform.gatewayProfile
         for (key, value) in sharedProperties {
             properties[key] = value
         }
@@ -210,7 +271,9 @@ enum DiscordClientProperties {
     static func gatewayProperties(
         platformOverride: Bool = true
     ) -> [String: Any] {
-        var properties = platformOverride ? platformBase : base
+        var properties = platformOverride
+            ? platformProfile
+            : profile(for: DiscordClientIdentity.active)
         let nanoseconds = UInt64(Date().timeIntervalSince1970 * 1_000_000_000)
         properties["launch_signature"] = String(nanoseconds)
         return properties
