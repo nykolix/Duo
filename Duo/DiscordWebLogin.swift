@@ -15,6 +15,7 @@ final class DiscordWebLoginModel: NSObject, ObservableObject, WKNavigationDelega
     @Published var errorMessage: String?
 
     var onToken: ((String, [String: Any]?) -> Void)?
+    var onPasskey: (() -> Void)?
 
     private var observations: [NSKeyValueObservation] = []
     private var capturedToken: String?
@@ -137,6 +138,9 @@ final class DiscordWebLoginModel: NSObject, ObservableObject, WKNavigationDelega
                 return
             }
             capturedSuper = json
+        case "passkey":
+            onPasskey?()
+            return
         default:
             return
         }
@@ -267,6 +271,25 @@ final class DiscordWebLoginModel: NSObject, ObservableObject, WKNavigationDelega
         } catch (e) {}
         return origSetHeader.apply(this, arguments);
       };
+
+      // Discord's own "sign in with a passkey" link runs WebAuthn in the
+      // web view, which needs this app to be associated with discord.com.
+      // Route the tap to Uno's native passkey sheet instead.
+      document.addEventListener('click', function(event) {
+        try {
+          var el = event.target;
+          while (el && el !== document.body) {
+            var text = (el.innerText || el.textContent || '').replace(/\\s+/g, ' ').trim().toLowerCase();
+            if (text.length > 0 && text.length < 80 && text.indexOf('passkey') !== -1) {
+              event.preventDefault();
+              event.stopImmediatePropagation();
+              post('passkey', 'tap');
+              return;
+            }
+            el = el.parentElement;
+          }
+        } catch (e) {}
+      }, true);
     })();
     """
 }
@@ -279,6 +302,8 @@ struct DiscordWebLoginSheet: View {
     @State private var handledToken = false
     @State private var isConnecting = false
     @State private var connectError: String?
+    @State private var isPasskeyRunning = false
+    @State private var passkeyMessage: String?
 
     var body: some View {
         NavigationStack {
@@ -304,6 +329,13 @@ struct DiscordWebLoginSheet: View {
                         dismiss()
                     }
                 }
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Use Passkey") {
+                        signInWithPasskey()
+                    }
+                    .font(.system(size: 15, weight: .semibold))
+                    .disabled(isPasskeyRunning || isConnecting)
+                }
             }
             .overlay {
                 if isConnecting {
@@ -319,13 +351,26 @@ struct DiscordWebLoginSheet: View {
                         DiscordTheme.surface,
                         in: RoundedRectangle(cornerRadius: 18, style: .continuous)
                     )
-                } else if let connectError {
+                } else if isPasskeyRunning {
+                    VStack(spacing: 10) {
+                        ProgressView()
+                            .tint(DiscordTheme.accent)
+                        Text("Waiting for your passkey…")
+                            .font(.subheadline)
+                            .foregroundStyle(DiscordTheme.muted)
+                    }
+                    .padding(22)
+                    .background(
+                        DiscordTheme.surface,
+                        in: RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    )
+                } else if let message = passkeyMessage ?? connectError {
                     VStack(spacing: 12) {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .font(.system(size: 28, weight: .semibold))
                             .foregroundStyle(DiscordTheme.danger)
 
-                        Text(connectError)
+                        Text(message)
                             .font(.footnote)
                             .foregroundStyle(DiscordTheme.muted)
                             .multilineTextAlignment(.center)
@@ -333,6 +378,7 @@ struct DiscordWebLoginSheet: View {
 
                         Button("Try Again") {
                             self.connectError = nil
+                            passkeyMessage = nil
                             handledToken = false
                         }
                         .buttonStyle(.borderedProminent)
@@ -350,14 +396,42 @@ struct DiscordWebLoginSheet: View {
                 model.onToken = { token, superProperties in
                     handleToken(token, superProperties)
                 }
+                model.onPasskey = {
+                    signInWithPasskey()
+                }
             }
             .onDisappear {
                 model.onToken = nil
+                model.onPasskey = nil
             }
         }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .preferredColorScheme(DiscordTheme.preferredColorScheme)
+    }
+
+    private func signInWithPasskey() {
+        guard !isPasskeyRunning, !isConnecting, !handledToken else { return }
+
+        isPasskeyRunning = true
+        passkeyMessage = nil
+
+        Task { @MainActor in
+            defer { isPasskeyRunning = false }
+
+            do {
+                let token = try await DiscordPasskeyLogin.signIn()
+                DiscordClientProperties.webLoginProperties = nil
+                handleToken(token, nil)
+            } catch {
+                if let failure = error as? DiscordPasskeyError,
+                   case .canceled = failure {
+                    passkeyMessage = nil
+                } else {
+                    passkeyMessage = error.localizedDescription
+                }
+            }
+        }
     }
 
     private func handleToken(_ token: String, _ superProperties: [String: Any]?) {
