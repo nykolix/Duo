@@ -16,7 +16,7 @@ final class DuoAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationC
         if let first = permitted?.first, !first.isEmpty {
             return first
         }
-        return "com.zeesign.uno2.unread-check"
+        return "com.uno.ios.unread-check"
     }
 
     func application(

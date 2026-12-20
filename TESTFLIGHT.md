@@ -10,7 +10,7 @@ The app’s display name is **Uno**. The project folder, scheme, target and bund
 - An App Store Connect app record for Uno with a bundle identifier that matches the Xcode project.
 - A GitHub repository with Actions enabled. The workflow uses a macOS 26 runner.
 
-The project’s bundle identifier is currently `com.zeesign.uno2` (with widget extension `com.zeesign.uno2.duowidgetextension`), matching the ZeeSigner slot for the downloaded `Uno_2.ipa` so the extension is detected and signed. ZeeSigner derives its slot ID from the IPA filename, so if the file is saved under another name, tap the Bundle Identifier reset / slot control until it reads `com.zeesign.uno2` before signing. If that identifier is already taken by another team, change the project’s bundle identifier before creating the app record, and create the app record with the new identifier.
+The project’s bundle identifier is `com.uno.ios`, with widget extension `com.uno.ios.duowidgetextension`. Keep it as `com.uno.ios` — do not replace it with a ZeeSigner-generated `com.zeesign.*` ID. In ZeeSigner, pick the existing `com.uno.ios` slot (Re-use Slot) so the app overwrites the installed Uno and the extension prefix matches. If that identifier is already taken by another team for App Store Connect, change the project’s bundle identifier before creating the app record, and create the app record with the new identifier.
 
 ## 1. Create the App Store Connect app record
 
