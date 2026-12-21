@@ -15,6 +15,7 @@ final class DiscordRobloxPresence {
     private var timer: Timer?
     private var refreshTask: Task<Void, Never>?
     private var isPolling = false
+    private var csrfToken: String?
     private var username = ""
     private var resolvedUserID: Int?
     private var resolvedUsername: String?
@@ -229,20 +230,48 @@ final class DiscordRobloxPresence {
         )
     }
 
-    private func post(url: URL, body: [String: Any]) async throws -> [String: Any] {
+    private func post(
+        url: URL,
+        body: [String: Any],
+        canRetry: Bool = true
+    ) async throws -> [String: Any] {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("https://www.roblox.com", forHTTPHeaderField: "Origin")
+        request.setValue("https://www.roblox.com/", forHTTPHeaderField: "Referer")
         request.setValue(
             "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
             forHTTPHeaderField: "User-Agent"
         )
+
+        if let cookie = ApiKeyManager.shared.get(key: "ROBLOX_SECURITY_COOKIE")?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+           !cookie.isEmpty {
+            request.setValue(".ROBLOSECURITY=\(cookie)", forHTTPHeaderField: "Cookie")
+        }
+        if let csrfToken, !csrfToken.isEmpty {
+            request.setValue(csrfToken, forHTTPHeaderField: "X-CSRF-TOKEN")
+        }
+
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
 
         let (data, response) = try await session.data(for: request)
-        guard let http = response as? HTTPURLResponse,
-              (200..<300).contains(http.statusCode),
+        guard let http = response as? HTTPURLResponse else {
+            throw URLError(.badServerResponse)
+        }
+
+        if http.statusCode == 403,
+           canRetry,
+           let fresh = http.value(forHTTPHeaderField: "x-csrf-token") ??
+               http.value(forHTTPHeaderField: "X-CSRF-TOKEN"),
+           !fresh.isEmpty {
+            csrfToken = fresh
+            return try await post(url: url, body: body, canRetry: false)
+        }
+
+        guard (200..<300).contains(http.statusCode),
               let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw URLError(.badServerResponse)
         }
