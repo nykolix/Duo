@@ -7,10 +7,13 @@ final class DiscordRobloxPresence {
     static let shared = DiscordRobloxPresence()
 
     private struct RobloxPresence {
+        let active: Bool
         let inGame: Bool
         let gameName: String?
         let placeKey: String?
     }
+
+    private(set) var isActive = false
 
     private var timer: Timer?
     private var refreshTask: Task<Void, Never>?
@@ -71,6 +74,11 @@ final class DiscordRobloxPresence {
     }
 
     private func clearActivity() {
+        isActive = false
+        clearGameActivity()
+    }
+
+    private func clearGameActivity() {
         guard currentGame != nil || currentPlaceKey != nil else { return }
         currentGame = nil
         currentPlaceKey = nil
@@ -150,10 +158,10 @@ final class DiscordRobloxPresence {
 
         let json = try await post(url: url, body: ["userIds": [userID]])
         guard let presences = json["userPresences"] as? [[String: Any]] else {
-            return RobloxPresence(inGame: false, gameName: nil, placeKey: nil)
+            return RobloxPresence(active: false, inGame: false, gameName: nil, placeKey: nil)
         }
         guard let first = presences.first else {
-            return RobloxPresence(inGame: false, gameName: nil, placeKey: nil)
+            return RobloxPresence(active: false, inGame: false, gameName: nil, placeKey: nil)
         }
 
         let type = (first["userPresenceType"] as? Int) ?? 0
@@ -172,8 +180,10 @@ final class DiscordRobloxPresence {
             return nil
         }()
 
+        let active = type == 1 || type == 2 || type == 3
         let inGame = type == 2 && !(gameName ?? "").isEmpty
         return RobloxPresence(
+            active: active,
             inGame: inGame,
             gameName: inGame ? gameName : nil,
             placeKey: placeKey
@@ -181,8 +191,10 @@ final class DiscordRobloxPresence {
     }
 
     private func apply(_ presence: RobloxPresence) {
+        isActive = presence.active
+
         guard presence.inGame, let rawName = presence.gameName else {
-            clearActivity()
+            clearGameActivity()
             return
         }
 

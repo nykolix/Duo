@@ -86,6 +86,7 @@ final class DiscordSession: ObservableObject {
     private var graceTask: Task<Void, Never>?
     private var graceDeadline: Date?
     private var hasFinishedGraceForCurrentAway = false
+    private var robloxWasActive = false
     private var graceBackgroundTaskID: UIBackgroundTaskIdentifier = .invalid
     private var terminationObserver: NSObjectProtocol?
     private var resignActiveObserver: NSObjectProtocol?
@@ -1495,6 +1496,7 @@ final class DiscordSession: ObservableObject {
         graceSecondsRemaining = gatewayFreezeMinutes * 60
         isInGracePeriod = true
         hasFinishedGraceForCurrentAway = false
+        robloxWasActive = false
 
         graceTask?.cancel()
         DiscordGraceAudio.shared.start()
@@ -1533,12 +1535,32 @@ final class DiscordSession: ObservableObject {
     }
 
     private func tickOfflineGrace() {
-        guard isInGracePeriod, let graceDeadline else { return }
+        guard isInGracePeriod, graceDeadline != nil else { return }
 
         DiscordGraceAudio.shared.ensurePlaying()
 
-        let remaining = Int(ceil(graceDeadline.timeIntervalSinceNow))
+        let robloxActive = DiscordRobloxPresence.shared.isActive
+        if robloxActive != robloxWasActive {
+            robloxWasActive = robloxActive
+            if !robloxActive {
+                // Roblox closed: give the normal freeze time from here.
+                extendGrace(
+                    to: Date().addingTimeInterval(
+                        TimeInterval(gatewayFreezeMinutes * 60)
+                    )
+                )
+            }
+        }
+
+        let remaining = Int(ceil((graceDeadline ?? Date()).timeIntervalSinceNow))
         if remaining <= 0 {
+            if DiscordRobloxPresence.shared.isActive {
+                // Keep the Gateway online while Roblox is open, rolling the
+                // countdown forward instead of ending the freeze.
+                robloxWasActive = true
+                extendGrace(to: Date().addingTimeInterval(60 * 60))
+                return
+            }
             graceSecondsRemaining = 0
             finishOfflineGrace()
             return
@@ -1549,12 +1571,31 @@ final class DiscordSession: ObservableObject {
         }
     }
 
+    private func extendGrace(to deadline: Date) {
+        let now = Date()
+        let seconds = max(60, deadline.timeIntervalSince(now))
+        graceDeadline = deadline
+        graceSecondsRemaining = Int(ceil(seconds))
+
+        DiscordGatewayLiveActivity.shared.start(
+            deadline: deadline,
+            detail: presenceActivity?.details,
+            startedAt: now
+        )
+        DiscordFreezeTimer.schedule(
+            deadline: deadline,
+            minutes: Int(ceil(seconds / 60))
+        )
+        dispatchGatewayRelay(deadline: deadline)
+    }
+
     func cancelOfflineGracePeriod() {
         graceTask?.cancel()
         graceTask = nil
         graceDeadline = nil
         graceSecondsRemaining = 0
         hasFinishedGraceForCurrentAway = false
+        robloxWasActive = false
 
         if isInGracePeriod {
             isInGracePeriod = false
@@ -1574,6 +1615,7 @@ final class DiscordSession: ObservableObject {
         graceSecondsRemaining = 0
         isInGracePeriod = false
         hasFinishedGraceForCurrentAway = true
+        robloxWasActive = false
 
         DiscordSpotifyPresence.shared.stop()
         DiscordRobloxPresence.shared.stop()
