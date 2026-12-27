@@ -47,6 +47,34 @@ struct DiscordHomeView: View {
                     .padding(.horizontal, 10)
                     .padding(.bottom, 4)
                 }
+
+                if let readActionError = session.readActionError {
+                    HStack(spacing: 6) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(DiscordTheme.danger)
+
+                        Text(readActionError)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(DiscordTheme.text)
+                            .lineLimit(2)
+
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(
+                        DiscordTheme.elevated,
+                        in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    )
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .stroke(Color.white.opacity(0.08), lineWidth: 1)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 72)
+                    .accessibilityLabel(readActionError)
+                }
             }
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: DiscordConversation.self) { conversation in
@@ -174,6 +202,12 @@ private struct DiscordServerRailView: View {
                         )
                     }
                     .contextMenu {
+                        Button {
+                            session.markGuildAsRead(guild.id)
+                        } label: {
+                            Label("Mark as Read", systemImage: "checkmark.circle")
+                        }
+
                         Button {
                             session.setGuildMuted(
                                 !session.isGuildMuted(guild.id),
@@ -432,6 +466,12 @@ private struct DiscordDirectMessagesSidebarView: View {
                         }
                         .buttonStyle(.plain)
                         .contextMenu {
+                            Button {
+                                session.markConversationAsRead(conversation)
+                            } label: {
+                                Label("Mark as Read", systemImage: "checkmark.circle")
+                            }
+
                             Button {
                                 session.setChannelMuted(
                                     !session.isChannelMuted(conversation.id),
@@ -1041,6 +1081,12 @@ private struct DiscordGuildSidebarView: View {
             }
             .buttonStyle(.plain)
             .contextMenu {
+                Button {
+                    session.markConversationAsRead(entry.conversation)
+                } label: {
+                    Label("Mark as Read", systemImage: "checkmark.circle")
+                }
+
                 Button {
                     session.setChannelMuted(
                         !session.isChannelMuted(entry.conversation.id),

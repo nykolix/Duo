@@ -77,6 +77,7 @@ final class DiscordSession: ObservableObject {
     @Published private(set) var isRestoring = true
     @Published var errorMessage: String?
     @Published var channelError: String?
+    @Published private(set) var readActionError: String?
 
     private var client: DiscordAPIClient?
     private var liveGateway: DiscordGatewayClient?
@@ -116,6 +117,7 @@ final class DiscordSession: ObservableObject {
     private let gatewayFreezeMinutesKey = "UnoGatewayFreezeMinutes"
     private var typingExpiryTasks: [String: Task<Void, Never>] = [:]
     private var hasChosenStatus = false
+    private var readActionErrorToken = UUID()
 
     var effectivePresenceStatus: DiscordPresenceStatus {
         presenceStatus
@@ -2183,6 +2185,155 @@ final class DiscordSession: ObservableObject {
             return true
         } catch {
             return false
+        }
+    }
+
+    /// Marks a chat as read: acknowledges its newest message with Discord and
+    /// clears its unread badge, showing a short error when that fails.
+    func markConversationAsRead(_ conversation: DiscordConversation) {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let succeeded = await self.acknowledgeChannelRead(
+                channelID: conversation.id,
+                knownMessageID: conversation.lastMessageID
+            )
+            if !succeeded {
+                self.flashReadActionError("Couldn’t mark that chat as read.")
+            }
+        }
+    }
+
+    /// Marks a server as read: acknowledges the newest message of each unread
+    /// channel with Discord and clears its unread badges.
+    func markGuildAsRead(_ guildID: String) {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let succeeded = await self.acknowledgeGuildRead(guildID)
+            if !succeeded {
+                self.flashReadActionError("Couldn’t mark that server as read.")
+            }
+        }
+    }
+
+    private func acknowledgeChannelRead(
+        channelID: String,
+        knownMessageID: String?
+    ) async -> Bool {
+        guard let client else { return false }
+
+        var messageID = newestKnownMessageID(for: channelID, fallback: knownMessageID)
+        if messageID == nil {
+            messageID = (try? await client.lastMessage(channelID: channelID))?.id
+        }
+
+        guard let messageID, !messageID.isEmpty else {
+            DiscordUnreadStore.shared.markSeen(channelID: channelID, lastMessageID: nil)
+            refreshUnreadSnapshot()
+            return true
+        }
+
+        do {
+            try await client.acknowledgeMessage(channelID: channelID, messageID: messageID)
+        } catch {
+            return false
+        }
+
+        DiscordUnreadStore.shared.markSeen(channelID: channelID, lastMessageID: messageID)
+        refreshUnreadSnapshot()
+        return true
+    }
+
+    private func acknowledgeGuildRead(_ guildID: String) async -> Bool {
+        guard let client else { return false }
+
+        var targets: [(channelID: String, lastMessageID: String?)] = []
+        if selectedGuildID == guildID, !guildSections.isEmpty {
+            for section in guildSections {
+                for entry in section.channels where entry.isText {
+                    targets.append((entry.conversation.id, entry.conversation.lastMessageID))
+                }
+            }
+        } else {
+            let channels = (try? await client.guildChannels(guildID: guildID)) ?? []
+            for channel in channels where channel.isTextBased {
+                targets.append((channel.id, channel.lastMessageId))
+            }
+        }
+
+        guard !targets.isEmpty else { return true }
+
+        let snapshot = unreadSnapshot
+        var allSucceeded = true
+        var changed = false
+
+        for target in targets {
+            let unread = snapshot.counts[target.channelID] ?? 0
+            let baseline = DiscordUnreadStore.shared.baseline(for: target.channelID)
+            let messageID = newestKnownMessageID(
+                for: target.channelID,
+                fallback: target.lastMessageID
+            )
+
+            let isAhead: Bool = {
+                guard let messageID, let baseline else { return false }
+                return DiscordSnowflake.isNewer(messageID, than: baseline)
+            }()
+
+            guard unread > 0 || isAhead else { continue }
+
+            guard let messageID else {
+                DiscordUnreadStore.shared.markSeen(
+                    channelID: target.channelID,
+                    lastMessageID: nil
+                )
+                changed = true
+                continue
+            }
+
+            do {
+                try await client.acknowledgeMessage(
+                    channelID: target.channelID,
+                    messageID: messageID
+                )
+                DiscordUnreadStore.shared.markSeen(
+                    channelID: target.channelID,
+                    lastMessageID: messageID
+                )
+                changed = true
+            } catch {
+                allSucceeded = false
+            }
+        }
+
+        if changed {
+            refreshUnreadSnapshot()
+        }
+
+        return allSucceeded
+    }
+
+    private func newestKnownMessageID(for channelID: String, fallback: String?) -> String? {
+        if let loaded = messagesByChannel[channelID]?.last?.id, !loaded.isEmpty {
+            return loaded
+        }
+        if let baseline = DiscordUnreadStore.shared.baseline(for: channelID), !baseline.isEmpty {
+            return baseline
+        }
+        if let fallback, !fallback.isEmpty {
+            return fallback
+        }
+        return nil
+    }
+
+    private func flashReadActionError(_ text: String) {
+        let token = UUID()
+        readActionErrorToken = token
+        readActionError = text
+
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            guard let self, self.readActionErrorToken == token else { return }
+            self.readActionError = nil
         }
     }
 
