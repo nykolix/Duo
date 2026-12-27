@@ -2051,6 +2051,29 @@ final class DiscordSession: ObservableObject {
         messagesLoadedAt[channelID] = Date()
     }
 
+    /// Fetches a single message by ID and adds it to the loaded history so the
+    /// chat can scroll to it even when it is older than the loaded page.
+    func loadMessage(
+        id: String,
+        in conversation: DiscordConversation
+    ) async -> Bool {
+        let channelID = conversation.id
+        if messagesByChannel[channelID]?.contains(where: { $0.id == id }) == true {
+            return true
+        }
+
+        guard let client else { return false }
+
+        do {
+            let message = try await client.message(channelID: channelID, messageID: id)
+            guard self.client != nil else { return false }
+            showMessage(message, in: conversation)
+            return true
+        } catch {
+            return false
+        }
+    }
+
     func isLoadingMessages(for channelID: String) -> Bool {
         loadingMessageIDs.contains(channelID)
     }

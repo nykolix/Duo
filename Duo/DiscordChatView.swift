@@ -27,6 +27,10 @@ struct DiscordChatView: View {
     @State private var showMemberList = false
     @State private var showPinnedMessages = false
     @State private var pendingJumpMessageID: String?
+    @State private var highlightedMessageID: String?
+    @State private var highlightToken = UUID()
+    @State private var jumpError: String?
+    @State private var jumpErrorToken = UUID()
     @State private var photoViewerTarget: DiscordPhotoViewerTarget?
     @State private var profileTarget: DiscordProfileTarget?
     @State private var pinConfirmation: String?
@@ -402,7 +406,8 @@ struct DiscordChatView: View {
                             DiscordMessageRow(
                                 message: item.message,
                                 showsHeader: item.showsHeader,
-                                isHighlighted: isFiltering,
+                                isHighlighted: isFiltering ||
+                                    highlightedMessageID == item.message.id,
                                 isOwnMessage: item.message.author.id == session.user?.id,
                                 onOpenProfile: {
                                     profileTarget = DiscordProfileTarget(
@@ -450,6 +455,9 @@ struct DiscordChatView: View {
                                     }
                                     replyTarget = item.message
                                     composerFocused = true
+                                },
+                                onJumpToReply: {
+                                    jumpToReply(of: item.message)
                                 },
                                 onEdit: {
                                     replyTarget = nil
@@ -707,6 +715,24 @@ struct DiscordChatView: View {
                 .padding(.horizontal, 16)
                 .padding(.bottom, 2)
                 .accessibilityLabel(pinConfirmation)
+            }
+
+            if let jumpError {
+                HStack(spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(DiscordTheme.danger)
+
+                    Text(jumpError)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(DiscordTheme.text)
+                        .lineLimit(1)
+
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 2)
+                .accessibilityLabel(jumpError)
             }
 
             if let typingLabel {
@@ -1276,6 +1302,71 @@ struct DiscordChatView: View {
         }
     }
 
+    /// Scrolls the chat to the message a reply points at, loading it first
+    /// when it is not part of the loaded history yet.
+    private func jumpToReply(of message: DiscordMessage) {
+        guard let targetID = message.referencedMessage?.id
+            ?? message.messageReference?.messageID,
+              !targetID.isEmpty else {
+            showJumpError("Couldn’t find the replied-to message.")
+            return
+        }
+
+        if isSearching {
+            closeSearch()
+        }
+
+        if messages.contains(where: { $0.id == targetID }) {
+            jump(to: targetID)
+            return
+        }
+
+        Task { @MainActor in
+            let loaded = await session.loadMessage(id: targetID, in: conversation)
+            guard loaded else {
+                showJumpError("Couldn’t load the replied-to message.")
+                return
+            }
+            jump(to: targetID)
+        }
+    }
+
+    private func jump(to messageID: String) {
+        showJumpToPresent = false
+        pendingJumpMessageID = messageID
+        highlightMessage(messageID)
+    }
+
+    private func highlightMessage(_ messageID: String) {
+        let token = UUID()
+        highlightToken = token
+
+        withAnimation(.easeOut(duration: 0.15)) {
+            highlightedMessageID = messageID
+        }
+
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            guard highlightToken == token else { return }
+
+            withAnimation(.easeInOut(duration: 0.35)) {
+                highlightedMessageID = nil
+            }
+        }
+    }
+
+    private func showJumpError(_ text: String) {
+        let token = UUID()
+        jumpErrorToken = token
+        jumpError = text
+
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            guard jumpErrorToken == token else { return }
+            jumpError = nil
+        }
+    }
+
     private func selectEmoji(_ emoji: String, for target: EmojiPickerTarget) {
         emojiTarget = nil
 
@@ -1401,6 +1492,7 @@ private struct DiscordMessageRow: View {
     let isPinned: Bool
     let onTogglePin: () -> Void
     let onReply: () -> Void
+    let onJumpToReply: () -> Void
     let onEdit: () -> Void
     let onDelete: () -> Void
     let onToggleReaction: (String) -> Void
@@ -1430,9 +1522,19 @@ private struct DiscordMessageRow: View {
 
             VStack(alignment: .leading, spacing: 3) {
                 if let reply = message.referencedMessage {
-                    replyLine(reply)
+                    Button(action: onJumpToReply) {
+                        replyLine(reply)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(
+                        "Jump to \(reply.author.displayName)’s message"
+                    )
                 } else if message.messageReference != nil {
-                    replyFallbackLine
+                    Button(action: onJumpToReply) {
+                        replyFallbackLine
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Jump to the replied-to message")
                 }
 
                 if showsHeader {

@@ -146,6 +146,10 @@ final class DiscordAPIClient: @unchecked Sendable {
         try await request("channels/\(channelID)/pins")
     }
 
+    func message(channelID: String, messageID: String) async throws -> DiscordMessage {
+        try await request("channels/\(channelID)/messages/\(messageID)")
+    }
+
     func pinMessage(channelID: String, messageID: String) async throws {
         try await requestEmpty(
             "channels/\(channelID)/pins/\(messageID)",
