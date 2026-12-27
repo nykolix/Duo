@@ -41,6 +41,13 @@ struct DiscordChannelSection: Identifiable {
     let channels: [DiscordChannelEntry]
 }
 
+/// Where the "New Messages" divider goes in a conversation that had unread
+/// messages when it was opened.
+struct DiscordNewMessagesMarker: Equatable {
+    let firstUnreadMessageID: String
+    let unreadCount: Int
+}
+
 enum DiscordSessionError: LocalizedError {
     case notConnected
     case invalidInvite
@@ -72,6 +79,7 @@ final class DiscordSession: ObservableObject {
     @Published private(set) var loadingMessageIDs: Set<String> = []
     @Published private(set) var messageErrors: [String: String] = [:]
     @Published private(set) var dmPreviews: [String: DiscordMessage] = [:]
+    @Published private(set) var newMessagesMarkers: [String: DiscordNewMessagesMarker] = [:]
     @Published private(set) var unreadSnapshot = DiscordUnreadSnapshot(counts: [:], channelGuilds: [:])
     @Published private(set) var isLoadingChannels = false
     @Published private(set) var isRestoring = true
@@ -95,6 +103,7 @@ final class DiscordSession: ObservableObject {
     @Published private(set) var graceSecondsRemaining = 0
     private var hasRestored = false
     private var messagesLoadedAt: [String: Date] = [:]
+    private var pendingUnreadCounts: [String: Int] = [:]
     private var channelGuildCache: [String: String] = [:]
     private var connectGeneration = 0
     @Published private(set) var presenceStatus: DiscordPresenceStatus = .online
@@ -275,6 +284,8 @@ final class DiscordSession: ObservableObject {
         self.messagesLoadedAt = [:]
         self.channelGuildCache = [:]
         self.dmPreviews = [:]
+        self.newMessagesMarkers = [:]
+        self.pendingUnreadCounts = [:]
         self.channelError = nil
         self.errorMessage = nil
         self.presenceStatus = .online
@@ -359,6 +370,8 @@ final class DiscordSession: ObservableObject {
         messagesLoadedAt = [:]
         channelGuildCache = [:]
         dmPreviews = [:]
+        newMessagesMarkers = [:]
+        pendingUnreadCounts = [:]
         isLoadingChannels = false
         channelError = nil
         errorMessage = nil
@@ -557,10 +570,22 @@ final class DiscordSession: ObservableObject {
         guard let client else { return }
 
         let channelID = conversation.id
+        captureUnreadCount(for: channelID)
 
         if let loadedAt = messagesLoadedAt[channelID],
            Date().timeIntervalSince(loadedAt) < 5,
-           messagesByChannel[channelID] != nil {
+           let cached = messagesByChannel[channelID] {
+            recordNewMessagesMarker(for: channelID, messages: cached)
+            if let latest = cached.last {
+                if conversation.kind != .textChannel {
+                    dmPreviews[channelID] = latest
+                }
+                DiscordUnreadStore.shared.markSeen(
+                    channelID: channelID,
+                    lastMessageID: latest.id
+                )
+                refreshUnreadSnapshot()
+            }
             return
         }
 
@@ -581,10 +606,12 @@ final class DiscordSession: ObservableObject {
 
             let chronological = Array(fetched.reversed())
             let existing = messagesByChannel[channelID] ?? []
-            messagesByChannel[channelID] = Self.mergeMessages(
+            let merged = Self.mergeMessages(
                 existing: existing,
                 fetched: chronological
             )
+            recordNewMessagesMarker(for: channelID, messages: merged)
+            messagesByChannel[channelID] = merged
             messagesLoadedAt[channelID] = Date()
 
             if let latest = fetched.first ?? chronological.last {
@@ -611,6 +638,51 @@ final class DiscordSession: ObservableObject {
             }
             guard generation == connectGeneration else { return }
             messageErrors[channelID] = error.localizedDescription
+        }
+    }
+
+    /// The "New Messages" marker for a conversation that had unread messages
+    /// when it was opened, until the chat screen clears it.
+    func newMessagesMarker(for channelID: String) -> DiscordNewMessagesMarker? {
+        newMessagesMarkers[channelID]
+    }
+
+    func clearNewMessagesMarker(for channelID: String) {
+        pendingUnreadCounts[channelID] = nil
+        guard newMessagesMarkers[channelID] != nil else { return }
+        newMessagesMarkers[channelID] = nil
+    }
+
+    /// Remembers how many messages were unread when the chat was opened, in
+    /// case a live Gateway message marks the channel read before its history
+    /// has loaded and the divider position has been picked.
+    private func captureUnreadCount(for channelID: String) {
+        let count = DiscordUnreadStore.shared.unreadCount(for: channelID)
+        guard count > 0 else { return }
+        pendingUnreadCounts[channelID] = max(pendingUnreadCounts[channelID] ?? 0, count)
+    }
+
+    /// Picks where the "New Messages" divider belongs from the unread count
+    /// saved before the chat is marked read: the first of the newest unread
+    /// messages in the loaded history.
+    private func recordNewMessagesMarker(
+        for channelID: String,
+        messages: [DiscordMessage]
+    ) {
+        let unreadCount = max(
+            DiscordUnreadStore.shared.unreadCount(for: channelID),
+            pendingUnreadCounts[channelID] ?? 0
+        )
+        guard unreadCount > 0, !messages.isEmpty else { return }
+
+        let index = min(max(messages.count - unreadCount, 0), messages.count - 1)
+        let marker = DiscordNewMessagesMarker(
+            firstUnreadMessageID: messages[index].id,
+            unreadCount: unreadCount
+        )
+        pendingUnreadCounts[channelID] = nil
+        if newMessagesMarkers[channelID] != marker {
+            newMessagesMarkers[channelID] = marker
         }
     }
 
@@ -1724,6 +1796,7 @@ final class DiscordSession: ObservableObject {
     func setActiveChannel(_ conversation: DiscordConversation) {
         activeChannelID = conversation.id
         activeConversation = conversation
+        captureUnreadCount(for: conversation.id)
         clearDeliveredNotifications(for: conversation.id)
     }
 
@@ -1743,6 +1816,7 @@ final class DiscordSession: ObservableObject {
     }
 
     func clearActiveChannel(_ channelID: String) {
+        pendingUnreadCounts[channelID] = nil
         if activeChannelID == channelID {
             activeChannelID = nil
             activeConversation = nil

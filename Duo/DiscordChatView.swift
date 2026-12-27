@@ -35,11 +35,30 @@ struct DiscordChatView: View {
     @State private var profileTarget: DiscordProfileTarget?
     @State private var pinConfirmation: String?
     @State private var pinConfirmationToken = UUID()
+    @State private var hasScrolledToNewMessages = false
     @FocusState private var composerFocused: Bool
     @FocusState private var searchFocused: Bool
 
+    private static let newMessagesDividerScrollID = "uno.newMessagesDivider"
+
     private var messages: [DiscordMessage] {
         session.messages(for: conversation.id)
+    }
+
+    private var newMessagesDividerID: String? {
+        guard !isFiltering,
+              let marker = session.newMessagesMarker(for: conversation.id),
+              messages.contains(where: { $0.id == marker.firstUnreadMessageID }) else {
+            return nil
+        }
+        return marker.firstUnreadMessageID
+    }
+
+    private var scrollStateKey: DiscordChatScrollKey {
+        DiscordChatScrollKey(
+            lastMessageID: messages.last?.id,
+            newMessagesDividerID: newMessagesDividerID
+        )
     }
 
     private var searchQuery: String {
@@ -185,6 +204,7 @@ struct DiscordChatView: View {
         .onDisappear {
             voiceRecorder.cancel()
             session.clearActiveChannel(conversation.id)
+            session.clearNewMessagesMarker(for: conversation.id)
         }
         .onChange(of: editingTarget) { previous, current in
             guard previous != nil, current == nil else { return }
@@ -408,6 +428,11 @@ struct DiscordChatView: View {
                                 DiscordDateDivider(label: dayLabel)
                             }
 
+                            if item.message.id == newMessagesDividerID {
+                                DiscordNewMessagesDivider()
+                                    .id(Self.newMessagesDividerScrollID)
+                            }
+
                             DiscordMessageRow(
                                 message: item.message,
                                 showsHeader: item.showsHeader,
@@ -519,20 +544,47 @@ struct DiscordChatView: View {
                     showJumpToPresent = false
                 }
             }
-            .onChange(of: messages.last?.id) { _, newID in
-                guard let newID, !isFiltering else { return }
+            .onChange(of: scrollStateKey) { previous, current in
+                guard let newID = current.lastMessageID, !isFiltering else { return }
 
-                let lastIsOwn = messages.last?.author.id == session.user?.id
-
-                if !hasPositionedInitially || isNearBottom || lastIsOwn {
+                if !hasPositionedInitially {
                     hasPositionedInitially = true
                     showJumpToPresent = false
 
-                    withAnimation(.easeOut(duration: 0.2)) {
-                        proxy.scrollTo(newID, anchor: .bottom)
+                    if current.newMessagesDividerID != nil {
+                        scrollToNewMessages(using: proxy)
+                    } else {
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            proxy.scrollTo(newID, anchor: .bottom)
+                        }
                     }
-                } else {
-                    showJumpToPresent = true
+                    return
+                }
+
+                if current.lastMessageID != previous.lastMessageID {
+                    if current.newMessagesDividerID != nil, !hasScrolledToNewMessages {
+                        showJumpToPresent = false
+                        scrollToNewMessages(using: proxy)
+                        return
+                    }
+
+                    let lastIsOwn = messages.last?.author.id == session.user?.id
+
+                    if isNearBottom || lastIsOwn {
+                        showJumpToPresent = false
+
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            proxy.scrollTo(newID, anchor: .bottom)
+                        }
+                    } else {
+                        showJumpToPresent = true
+                    }
+                    return
+                }
+
+                if current.newMessagesDividerID != nil, !hasScrolledToNewMessages {
+                    showJumpToPresent = false
+                    scrollToNewMessages(using: proxy)
                 }
             }
             .onChange(of: composerFocused) { _, focused in
@@ -558,7 +610,11 @@ struct DiscordChatView: View {
                 }
             }
             .onAppear {
-                if let lastID = messages.last?.id {
+                if newMessagesDividerID != nil {
+                    hasPositionedInitially = true
+                    showJumpToPresent = false
+                    scrollToNewMessages(using: proxy)
+                } else if let lastID = messages.last?.id {
                     hasPositionedInitially = true
                     proxy.scrollTo(lastID, anchor: .bottom)
                 }
@@ -1353,6 +1409,22 @@ struct DiscordChatView: View {
         highlightMessage(messageID)
     }
 
+    /// Brings the New Messages divider into view once, when the chat opens on
+    /// a conversation that had unread messages.
+    private func scrollToNewMessages(using proxy: ScrollViewProxy) {
+        guard !hasScrolledToNewMessages, newMessagesDividerID != nil else { return }
+        hasScrolledToNewMessages = true
+
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 120_000_000)
+            guard newMessagesDividerID != nil else { return }
+
+            withAnimation(.easeOut(duration: 0.2)) {
+                proxy.scrollTo(Self.newMessagesDividerScrollID, anchor: .top)
+            }
+        }
+    }
+
     private func highlightMessage(_ messageID: String) {
         let token = UUID()
         highlightToken = token
@@ -1435,6 +1507,11 @@ private enum EmojiPickerTarget: Identifiable {
     }
 }
 
+private struct DiscordChatScrollKey: Equatable {
+    let lastMessageID: String?
+    let newMessagesDividerID: String?
+}
+
 private struct DiscordMessagePresentation: Identifiable {
     let message: DiscordMessage
     let showsHeader: Bool
@@ -1477,6 +1554,30 @@ private struct DiscordDateDivider: View {
         .padding(.horizontal, 16)
         .padding(.top, 14)
         .padding(.bottom, 4)
+    }
+}
+
+private struct DiscordNewMessagesDivider: View {
+    var body: some View {
+        HStack(spacing: 10) {
+            Rectangle()
+                .fill(DiscordTheme.danger)
+                .frame(height: 1)
+
+            Text("New Messages")
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(DiscordTheme.danger)
+                .fixedSize()
+
+            Rectangle()
+                .fill(DiscordTheme.danger)
+                .frame(height: 1)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 14)
+        .padding(.bottom, 4)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("New Messages")
     }
 }
 
