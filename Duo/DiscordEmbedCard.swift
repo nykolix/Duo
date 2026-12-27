@@ -9,6 +9,8 @@ struct DiscordEmbedCard: View {
     let revealedSpoilers: Set<String>
     let onRevealSpoiler: (String) -> Void
     let onOpenLink: (URL) -> Void
+    let channelName: (String) -> String?
+    let onOpenChannel: (String) -> Void
 
     @State private var savingURL: URL?
     @State private var saveNotice: String?
@@ -66,6 +68,8 @@ struct DiscordEmbedCard: View {
                                 onOpenLink: onOpenLink,
                                 fontSize: 14,
                                 textColor: DiscordTheme.muted,
+                                channelName: channelName,
+                                onOpenChannel: onOpenChannel,
                                 spoilerScope: spoilerScope,
                                 revealedSpoilers: revealedSpoilers,
                                 onRevealSpoiler: onRevealSpoiler

@@ -1052,6 +1052,10 @@ struct DiscordEventMetadata: Codable, Hashable {
 
 extension String {
     var discordSanitizedText: String {
+        discordSanitizedText(preservingChannelMentions: false)
+    }
+
+    func discordSanitizedText(preservingChannelMentions: Bool) -> String {
         var text = self
         text = text.replacingOccurrences(
             of: "<a?:([A-Za-z0-9_]+):\\d+>",
@@ -1068,11 +1072,13 @@ extension String {
             with: "@role",
             options: .regularExpression
         )
-        text = text.replacingOccurrences(
-            of: "<#\\d+>",
-            with: "#channel",
-            options: .regularExpression
-        )
+        if !preservingChannelMentions {
+            text = text.replacingOccurrences(
+                of: "<#\\d+>",
+                with: "#channel",
+                options: .regularExpression
+            )
+        }
         return text
     }
 

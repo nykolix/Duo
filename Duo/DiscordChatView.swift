@@ -970,6 +970,12 @@ struct DiscordChatView: View {
                                 onOpenLink: { url in
                                     openLink(url)
                                 },
+                                channelName: { channelID in
+                                    channelName(for: channelID)
+                                },
+                                onOpenChannel: { channelID in
+                                    openChannelMention(channelID)
+                                },
                                 revealedSpoilers: revealedSpoilers,
                                 onRevealSpoiler: { key in
                                     revealedSpoilers = revealedSpoilers.union([key])
@@ -2037,6 +2043,48 @@ struct DiscordChatView: View {
         }
     }
 
+    /// A loaded channel name for a `<#id>` mention in the current server.
+    private func channelName(for channelID: String) -> String? {
+        if channelID == conversation.id {
+            return conversation.title
+        }
+
+        guard let guildID = conversation.guildID else { return nil }
+
+        if let channel = session.loadedTextChannels(guildID: guildID)
+            .first(where: { $0.id == channelID }) {
+            return channel.title
+        }
+
+        for threads in session.activeThreadsByParent.values {
+            if let thread = threads.first(where: { $0.id == channelID }) {
+                let name = thread.name?
+                    .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                return name.isEmpty ? nil : name
+            }
+        }
+
+        return nil
+    }
+
+    /// Opens the channel referenced by a `<#id>` mention in chat.
+    private func openChannelMention(_ channelID: String) {
+        guard channelID != conversation.id else { return }
+        let guildID = conversation.guildID ?? "@me"
+
+        Task { @MainActor in
+            guard let target = await session.conversationForDiscordLink(
+                guildID: guildID,
+                channelID: channelID
+            ) else {
+                return
+            }
+
+            if target.id == conversation.id { return }
+            onOpenConversation(target)
+        }
+    }
+
     /// Opens a link from a message. Discord message links open the channel in
     /// Uno and jump to the message; anything else uses the in-app browser.
     private func openLink(_ url: URL) {
@@ -2530,6 +2578,8 @@ private struct DiscordMessageRow: View {
     let onCopyLink: () -> Void
     let onForward: () -> Void
     let onOpenLink: (URL) -> Void
+    let channelName: (String) -> String?
+    let onOpenChannel: (String) -> Void
     let revealedSpoilers: Set<String>
     let onRevealSpoiler: (String) -> Void
 
@@ -2605,6 +2655,8 @@ private struct DiscordMessageRow: View {
                     DiscordMessageText(
                         content: message.content,
                         onOpenLink: onOpenLink,
+                        channelName: channelName,
+                        onOpenChannel: onOpenChannel,
                         spoilerScope: message.id,
                         revealedSpoilers: revealedSpoilers,
                         onRevealSpoiler: onRevealSpoiler
@@ -2633,7 +2685,9 @@ private struct DiscordMessageRow: View {
                                     spoilerScope: "\(message.id)-embed-\(index)",
                                     revealedSpoilers: revealedSpoilers,
                                     onRevealSpoiler: onRevealSpoiler,
-                                    onOpenLink: onOpenLink
+                                    onOpenLink: onOpenLink,
+                                    channelName: channelName,
+                                    onOpenChannel: onOpenChannel
                                 )
                             }
                         }
@@ -3000,6 +3054,8 @@ struct DiscordMessageText: View {
     let onOpenLink: (URL) -> Void
     var fontSize: CGFloat = 16
     var textColor: Color = DiscordTheme.text
+    var channelName: ((String) -> String?)? = nil
+    var onOpenChannel: ((String) -> Void)? = nil
     var spoilerScope: String = ""
     var revealedSpoilers: Set<String> = []
     var onRevealSpoiler: ((String) -> Void)? = nil
@@ -3007,6 +3063,9 @@ struct DiscordMessageText: View {
     private static let spoilerPattern = try! NSRegularExpression(
         pattern: "\\|\\|(.+?)\\|\\|",
         options: [.dotMatchesLineSeparators]
+    )
+    private static let channelMentionPattern = try! NSRegularExpression(
+        pattern: "<#(\\d+)>"
     )
 
     var body: some View {
@@ -3033,6 +3092,12 @@ struct DiscordMessageText: View {
                 }
                 return .handled
             }
+            if scheme == "uno-channel" {
+                if let id = url.pathComponents.last, !id.isEmpty, id != "/" {
+                    onOpenChannel?(id)
+                }
+                return .handled
+            }
             if scheme == "http" || scheme == "https" {
                 onOpenLink(url)
                 return .handled
@@ -3050,7 +3115,7 @@ struct DiscordMessageText: View {
         )
 
         if matches.isEmpty {
-            return Self.attributedSegment(for: processed)
+            return Self.attributedSegment(for: processed, channelName: channelName)
         }
 
         var result = AttributedString()
@@ -3064,7 +3129,10 @@ struct DiscordMessageText: View {
 
             if cursor < matchRange.lowerBound {
                 let segment = String(processed[cursor..<matchRange.lowerBound])
-                if let attributed = Self.attributedSegment(for: segment) {
+                if let attributed = Self.attributedSegment(
+                    for: segment,
+                    channelName: channelName
+                ) {
                     result += attributed
                 }
             }
@@ -3074,7 +3142,10 @@ struct DiscordMessageText: View {
             let isRevealed = revealedSpoilers.contains(key) || onRevealSpoiler == nil
 
             if isRevealed {
-                if let attributed = Self.attributedSegment(for: inner) {
+                if let attributed = Self.attributedSegment(
+                    for: inner,
+                    channelName: channelName
+                ) {
                     result += attributed
                 } else {
                     result += AttributedString(inner)
@@ -3100,7 +3171,10 @@ struct DiscordMessageText: View {
 
         if cursor < processed.endIndex {
             let segment = String(processed[cursor...])
-            if let attributed = Self.attributedSegment(for: segment) {
+            if let attributed = Self.attributedSegment(
+                for: segment,
+                channelName: channelName
+            ) {
                 result += attributed
             }
         }
@@ -3108,9 +3182,58 @@ struct DiscordMessageText: View {
         return result
     }
 
-    private static func attributedSegment(for segment: String) -> AttributedString? {
+    private static func attributedSegment(
+        for segment: String,
+        channelName: ((String) -> String?)?
+    ) -> AttributedString? {
         guard !segment.isEmpty else { return AttributedString() }
 
+        let fullRange = NSRange(segment.startIndex..., in: segment)
+        let mentionMatches = channelMentionPattern.matches(
+            in: segment,
+            options: [],
+            range: fullRange
+        )
+
+        if mentionMatches.isEmpty {
+            return parseSegment(segment)
+        }
+
+        var prepared = ""
+        var mentions: [(token: String, id: String, name: String)] = []
+        var cursor = segment.startIndex
+        var index = 0
+
+        for match in mentionMatches {
+            guard let matchRange = Range(match.range, in: segment),
+                  let idRange = Range(match.range(at: 1), in: segment) else {
+                continue
+            }
+
+            prepared += segment[cursor..<matchRange.lowerBound]
+
+            let channelID = String(segment[idRange])
+            let token = "\u{E000}\(index)\u{E001}"
+            let resolved = (channelName?(channelID) ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let displayName = "#\(resolved.isEmpty ? "channel" : resolved)"
+            mentions.append((token, channelID, displayName))
+            prepared += token
+
+            cursor = matchRange.upperBound
+            index += 1
+        }
+
+        prepared += segment[cursor...]
+
+        var attributed = parseSegment(prepared)
+        for mention in mentions {
+            replaceChannelMention(mention, in: &attributed)
+        }
+        return attributed
+    }
+
+    private static func parseSegment(_ segment: String) -> AttributedString {
         var attributed: AttributedString
         if let markdown = try? AttributedString(
             markdown: segment,
@@ -3127,8 +3250,44 @@ struct DiscordMessageText: View {
         return attributed
     }
 
+    private static func replaceChannelMention(
+        _ mention: (token: String, id: String, name: String),
+        in attributed: inout AttributedString
+    ) {
+        let plain = String(attributed.characters)
+        guard let tokenRange = plain.range(of: mention.token) else { return }
+
+        let startOffset = plain.distance(
+            from: plain.startIndex,
+            to: tokenRange.lowerBound
+        )
+        let endOffset = plain.distance(
+            from: plain.startIndex,
+            to: tokenRange.upperBound
+        )
+        let characters = attributed.characters
+        guard let start = characters.index(
+            characters.startIndex,
+            offsetBy: startOffset,
+            limitedBy: characters.endIndex
+        ),
+              let end = characters.index(
+                  characters.startIndex,
+                  offsetBy: endOffset,
+                  limitedBy: characters.endIndex
+              ) else {
+            return
+        }
+
+        var replacement = AttributedString(mention.name)
+        if let url = URL(string: "uno-channel://open/\(mention.id)") {
+            replacement.link = url
+        }
+        attributed.replaceSubrange(start..<end, with: replacement)
+    }
+
     private static func process(_ content: String) -> String {
-        content.discordSanitizedText
+        content.discordSanitizedText(preservingChannelMentions: true)
     }
 
     private static func linkifyBareURLs(in attributed: inout AttributedString) {
