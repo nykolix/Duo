@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct DiscordRootView: View {
     @StateObject private var session = DiscordSession()
@@ -27,7 +28,17 @@ struct DiscordRootView: View {
         }
         .preferredColorScheme(DiscordTheme.preferredColorScheme)
         .task {
-            await session.restoreIfNeeded()
+            // A background app refresh can launch Uno while it is off screen.
+            // Only the REST refresh should run then: connecting the Gateway
+            // would show the account as online on the phone.
+            let launchedInBackground = UIApplication.shared.applicationState == .background
+
+            await session.restoreIfNeeded(connectGateway: !launchedInBackground)
+
+            if launchedInBackground {
+                session.setApplicationActive(false)
+                return
+            }
 
             if session.user != nil {
                 session.startLiveGatewayIfNeeded()
