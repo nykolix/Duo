@@ -1894,7 +1894,7 @@ private struct DiscordAccountSheet: View {
                                 .font(.system(size: 15, weight: .semibold))
                                 .foregroundStyle(DiscordTheme.text)
 
-                            TextField("Roblox username", text: $robloxUsername)
+                            TextField("Roblox username (optional)", text: $robloxUsername)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
                                 .font(.system(size: 13))
@@ -1911,6 +1911,8 @@ private struct DiscordAccountSheet: View {
                                 .onChange(of: robloxUsername) { _, _ in
                                     DiscordRobloxPresence.shared.scheduleRefresh()
                                 }
+
+                            DiscordRobloxPresenceStatusText()
                         }
                     }
                     .padding(.horizontal, 14)
@@ -1922,6 +1924,9 @@ private struct DiscordAccountSheet: View {
                     .overlay {
                         RoundedRectangle(cornerRadius: 14, style: .continuous)
                             .stroke(Color.white.opacity(0.04), lineWidth: 1)
+                    }
+                    .onAppear {
+                        DiscordRobloxPresence.shared.refreshNow()
                     }
 
                     VStack(spacing: 0) {
@@ -2118,6 +2123,19 @@ private struct DiscordSpotifyConnectRow: View {
             return "Add your Spotify Client ID first, then connect with Spotify."
         }
         return "Sign in to Spotify so Uno can read the song you’re playing."
+    }
+}
+
+private struct DiscordRobloxPresenceStatusText: View {
+    @ObservedObject private var roblox = DiscordRobloxPresence.shared
+
+    var body: some View {
+        if !roblox.status.isEmpty {
+            Text(roblox.status)
+                .font(.system(size: 11))
+                .foregroundStyle(DiscordTheme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 }
 
