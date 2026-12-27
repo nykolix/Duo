@@ -31,6 +31,7 @@ struct DiscordPhotoViewerView: View {
     @State private var horizontalDragOffset: CGFloat = 0
     @State private var isSaving = false
     @State private var isPreparingShare = false
+    @State private var isCopying = false
     @State private var shareItem: DiscordSharePhotoItem?
     @State private var saveNotice: String?
     @State private var saveNoticeToken = UUID()
@@ -167,6 +168,29 @@ struct DiscordPhotoViewerView: View {
                     .buttonStyle(.plain)
                     .disabled(isPreparingShare)
                     .accessibilityLabel("Share photo")
+
+                    Button {
+                        copyPhoto()
+                    } label: {
+                        Group {
+                            if isCopying {
+                                ProgressView()
+                                    .tint(.white)
+                            } else {
+                                Image(systemName: "doc.on.doc")
+                                    .font(.system(size: 15, weight: .bold))
+                                    .foregroundStyle(.white)
+                            }
+                        }
+                        .frame(width: 38, height: 38)
+                        .background(
+                            Color.black.opacity(0.45),
+                            in: Circle()
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isCopying)
+                    .accessibilityLabel("Copy image")
 
                     Button {
                         savePhoto()
@@ -348,6 +372,36 @@ struct DiscordPhotoViewerView: View {
             } catch {
                 isPreparingShare = false
                 showSaveError("Couldn’t share this photo.")
+            }
+        }
+    }
+
+    private func copyPhoto() {
+        guard !isCopying else { return }
+        guard let photo = currentPhoto else { return }
+        let url = photo.url
+
+        isCopying = true
+        saveNotice = nil
+        saveError = nil
+
+        Task { @MainActor in
+            do {
+                let (data, response) = try await URLSession.shared.data(from: url)
+                if let http = response as? HTTPURLResponse,
+                   !(200..<300).contains(http.statusCode) {
+                    throw URLError(.badServerResponse)
+                }
+                guard let image = UIImage(data: data) else {
+                    throw URLError(.cannotDecodeContentData)
+                }
+
+                UIPasteboard.general.image = image
+                isCopying = false
+                showSaveNotice("Image copied")
+            } catch {
+                isCopying = false
+                showSaveError("Couldn’t copy this photo.")
             }
         }
     }
