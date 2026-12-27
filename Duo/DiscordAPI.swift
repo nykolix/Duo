@@ -224,6 +224,12 @@ final class DiscordAPIClient: @unchecked Sendable {
         try await request("guilds/\(guildID)/roles")
     }
 
+    /// Loads the custom emojis available in a server.
+    func guildEmojis(guildID: String) async throws -> [DiscordEmoji] {
+        let escaped = try encodePathComponent(guildID)
+        return try await request("guilds/\(escaped)/emojis")
+    }
+
     func guildMembers(
         guildID: String,
         after: String? = nil,

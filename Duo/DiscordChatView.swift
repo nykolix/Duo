@@ -259,10 +259,12 @@ struct DiscordChatView: View {
         }
         .sheet(item: $emojiTarget) { target in
             DiscordEmojiPickerView(
+                session: session,
+                guildID: conversation.guildID,
                 title: target.title,
                 allowsCustomEmoji: target.allowsCustomEmoji
-            ) { emoji in
-                selectEmoji(emoji, for: target)
+            ) { picked in
+                selectEmoji(picked, for: target)
             }
         }
         .sheet(isPresented: $showPinnedMessages) {
@@ -1835,23 +1837,24 @@ struct DiscordChatView: View {
         }
     }
 
-    private func selectEmoji(_ emoji: String, for target: EmojiPickerTarget) {
+    private func selectEmoji(_ picked: DiscordPickedEmoji, for target: EmojiPickerTarget) {
         emojiTarget = nil
 
         switch target {
         case .reaction(let message):
             Task { @MainActor in
                 _ = await session.toggleReaction(
-                    emoji,
+                    picked.value,
                     on: message,
                     in: conversation
                 )
             }
         case .composer:
+            let text = picked.messageText
             if draft.isEmpty {
-                draft = emoji
+                draft = text
             } else {
-                draft += emoji
+                draft += text
             }
         }
     }

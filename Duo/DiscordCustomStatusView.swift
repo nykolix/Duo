@@ -88,8 +88,12 @@ struct DiscordCustomStatusSheet: View {
         .presentationDragIndicator(.visible)
         .presentationBackground(DiscordTheme.sidebar)
         .sheet(isPresented: $showEmojiPicker) {
-            DiscordEmojiPickerView(title: "Status Emoji") { picked in
-                emoji = picked
+            DiscordEmojiPickerView(
+                session: session,
+                guildID: session.selectedGuildID,
+                title: "Status Emoji"
+            ) { picked in
+                emoji = picked.value
                 showEmojiPicker = false
             }
         }

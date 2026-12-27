@@ -371,6 +371,20 @@ struct DiscordChannel: Codable, Identifiable, Hashable {
 struct DiscordEmoji: Codable, Hashable {
     let id: String?
     let name: String?
+    let animated: Bool?
+    let available: Bool?
+
+    init(
+        id: String?,
+        name: String?,
+        animated: Bool? = nil,
+        available: Bool? = nil
+    ) {
+        self.id = id
+        self.name = name
+        self.animated = animated
+        self.available = available
+    }
 
     var display: String {
         name ?? "?"
@@ -385,7 +399,8 @@ struct DiscordEmoji: Codable, Hashable {
 
     var imageURL: URL? {
         guard let id, !id.isEmpty else { return nil }
-        return URL(string: "https://cdn.discordapp.com/emojis/\(id).png?size=48")
+        let ext = animated == true ? "gif" : "png"
+        return URL(string: "https://cdn.discordapp.com/emojis/\(id).\(ext)?size=48")
     }
 }
 

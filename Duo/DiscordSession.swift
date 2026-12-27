@@ -1344,6 +1344,32 @@ final class DiscordSession: ObservableObject {
         liveGateway?.subscribeToPresence(guildID: guildID, userIDs: userIDs)
     }
 
+    /// Loads the custom emojis available in a server, sorted by name.
+    func guildEmojis(guildID: String) async throws -> [DiscordEmoji] {
+        guard let client else {
+            throw DiscordSessionError.notConnected
+        }
+
+        let generation = connectGeneration
+        let emojis = try await client.guildEmojis(guildID: guildID)
+        guard generation == connectGeneration, self.client != nil else {
+            throw DiscordSessionError.notConnected
+        }
+
+        return emojis
+            .filter { emoji in
+                guard let id = emoji.id, !id.isEmpty,
+                      let name = emoji.name, !name.isEmpty else {
+                    return false
+                }
+                return emoji.available != false
+            }
+            .sorted { lhs, rhs in
+                (lhs.name ?? "").localizedCaseInsensitiveCompare(rhs.name ?? "")
+                    == .orderedAscending
+            }
+    }
+
     /// Starts a thread on a message and returns the conversation for it.
     func createThread(
         from message: DiscordMessage,

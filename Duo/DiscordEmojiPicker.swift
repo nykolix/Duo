@@ -43,6 +43,11 @@ private func discordCustomEmojiParts(_ value: String) -> (name: String, id: Stri
     return (name, id)
 }
 
+struct DiscordPickedEmoji {
+    let value: String
+    let messageText: String
+}
+
 private struct DiscordRecentEmojiLabel: View {
     let emoji: String
 
@@ -81,22 +86,31 @@ private struct DiscordEmojiChoice: Identifiable {
 }
 
 struct DiscordEmojiPickerView: View {
+    @ObservedObject private var session: DiscordSession
+    let guildID: String?
     let title: String
     let allowsCustomEmoji: Bool
-    let onSelect: (String) -> Void
+    let onSelect: (DiscordPickedEmoji) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var theme = DiscordThemeManager.shared
     @State private var query = ""
     @State private var customEmoji = ""
     @State private var recentEmojis: [String] = DiscordRecentEmojiStore.load()
+    @State private var serverEmojis: [DiscordEmoji] = []
+    @State private var isLoadingServerEmojis = false
+    @State private var serverEmojiError: String?
     @FocusState private var searchFocused: Bool
 
     init(
+        session: DiscordSession,
+        guildID: String? = nil,
         title: String = "Add Reaction",
         allowsCustomEmoji: Bool = true,
-        onSelect: @escaping (String) -> Void
+        onSelect: @escaping (DiscordPickedEmoji) -> Void
     ) {
+        _session = ObservedObject(wrappedValue: session)
+        self.guildID = guildID
         self.title = title
         self.allowsCustomEmoji = allowsCustomEmoji
         self.onSelect = onSelect
@@ -166,6 +180,120 @@ struct DiscordEmojiPickerView: View {
         }
     }
 
+    private var filteredServerEmojis: [DiscordEmoji] {
+        guard let guildID, !guildID.isEmpty else { return [] }
+        guard !trimmedQuery.isEmpty else { return serverEmojis }
+
+        let lowered = trimmedQuery.lowercased()
+        return serverEmojis.filter { emoji in
+            (emoji.name ?? "").lowercased().contains(lowered)
+        }
+    }
+
+    private var shouldShowServerEmojiSection: Bool {
+        guard let guildID, !guildID.isEmpty else { return false }
+        if isLoadingServerEmojis || serverEmojiError != nil { return true }
+        return !filteredServerEmojis.isEmpty
+    }
+
+    @MainActor
+    private func loadServerEmojis() async {
+        guard let guildID, !guildID.isEmpty else {
+            serverEmojis = []
+            isLoadingServerEmojis = false
+            serverEmojiError = nil
+            return
+        }
+
+        isLoadingServerEmojis = true
+        serverEmojiError = nil
+
+        do {
+            serverEmojis = try await session.guildEmojis(guildID: guildID)
+        } catch {
+            serverEmojis = []
+            serverEmojiError = "Couldn’t load server emojis."
+        }
+
+        isLoadingServerEmojis = false
+    }
+
+    private var serverEmojisSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Server Emojis")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(DiscordTheme.muted)
+
+            if isLoadingServerEmojis, serverEmojis.isEmpty {
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .tint(DiscordTheme.accent)
+
+                    Text("Loading server emojis…")
+                        .font(.system(size: 13))
+                        .foregroundStyle(DiscordTheme.muted)
+                }
+            } else if let serverEmojiError, serverEmojis.isEmpty {
+                HStack(spacing: 8) {
+                    Text(serverEmojiError)
+                        .font(.system(size: 13))
+                        .foregroundStyle(DiscordTheme.muted)
+
+                    Spacer(minLength: 0)
+
+                    Button("Retry") {
+                        Task {
+                            await loadServerEmojis()
+                        }
+                    }
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(DiscordTheme.accent)
+                    .buttonStyle(.plain)
+                }
+            } else {
+                LazyVGrid(columns: columns, spacing: 6) {
+                    ForEach(filteredServerEmojis, id: \.apiValue) { emoji in
+                        serverEmojiButton(emoji)
+                    }
+                }
+            }
+        }
+    }
+
+    private func serverEmojiButton(_ emoji: DiscordEmoji) -> some View {
+        Button {
+            chooseServerEmoji(emoji)
+        } label: {
+            Group {
+                if let url = emoji.imageURL {
+                    AsyncImage(url: url) { phase in
+                        if let image = phase.image {
+                            image
+                                .resizable()
+                                .scaledToFit()
+                        } else {
+                            serverEmojiFallback(emoji)
+                        }
+                    }
+                } else {
+                    serverEmojiFallback(emoji)
+                }
+            }
+            .frame(width: 32, height: 32)
+            .frame(width: 42, height: 42)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Server emoji \(emoji.display)")
+    }
+
+    private func serverEmojiFallback(_ emoji: DiscordEmoji) -> some View {
+        Text(emoji.display)
+            .font(.system(size: 11, weight: .semibold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.4)
+    }
+
     private let columns = Array(
         repeating: GridItem(.flexible(), spacing: 6),
         count: 7
@@ -217,7 +345,42 @@ struct DiscordEmojiPickerView: View {
     private func chooseEmoji(_ emoji: String) {
         recentEmojis = DiscordRecentEmojiStore.recording(emoji, in: recentEmojis)
         DiscordRecentEmojiStore.save(recentEmojis)
-        onSelect(emoji)
+        onSelect(pickedEmoji(for: emoji))
+    }
+
+    private func chooseServerEmoji(_ emoji: DiscordEmoji) {
+        let value = emoji.apiValue
+        guard !value.isEmpty else { return }
+
+        recentEmojis = DiscordRecentEmojiStore.recording(value, in: recentEmojis)
+        DiscordRecentEmojiStore.save(recentEmojis)
+        onSelect(
+            DiscordPickedEmoji(
+                value: value,
+                messageText: Self.messageText(for: emoji)
+            )
+        )
+    }
+
+    private func pickedEmoji(for value: String) -> DiscordPickedEmoji {
+        if let custom = discordCustomEmojiParts(value) {
+            let known = serverEmojis.first(where: { $0.id == custom.id })
+            let emoji = known ?? DiscordEmoji(id: custom.id, name: custom.name)
+            return DiscordPickedEmoji(
+                value: value,
+                messageText: Self.messageText(for: emoji)
+            )
+        }
+        return DiscordPickedEmoji(value: value, messageText: value)
+    }
+
+    private static func messageText(for emoji: DiscordEmoji) -> String {
+        guard let id = emoji.id, !id.isEmpty,
+              let name = emoji.name, !name.isEmpty else {
+            return emoji.apiValue
+        }
+        let prefix = emoji.animated == true ? "a" : ""
+        return "<\(prefix):\(name):\(id)>"
     }
 
     private func removeRecentEmoji(_ emoji: String) {
@@ -269,13 +432,11 @@ struct DiscordEmojiPickerView: View {
                         recentEmojiSection
                     }
 
-                    if filteredChoices.isEmpty {
-                        Text("No emojis found.")
-                            .font(.subheadline)
-                            .foregroundStyle(DiscordTheme.muted)
-                            .frame(maxWidth: .infinity)
-                            .padding(.top, 24)
-                    } else {
+                    if shouldShowServerEmojiSection {
+                        serverEmojisSection
+                    }
+
+                    if !filteredChoices.isEmpty {
                         LazyVGrid(columns: columns, spacing: 6) {
                             ForEach(filteredChoices) { choice in
                                 Button {
@@ -290,6 +451,14 @@ struct DiscordEmojiPickerView: View {
                                 .accessibilityLabel(choice.keywords)
                             }
                         }
+                    } else if filteredServerEmojis.isEmpty &&
+                                !isLoadingServerEmojis &&
+                                serverEmojiError == nil {
+                        Text("No emojis found.")
+                            .font(.subheadline)
+                            .foregroundStyle(DiscordTheme.muted)
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 24)
                     }
 
                     if allowsCustomEmoji {
@@ -357,5 +526,8 @@ struct DiscordEmojiPickerView: View {
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .preferredColorScheme(DiscordTheme.preferredColorScheme)
+        .task(id: guildID) {
+            await loadServerEmojis()
+        }
     }
 }
