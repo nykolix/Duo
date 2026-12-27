@@ -30,6 +30,8 @@ struct DiscordPhotoViewerView: View {
     @State private var lastOffset: CGSize = .zero
     @State private var horizontalDragOffset: CGFloat = 0
     @State private var isSaving = false
+    @State private var isPreparingShare = false
+    @State private var shareItem: DiscordSharePhotoItem?
     @State private var saveNotice: String?
     @State private var saveNoticeToken = UUID()
     @State private var saveError: String?
@@ -144,6 +146,29 @@ struct DiscordPhotoViewerView: View {
                     Spacer(minLength: 0)
 
                     Button {
+                        sharePhoto()
+                    } label: {
+                        Group {
+                            if isPreparingShare {
+                                ProgressView()
+                                    .tint(.white)
+                            } else {
+                                Image(systemName: "square.and.arrow.up")
+                                    .font(.system(size: 15, weight: .bold))
+                                    .foregroundStyle(.white)
+                            }
+                        }
+                        .frame(width: 38, height: 38)
+                        .background(
+                            Color.black.opacity(0.45),
+                            in: Circle()
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isPreparingShare)
+                    .accessibilityLabel("Share photo")
+
+                    Button {
                         savePhoto()
                     } label: {
                         Group {
@@ -193,6 +218,9 @@ struct DiscordPhotoViewerView: View {
         }
         .preferredColorScheme(.dark)
         .statusBarHidden(false)
+        .sheet(item: $shareItem) { item in
+            DiscordPhotoShareSheet(image: item.image)
+        }
     }
 
     private func noticePill(
@@ -293,6 +321,35 @@ struct DiscordPhotoViewerView: View {
         lastScale = 1
         offset = .zero
         lastOffset = .zero
+    }
+
+    private func sharePhoto() {
+        guard !isPreparingShare else { return }
+        guard let photo = currentPhoto else { return }
+        let url = photo.url
+
+        isPreparingShare = true
+        saveNotice = nil
+        saveError = nil
+
+        Task { @MainActor in
+            do {
+                let (data, response) = try await URLSession.shared.data(from: url)
+                if let http = response as? HTTPURLResponse,
+                   !(200..<300).contains(http.statusCode) {
+                    throw URLError(.badServerResponse)
+                }
+                guard let image = UIImage(data: data) else {
+                    throw URLError(.cannotDecodeContentData)
+                }
+
+                isPreparingShare = false
+                shareItem = DiscordSharePhotoItem(image: image)
+            } catch {
+                isPreparingShare = false
+                showSaveError("Couldn’t share this photo.")
+            }
+        }
     }
 
     private func savePhoto() {
@@ -423,4 +480,25 @@ struct DiscordPhotoViewerView: View {
             height: min(max(candidate.height, -maxY), maxY)
         )
     }
+}
+
+private struct DiscordSharePhotoItem: Identifiable {
+    let id = UUID()
+    let image: UIImage
+}
+
+private struct DiscordPhotoShareSheet: UIViewControllerRepresentable {
+    let image: UIImage
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(
+            activityItems: [image],
+            applicationActivities: nil
+        )
+    }
+
+    func updateUIViewController(
+        _ controller: UIActivityViewController,
+        context: Context
+    ) {}
 }
