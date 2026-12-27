@@ -50,6 +50,7 @@ struct DiscordChatView: View {
     @State private var mentionMembers: [DiscordGuildMember] = []
     @State private var guildRolesByID: [String: DiscordRole] = [:]
     @State private var roleColorsByUserID: [String: Color] = [:]
+    @State private var showMediaGallery = false
     @State private var hasScrolledToNewMessages = false
     @FocusState private var composerFocused: Bool
     @FocusState private var searchFocused: Bool
@@ -224,6 +225,15 @@ struct DiscordChatView: View {
                 }
 
                 Button {
+                    showMediaGallery = true
+                } label: {
+                    Image(systemName: "photo.on.rectangle")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(DiscordTheme.muted)
+                }
+                .accessibilityLabel("Media")
+
+                Button {
                     if isSearching {
                         closeSearch()
                     } else {
@@ -295,6 +305,12 @@ struct DiscordChatView: View {
                     onOpenThread: onOpenConversation
                 )
             }
+        }
+        .sheet(isPresented: $showMediaGallery) {
+            DiscordMediaGalleryView(
+                session: session,
+                channelID: conversation.id
+            )
         }
         .sheet(isPresented: $showMemberList) {
             if let guildID = conversation.guildID {
