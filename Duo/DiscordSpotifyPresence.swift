@@ -28,11 +28,12 @@ final class DiscordSpotifyPresence {
     }
 
     func setPreferredStatus(_ status: String) {
-        guard !isFrozen else { return }
         guard preferredStatus != status else { return }
         preferredStatus = status
         lastSignature = nil
-        pushPresence()
+        if !isFrozen {
+            pushPresence()
+        }
     }
 
     /// The activity list sent with every presence update: the custom status

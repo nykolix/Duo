@@ -92,6 +92,8 @@ final class DiscordRobloxPresence: ObservableObject {
 
     private var timer: Timer?
     private var refreshTask: Task<Void, Never>?
+    private var pollTask: Task<Void, Never>?
+    private var pollGeneration = 0
     private var isPolling = false
     private var csrfToken: String?
     private var lookupKey: String?
@@ -141,6 +143,9 @@ final class DiscordRobloxPresence: ObservableObject {
         timer = nil
         refreshTask?.cancel()
         refreshTask = nil
+        pollGeneration += 1
+        pollTask?.cancel()
+        pollTask = nil
         isPolling = false
         clearActivity()
         setStatus("")
@@ -187,6 +192,10 @@ final class DiscordRobloxPresence: ObservableObject {
             lookupKey = nil
             resolvedUserID = nil
             resolvedUsername = nil
+            pollGeneration += 1
+            pollTask?.cancel()
+            pollTask = nil
+            isPolling = false
             clearActivity()
             setStatus("Add your Roblox cookie in API keys.")
             return
@@ -203,16 +212,25 @@ final class DiscordRobloxPresence: ObservableObject {
         }
 
         isPolling = true
-        Task { @MainActor [weak self] in
+        pollGeneration += 1
+        let generation = pollGeneration
+        pollTask = Task { @MainActor [weak self] in
             guard let self else { return }
-            defer { self.isPolling = false }
+            defer {
+                if self.pollGeneration == generation {
+                    self.isPolling = false
+                    self.pollTask = nil
+                }
+            }
 
             do {
                 let account = try await self.resolveAccount(username: name, cookie: cookie)
+                guard self.pollGeneration == generation else { return }
                 let presences = try await self.fetchPresences(
                     userIDs: [account.id],
                     cookie: cookie
                 )
+                guard self.pollGeneration == generation else { return }
                 let presence = presences.first(where: { $0.userID == account.id })
                     ?? RobloxPresence(
                         userID: account.id,
@@ -229,6 +247,7 @@ final class DiscordRobloxPresence: ObservableObject {
                     accountID: account.id,
                     cookie: cookie
                 )
+                guard self.pollGeneration == generation else { return }
                 let artwork = await self.resolveArtwork(
                     presence: presence,
                     context: context,
@@ -236,6 +255,7 @@ final class DiscordRobloxPresence: ObservableObject {
                     accountName: account.name,
                     cookie: cookie
                 )
+                guard self.pollGeneration == generation else { return }
                 self.apply(
                     presence,
                     context: context,
@@ -244,12 +264,14 @@ final class DiscordRobloxPresence: ObservableObject {
                     accountName: account.name
                 )
             } catch let error as PresenceError {
+                guard self.pollGeneration == generation else { return }
                 if case .invalidCookie = error {
                     self.clearActivity()
                 }
                 self.setStatus(error.errorDescription ?? "Couldn't load Roblox presence.")
             } catch {
                 // Keep the last presence through transient Roblox API errors.
+                guard self.pollGeneration == generation else { return }
                 self.setStatus("Couldn't load Roblox presence.")
             }
         }

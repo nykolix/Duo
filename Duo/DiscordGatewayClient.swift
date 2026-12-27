@@ -19,6 +19,7 @@ final class DiscordGatewayClient {
     private var shouldRun = false
     private var reconnectAttempt = 0
     private var connectStartedAt: Date?
+    private var lastReceiveAt = Date()
     private var connectionPhase = "none"
 
     private(set) var isReady = false
@@ -55,6 +56,14 @@ final class DiscordGatewayClient {
 
     func start() {
         shouldRun = true
+
+        if socket != nil, isReady, !isConnecting {
+            let staleAfter = max(90, heartbeatInterval * 2.5)
+            if Date().timeIntervalSince(lastReceiveAt) > staleAfter {
+                reconnect(reason: "stale connection")
+                return
+            }
+        }
 
         if socket != nil || isConnecting {
             return
@@ -95,6 +104,7 @@ final class DiscordGatewayClient {
         setReady(false)
         awaitingHeartbeatAck = false
         connectStartedAt = Date()
+        lastReceiveAt = Date()
         connectionPhase = "opening"
         onStatusChange?("Connecting…")
 
@@ -118,7 +128,6 @@ final class DiscordGatewayClient {
         socket.maximumMessageSize = 64 * 1024 * 1024
         self.socket = socket
         socket.resume()
-        socket.maximumMessageSize = 64 * 1024 * 1024
 
         let socketForLoop = socket
 
@@ -156,6 +165,7 @@ final class DiscordGatewayClient {
             do {
                 let message = try await socket.receive()
                 guard self.socket === socket else { return }
+                self.lastReceiveAt = Date()
 
                 let data: Data
 
@@ -172,7 +182,7 @@ final class DiscordGatewayClient {
                     continue
                 }
 
-                await handlePayload(payload)
+                await handlePayload(payload, socket: socket)
             } catch {
                 guard self.socket === socket else { return }
                 self.handleSocketClosed(detail: self.closeDescription(error: error))
@@ -181,7 +191,10 @@ final class DiscordGatewayClient {
         }
     }
 
-    private func handlePayload(_ payload: [String: Any]) async {
+    private func handlePayload(
+        _ payload: [String: Any],
+        socket: URLSessionWebSocketTask
+    ) async {
         if let incomingSequence = payload["s"] as? Int {
             sequence = incomingSequence
         }
@@ -214,6 +227,7 @@ final class DiscordGatewayClient {
                 onStatusChange?("Identifying…")
                 await sendIdentify()
             }
+            startReadyTimeout(for: socket)
 
         case 11:
             awaitingHeartbeatAck = false
@@ -275,6 +289,8 @@ final class DiscordGatewayClient {
         case "RESUMED":
             reconnectAttempt = 0
             isConnecting = false
+            connectionTimeoutTask?.cancel()
+            connectionTimeoutTask = nil
             connectionPhase = "ready"
             setReady(true)
             onStatusChange?("Ready (resumed)")
@@ -426,6 +442,21 @@ final class DiscordGatewayClient {
             "op": 2,
             "d": data
         ])
+    }
+
+    /// Restarts the connection when the session is neither READY nor RESUMED
+    /// within a reasonable time, instead of sitting on a half-open Gateway.
+    private func startReadyTimeout(for socket: URLSessionWebSocketTask) {
+        connectionTimeoutTask?.cancel()
+        connectionTimeoutTask = Task { [weak self, socket] in
+            try? await Task.sleep(nanoseconds: 30_000_000_000)
+
+            guard !Task.isCancelled, let self else { return }
+            guard self.socket === socket, !self.isReady else { return }
+
+            self.onStatusChange?("Connection timed out; retrying…")
+            self.reconnect(reason: "ready timeout")
+        }
     }
 
     private func sendHeartbeat() async {

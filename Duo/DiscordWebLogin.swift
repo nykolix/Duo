@@ -22,6 +22,7 @@ final class DiscordWebLoginModel: NSObject, ObservableObject, WKNavigationDelega
     private var capturedSuper: [String: Any]?
     private var hasDelivered = false
     private var pendingDelivery = false
+    private var isAttached = false
 
     override init() {
         let controller = WKUserContentController()
@@ -44,9 +45,7 @@ final class DiscordWebLoginModel: NSObject, ObservableObject, WKNavigationDelega
 
         super.init()
 
-        controller.add(self, name: "unoAuth")
-        webView.navigationDelegate = self
-        webView.uiDelegate = self
+        attach()
         webView.allowsBackForwardNavigationGestures = true
         webView.scrollView.keyboardDismissMode = .interactive
 
@@ -98,6 +97,30 @@ final class DiscordWebLoginModel: NSObject, ObservableObject, WKNavigationDelega
     func goBack() {
         guard webView.canGoBack else { return }
         webView.goBack()
+    }
+
+    /// Connects the model to the WebView while the login sheet is on screen.
+    func attach() {
+        guard !isAttached else { return }
+        isAttached = true
+        webView.configuration.userContentController.add(self, name: "unoAuth")
+        webView.navigationDelegate = self
+        webView.uiDelegate = self
+    }
+
+    /// Breaks the WebView -> content controller -> model retain cycle and stops
+    /// the page when the login sheet goes away, so each visit's WebView and web
+    /// process can be freed.
+    func shutdown() {
+        guard isAttached else { return }
+        isAttached = false
+        onToken = nil
+        onPasskey = nil
+        webView.stopLoading()
+        webView.navigationDelegate = nil
+        webView.uiDelegate = nil
+        webView.configuration.userContentController
+            .removeScriptMessageHandler(forName: "unoAuth")
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -416,6 +439,7 @@ struct DiscordWebLoginSheet: View {
                 }
             }
             .onAppear {
+                model.attach()
                 model.onToken = { token, superProperties in
                     handleToken(token, superProperties)
                 }
@@ -424,8 +448,7 @@ struct DiscordWebLoginSheet: View {
                 }
             }
             .onDisappear {
-                model.onToken = nil
-                model.onPasskey = nil
+                model.shutdown()
             }
         }
         .presentationDetents([.large])

@@ -281,6 +281,7 @@ final class DiscordSession: ObservableObject {
         self.hasChosenStatus = false
         self.gatewayReady = false
         self.presenceActivity = nil
+        self.readActionError = nil
         self.clearAllTyping()
         self.voiceStates = [:]
 
@@ -366,7 +367,9 @@ final class DiscordSession: ObservableObject {
         hasChosenStatus = false
         gatewayReady = false
         presenceActivity = nil
+        readActionError = nil
         clearAllTyping()
+        voiceStates = [:]
         DiscordSpotifyPresence.shared.setPreferredStatus(DiscordPresenceStatus.online.gatewayValue)
         DiscordRobloxPresence.shared.stop()
 
@@ -447,17 +450,20 @@ final class DiscordSession: ObservableObject {
     func loadGuildChannels(id: String) async {
         guard let client, selectedGuildID == id else { return }
 
+        let generation = connectGeneration
         isLoadingChannels = true
         channelError = nil
         defer {
-            if selectedGuildID == id {
+            if selectedGuildID == id, generation == connectGeneration {
                 isLoadingChannels = false
             }
         }
 
         do {
             let channels = try await client.guildChannels(guildID: id)
-            guard selectedGuildID == id else { return }
+            guard selectedGuildID == id, generation == connectGeneration else {
+                return
+            }
 
             let unreadStore = DiscordUnreadStore.shared
             for channel in channels {
@@ -478,7 +484,9 @@ final class DiscordSession: ObservableObject {
             if let urlError = error as? URLError, urlError.code == .cancelled {
                 return
             }
-            guard selectedGuildID == id else { return }
+            guard selectedGuildID == id, generation == connectGeneration else {
+                return
+            }
             channelError = error.localizedDescription
         }
     }
@@ -558,13 +566,18 @@ final class DiscordSession: ObservableObject {
 
         guard !loadingMessageIDs.contains(channelID) else { return }
 
+        let generation = connectGeneration
         loadingMessageIDs.insert(channelID)
         messageErrors[channelID] = nil
-        defer { loadingMessageIDs.remove(channelID) }
+        defer {
+            if generation == connectGeneration {
+                loadingMessageIDs.remove(channelID)
+            }
+        }
 
         do {
             let fetched = try await client.messages(channelID: channelID, limit: 50)
-            guard self.client != nil else { return }
+            guard self.client != nil, generation == connectGeneration else { return }
 
             let chronological = Array(fetched.reversed())
             let existing = messagesByChannel[channelID] ?? []
@@ -596,6 +609,7 @@ final class DiscordSession: ObservableObject {
             if let urlError = error as? URLError, urlError.code == .cancelled {
                 return
             }
+            guard generation == connectGeneration else { return }
             messageErrors[channelID] = error.localizedDescription
         }
     }
@@ -1546,6 +1560,10 @@ final class DiscordSession: ObservableObject {
                 let remaining = self.graceDeadline?.timeIntervalSinceNow ?? 0
                 if remaining <= 0 {
                     self.tickOfflineGrace()
+                    if self.isInGracePeriod {
+                        // Roblox kept the freeze alive and moved the deadline.
+                        continue
+                    }
                     return
                 }
 
@@ -2191,9 +2209,10 @@ final class DiscordSession: ObservableObject {
 
         guard let client else { return false }
 
+        let generation = connectGeneration
         do {
             let message = try await client.message(channelID: channelID, messageID: id)
-            guard self.client != nil else { return false }
+            guard self.client != nil, generation == connectGeneration else { return false }
             showMessage(message, in: conversation)
             return true
         } catch {

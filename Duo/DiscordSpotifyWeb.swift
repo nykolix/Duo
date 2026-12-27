@@ -15,6 +15,15 @@ final class DiscordSpotifyWeb {
     private var tokenExpiry: Date = .distantPast
     private var spotifyAccountID: String?
 
+    private let session: URLSession = {
+        let configuration = URLSessionConfiguration.default
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        configuration.urlCache = nil
+        configuration.timeoutIntervalForRequest = 10
+        configuration.timeoutIntervalForResource = 20
+        return URLSession(configuration: configuration)
+    }()
+
     private init() {}
 
     func reset() {
@@ -77,7 +86,7 @@ final class DiscordSpotifyWeb {
             return accessToken
         }
 
-        let client = DiscordAPIClient(token: userToken)
+        let client = DiscordAPIClient(token: userToken, session: session)
 
         do {
             var accountID = spotifyAccountID
@@ -124,7 +133,7 @@ final class DiscordSpotifyWeb {
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
 
         do {
-            let (data, response) = try await URLSession.shared.data(for: request)
+            let (data, response) = try await session.data(for: request)
             guard let http = response as? HTTPURLResponse else {
                 return .unavailable
             }

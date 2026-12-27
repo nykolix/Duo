@@ -14,6 +14,7 @@ enum DiscordUnreadChecker {
         configuration.timeoutIntervalForResource = 25
 
         let session = URLSession(configuration: configuration)
+        defer { session.finishTasksAndInvalidate() }
         let client = DiscordAPIClient(token: token, session: session)
         let store = DiscordUnreadStore.shared
 
