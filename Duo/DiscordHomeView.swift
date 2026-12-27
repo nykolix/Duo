@@ -11,6 +11,7 @@ struct DiscordHomeView: View {
     @State private var showAccountSheet = false
     @State private var showNotificationsSheet = false
     @State private var showQuickSwitcher = false
+    @State private var showSavedMessagesSheet = false
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -42,7 +43,8 @@ struct DiscordHomeView: View {
                         user: user,
                         onAccount: { showAccountSheet = true },
                         onNotifications: { showNotificationsSheet = true },
-                        onQuickSwitch: { showQuickSwitcher = true }
+                        onQuickSwitch: { showQuickSwitcher = true },
+                        onSaved: { showSavedMessagesSheet = true }
                     )
                     .padding(.horizontal, 10)
                     .padding(.bottom, 4)
@@ -109,6 +111,11 @@ struct DiscordHomeView: View {
         }
         .sheet(isPresented: $showQuickSwitcher) {
             DiscordQuickSwitcherView(session: session) { conversation in
+                path.append(conversation)
+            }
+        }
+        .sheet(isPresented: $showSavedMessagesSheet) {
+            DiscordSavedMessagesView(session: session) { conversation in
                 path.append(conversation)
             }
         }
@@ -1322,6 +1329,7 @@ private struct DiscordYouBar: View {
     let onAccount: () -> Void
     let onNotifications: () -> Void
     let onQuickSwitch: () -> Void
+    let onSaved: () -> Void
 
     private var totalUnread: Int {
         session.unreadSnapshot.counts.values.reduce(0, +)
@@ -1397,6 +1405,19 @@ private struct DiscordYouBar: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Quick switcher")
+
+            Button(action: onSaved) {
+                Image(systemName: "bookmark.fill")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(DiscordTheme.text)
+                    .frame(width: 40, height: 40)
+                    .background(
+                        DiscordTheme.selected.opacity(0.7),
+                        in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    )
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Saved messages")
 
             Button(action: onNotifications) {
                 ZStack(alignment: .topTrailing) {

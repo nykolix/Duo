@@ -2486,6 +2486,71 @@ final class DiscordSession: ObservableObject {
         )
     }
 
+    /// Resolves the conversation a saved message belongs to so it can be
+    /// opened again and jumped to.
+    func conversationForSavedMessage(
+        _ saved: DiscordSavedMessage
+    ) async -> DiscordConversation {
+        let kind = DiscordConversation.Kind(notificationValue: saved.kind)
+
+        if kind == .textChannel {
+            if let guildID = saved.guildID {
+                if selectedGuildID == guildID,
+                   let existing = guildConversations.first(where: {
+                       $0.id == saved.channelID
+                   }) {
+                    return existing
+                }
+
+                if selectedGuildID != guildID {
+                    selectGuild(guildID)
+                }
+                await loadGuildChannels(id: guildID)
+                if let existing = guildConversations.first(where: {
+                    $0.id == saved.channelID
+                }) {
+                    return existing
+                }
+
+                if let client,
+                   let channels = try? await client.guildChannels(guildID: guildID),
+                   let channel = channels.first(where: { $0.id == saved.channelID }) {
+                    return DiscordConversation(channel: channel)
+                }
+
+                return DiscordConversation(
+                    id: saved.channelID,
+                    title: saved.channelName,
+                    guildID: guildID
+                )
+            }
+
+            return DiscordConversation(
+                id: saved.channelID,
+                title: saved.channelName,
+                guildID: nil
+            )
+        }
+
+        if let existing = dmConversations.first(where: { $0.id == saved.channelID }) {
+            return existing
+        }
+
+        if let client,
+           let channels = try? await client.dmChannels(),
+           let channel = channels.first(where: { $0.id == saved.channelID }),
+           let conversation = DiscordConversation(dm: channel) {
+            return conversation
+        }
+
+        return DiscordConversation(
+            id: saved.channelID,
+            title: saved.channelName,
+            kind: kind,
+            guildID: saved.guildID
+        )
+    }
+
     /// Asks the chat screen to scroll to a message and briefly highlight it
     /// the next time that conversation opens.
     func requestMessageJump(channelID: String, messageID: String) {

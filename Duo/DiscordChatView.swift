@@ -512,6 +512,9 @@ struct DiscordChatView: View {
                                 onJumpToReply: {
                                     jumpToReply(of: item.message)
                                 },
+                                onSave: {
+                                    saveMessage(item.message)
+                                },
                                 onEdit: {
                                     replyTarget = nil
                                     editingTarget = item.message
@@ -1273,6 +1276,30 @@ struct DiscordChatView: View {
         DiscordDraftStore.shared.setDraft(text, for: conversation.id)
     }
 
+    /// Keeps a message on the device so it can be opened again from the Saved
+    /// Messages sheet.
+    private func saveMessage(_ message: DiscordMessage) {
+        let guildName = conversation.guildID.flatMap { guildID in
+            session.guilds.first(where: { $0.id == guildID })?.name
+        }
+
+        DiscordSavedMessagesStore.shared.save(
+            DiscordSavedMessage(
+                id: message.id,
+                channelID: conversation.id,
+                guildID: conversation.guildID,
+                guildName: guildName,
+                channelName: conversation.title,
+                kind: conversation.kind.notificationValue,
+                authorName: message.author.displayName,
+                authorAvatarURL: message.author.avatarURL?.absoluteString,
+                timestamp: message.timestamp,
+                preview: message.previewText,
+                savedAt: Date()
+            )
+        )
+    }
+
     private func send() {
         let text = trimmedDraft
 
@@ -1654,6 +1681,7 @@ private struct DiscordMessageRow: View {
     let onTogglePin: () -> Void
     let onReply: () -> Void
     let onJumpToReply: () -> Void
+    let onSave: () -> Void
     let onEdit: () -> Void
     let onDelete: () -> Void
     let onOpenReactions: (DiscordReaction) -> Void
@@ -1780,6 +1808,12 @@ private struct DiscordMessageRow: View {
                     isPinned ? "Unpin Message" : "Pin Message",
                     systemImage: isPinned ? "pin.slash.fill" : "pin.fill"
                 )
+            }
+
+            Button {
+                onSave()
+            } label: {
+                Label("Save Message", systemImage: "bookmark")
             }
 
             if isOwnMessage {

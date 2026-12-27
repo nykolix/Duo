@@ -628,6 +628,22 @@ struct DiscordConversation: Identifiable, Hashable {
         self.primaryTag = nil
     }
 
+    init(id: String, title: String, kind: Kind, guildID: String?) {
+        self.id = id
+        self.title = title
+        self.detail = kind == .textChannel
+            ? ""
+            : (kind == .groupDM ? "Group DM" : "Direct Message")
+        self.kind = kind
+        self.avatarURL = nil
+        self.symbol = kind == .textChannel
+            ? "number"
+            : (kind == .groupDM ? "person.2.fill" : nil)
+        self.guildID = guildID
+        self.lastMessageID = nil
+        self.primaryTag = nil
+    }
+
     init(directMessageID: String, recipient: DiscordUser) {
         self.id = directMessageID
         self.title = recipient.displayName
