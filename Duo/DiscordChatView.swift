@@ -9,6 +9,7 @@ struct DiscordChatView: View {
     let onOpenThread: (DiscordConversation) -> Void
 
     @State private var draft = ""
+    @State private var draftSelection: TextSelection?
     @State private var isSending = false
     @State private var replyTarget: DiscordMessage?
     @State private var editingTarget: DiscordMessage?
@@ -1188,6 +1189,9 @@ struct DiscordChatView: View {
                 recordingBar
                     .padding(.horizontal, 12)
             } else {
+                formattingBar
+                    .padding(.horizontal, 12)
+
                 composerBar
                     .padding(.horizontal, 12)
             }
@@ -1303,6 +1307,7 @@ struct DiscordChatView: View {
             TextField(
                 "",
                 text: $draft,
+                selection: $draftSelection,
                 prompt: Text(placeholder).foregroundStyle(DiscordTheme.subtle),
                 axis: .vertical
             )
@@ -1390,6 +1395,106 @@ struct DiscordChatView: View {
             RoundedRectangle(cornerRadius: 24, style: .continuous)
                 .stroke(Color.white.opacity(0.04), lineWidth: 1)
         )
+    }
+
+    private var formattingBar: some View {
+        HStack(spacing: 6) {
+            ForEach(DiscordTextFormat.allCases) { format in
+                Button {
+                    applyFormatting(format)
+                } label: {
+                    Image(systemName: format.systemImage)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(DiscordTheme.text.opacity(0.82))
+                        .frame(width: 34, height: 30)
+                        .background(
+                            DiscordTheme.surface,
+                            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        )
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .stroke(DiscordTheme.divider, lineWidth: 1)
+                        }
+                }
+                .buttonStyle(.plain)
+                .disabled(isSending)
+                .accessibilityLabel(format.title)
+            }
+
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func applyFormatting(_ format: DiscordTextFormat) {
+        let marker = format.marker
+        let current = draft
+
+        if let selectedRange = activeDraftSelection(),
+           !selectedRange.isEmpty {
+            let lowerOffset = current.distance(
+                from: current.startIndex,
+                to: selectedRange.lowerBound
+            )
+            let upperOffset = current.distance(
+                from: current.startIndex,
+                to: selectedRange.upperBound
+            )
+            let selected = String(current[selectedRange])
+            let wrapped = marker + selected + marker
+
+            var updated = current
+            let lower = updated.index(updated.startIndex, offsetBy: lowerOffset)
+            let upper = updated.index(updated.startIndex, offsetBy: upperOffset)
+            updated.replaceSubrange(lower..<upper, with: wrapped)
+            draft = updated
+
+            let cursorOffset = min(updated.count, lowerOffset + wrapped.count)
+            if let cursor = draft.index(
+                draft.startIndex,
+                offsetBy: cursorOffset,
+                limitedBy: draft.endIndex
+            ) {
+                draftSelection = TextSelection(insertionPoint: cursor)
+            }
+            composerFocused = true
+            return
+        }
+
+        if !current.isEmpty {
+            draft = marker + current + marker
+            draftSelection = TextSelection(insertionPoint: draft.endIndex)
+            composerFocused = true
+            return
+        }
+
+        draft = marker + marker
+        if let cursor = draft.index(
+            draft.startIndex,
+            offsetBy: marker.count,
+            limitedBy: draft.endIndex
+        ) {
+            draftSelection = TextSelection(insertionPoint: cursor)
+        }
+        composerFocused = true
+    }
+
+    private func activeDraftSelection() -> Range<String.Index>? {
+        guard let selection = draftSelection,
+              case .selection(let range) = selection.indices else {
+            return nil
+        }
+
+        let lowerOffset = draft.distance(from: draft.startIndex, to: range.lowerBound)
+        let upperOffset = draft.distance(from: draft.startIndex, to: range.upperBound)
+        guard lowerOffset >= 0,
+              upperOffset >= lowerOffset,
+              upperOffset <= draft.count else {
+            return nil
+        }
+
+        let lower = draft.index(draft.startIndex, offsetBy: lowerOffset)
+        let upper = draft.index(draft.startIndex, offsetBy: upperOffset)
+        return lower..<upper
     }
 
     private var placeholder: String {
@@ -1926,6 +2031,63 @@ private enum EmojiPickerTarget: Identifiable {
             return true
         }
         return false
+    }
+}
+
+private enum DiscordTextFormat: String, CaseIterable, Identifiable {
+    case bold
+    case italic
+    case strikethrough
+    case inlineCode
+    case spoiler
+
+    var id: String {
+        rawValue
+    }
+
+    var title: String {
+        switch self {
+        case .bold:
+            return "Bold"
+        case .italic:
+            return "Italic"
+        case .strikethrough:
+            return "Strikethrough"
+        case .inlineCode:
+            return "Inline Code"
+        case .spoiler:
+            return "Spoiler"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .bold:
+            return "bold"
+        case .italic:
+            return "italic"
+        case .strikethrough:
+            return "strikethrough"
+        case .inlineCode:
+            return "chevron.left.forwardslash.chevron.right"
+        case .spoiler:
+            return "eye.slash"
+        }
+    }
+
+    var marker: String {
+        switch self {
+        case .bold:
+            return "**"
+        case .italic:
+            return "*"
+        case .strikethrough:
+            return "~~"
+        case .inlineCode:
+            return "`"
+        case .spoiler:
+            return "||"
+        }
     }
 }
 
