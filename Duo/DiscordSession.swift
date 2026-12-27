@@ -117,6 +117,7 @@ final class DiscordSession: ObservableObject {
     @Published private(set) var voiceStates: [String: DiscordVoiceState] = [:]
     @Published private(set) var mutedChannelIDs: Set<String> = []
     @Published private(set) var mutedGuildIDs: Set<String> = []
+    @Published private(set) var mentionChannelIDs: Set<String> = []
     @Published private(set) var pinnedRevision = 0
     @Published private(set) var gatewayFreezeMinutes: Int = {
         let stored = UserDefaults.standard.integer(
@@ -173,6 +174,11 @@ final class DiscordSession: ObservableObject {
         unreadSnapshot = DiscordUnreadStore.shared.snapshot()
         mutedChannelIDs = DiscordUnreadStore.shared.mutedChannels()
         mutedGuildIDs = DiscordUnreadStore.shared.mutedGuilds()
+        mentionChannelIDs = DiscordUnreadStore.shared.mentionChannels()
+    }
+
+    func hasUnreadMention(for channelID: String) -> Bool {
+        mentionChannelIDs.contains(channelID)
     }
 
     func isChannelMuted(_ channelID: String) -> Bool {
@@ -297,7 +303,11 @@ final class DiscordSession: ObservableObject {
         self.voiceStates = [:]
 
         let unreadStore = DiscordUnreadStore.shared
-        unreadStore.activate(userID: user.id)
+        unreadStore.activate(
+            userID: user.id,
+            username: user.username,
+            displayName: user.displayName
+        )
         for dmChannel in dmChannels {
             guard let conversation = DiscordConversation(dm: dmChannel) else { continue }
             unreadStore.setGuildID(nil, for: conversation.id)
@@ -376,6 +386,7 @@ final class DiscordSession: ObservableObject {
         channelError = nil
         errorMessage = nil
         unreadSnapshot = DiscordUnreadSnapshot(counts: [:], channelGuilds: [:])
+        mentionChannelIDs = []
         presenceStatus = .online
         hasChosenStatus = false
         gatewayReady = false
@@ -1951,6 +1962,12 @@ final class DiscordSession: ObservableObject {
             DiscordUnreadStore.shared.setGuildID(guildID ?? "unknown", for: channelID)
             DiscordUnreadStore.shared.setBaseline(message.id, for: channelID)
             DiscordUnreadStore.shared.addUnread(count: 1, channelID: channelID)
+            if DiscordMentionDetector.mentions(
+                message,
+                identity: DiscordMentionIdentity(user: user)
+            ) {
+                DiscordUnreadStore.shared.addUnreadMention(channelID: channelID)
+            }
             DiscordUnreadStore.shared.updateBadge()
 
             if !isApplicationActive,

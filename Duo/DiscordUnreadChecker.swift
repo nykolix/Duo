@@ -18,14 +18,29 @@ enum DiscordUnreadChecker {
         let client = DiscordAPIClient(token: token, session: session)
         let store = DiscordUnreadStore.shared
 
-        let currentUserID: String
-        if let storedUserID = store.currentUserID, !storedUserID.isEmpty {
-            currentUserID = storedUserID
+        let identity: DiscordMentionIdentity
+        if let storedUserID = store.currentUserID,
+           !storedUserID.isEmpty,
+           let username = store.currentUsername,
+           let displayName = store.currentDisplayName {
+            identity = DiscordMentionIdentity(
+                userID: storedUserID,
+                username: username,
+                displayName: displayName
+            )
         } else {
             do {
                 let user = try await client.currentUser()
-                store.activate(userID: user.id)
-                currentUserID = user.id
+                store.activate(
+                    userID: user.id,
+                    username: user.username,
+                    displayName: user.displayName
+                )
+                identity = DiscordMentionIdentity(
+                    userID: user.id,
+                    username: user.username,
+                    displayName: user.displayName
+                )
             } catch {
                 return false
             }
@@ -38,7 +53,7 @@ enum DiscordUnreadChecker {
             await checkDirectMessages(
                 dmChannels,
                 client: client,
-                currentUserID: currentUserID
+                identity: identity
             )
         } catch {
             allChecksSucceeded = false
@@ -49,7 +64,7 @@ enum DiscordUnreadChecker {
             await checkGuilds(
                 guilds,
                 client: client,
-                currentUserID: currentUserID
+                identity: identity
             )
         } catch {
             allChecksSucceeded = false
@@ -62,7 +77,7 @@ enum DiscordUnreadChecker {
     private static func checkDirectMessages(
         _ dmChannels: [DiscordDMChannel],
         client: DiscordAPIClient,
-        currentUserID: String
+        identity: DiscordMentionIdentity
     ) async {
         for dm in dmChannels {
             guard !Task.isCancelled else { return }
@@ -75,7 +90,7 @@ enum DiscordUnreadChecker {
                 guildID: nil,
                 guildName: nil,
                 client: client,
-                currentUserID: currentUserID
+                identity: identity
             )
         }
     }
@@ -83,7 +98,7 @@ enum DiscordUnreadChecker {
     private static func checkGuilds(
         _ guilds: [DiscordGuild],
         client: DiscordAPIClient,
-        currentUserID: String
+        identity: DiscordMentionIdentity
     ) async {
         for start in stride(from: 0, to: guilds.count, by: 4) {
             guard !Task.isCancelled else { return }
@@ -109,7 +124,7 @@ enum DiscordUnreadChecker {
                                     guildID: guild.id,
                                     guildName: guild.name,
                                     client: client,
-                                    currentUserID: currentUserID
+                                    identity: identity
                                 )
                             }
                         } catch {
@@ -130,7 +145,7 @@ enum DiscordUnreadChecker {
         guildID: String?,
         guildName: String?,
         client: DiscordAPIClient,
-        currentUserID: String
+        identity: DiscordMentionIdentity
     ) async {
         let store = DiscordUnreadStore.shared
         store.setGuildID(guildID, for: channelID)
@@ -152,7 +167,7 @@ enum DiscordUnreadChecker {
             let newMessages = messages
                 .reversed()
                 .filter { message in
-                    message.author.id != currentUserID &&
+                    message.author.id != identity.userID &&
                     DiscordSnowflake.isNewer(message.id, than: baseline)
                 }
 
@@ -161,6 +176,12 @@ enum DiscordUnreadChecker {
             guard !newMessages.isEmpty else { return }
 
             store.addUnread(count: newMessages.count, channelID: channelID)
+
+            if newMessages.contains(where: {
+                DiscordMentionDetector.mentions($0, identity: identity)
+            }) {
+                store.addUnreadMention(channelID: channelID)
+            }
 
             if !store.isMuted(channelID: channelID) {
                 await DiscordBackgroundNotifications.schedule(

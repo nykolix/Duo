@@ -323,12 +323,18 @@ struct DiscordChatView: View {
     }
 
     private var presentations: [DiscordMessagePresentation] {
+        let mentionIdentity = DiscordMentionIdentity(user: session.user)
+
         if isFiltering {
             return filteredMessages.map { message in
                 DiscordMessagePresentation(
                     message: message,
                     showsHeader: true,
-                    dayLabel: nil
+                    dayLabel: nil,
+                    isMentioned: DiscordMentionDetector.mentions(
+                        message,
+                        identity: mentionIdentity
+                    )
                 )
             }
         }
@@ -357,11 +363,17 @@ struct DiscordChatView: View {
                 return interval >= 0 && interval < 7 * 60
             }()
 
+            let isMentioned = DiscordMentionDetector.mentions(
+                message,
+                identity: mentionIdentity
+            )
+
             result.append(
                 DiscordMessagePresentation(
                     message: message,
-                    showsHeader: !grouped,
-                    dayLabel: startsNewDay ? DiscordTimestamp.dayLabel(date) : nil
+                    showsHeader: !grouped || isMentioned,
+                    dayLabel: startsNewDay ? DiscordTimestamp.dayLabel(date) : nil,
+                    isMentioned: isMentioned
                 )
             )
 
@@ -438,6 +450,7 @@ struct DiscordChatView: View {
                                 showsHeader: item.showsHeader,
                                 isHighlighted: isFiltering ||
                                     highlightedMessageID == item.message.id,
+                                isMentioned: item.isMentioned,
                                 isOwnMessage: item.message.author.id == session.user?.id,
                                 onOpenProfile: {
                                     profileTarget = DiscordProfileTarget(
@@ -1516,6 +1529,7 @@ private struct DiscordMessagePresentation: Identifiable {
     let message: DiscordMessage
     let showsHeader: Bool
     let dayLabel: String?
+    let isMentioned: Bool
 
     var id: String {
         message.id
@@ -1603,6 +1617,7 @@ private struct DiscordMessageRow: View {
     let message: DiscordMessage
     let showsHeader: Bool
     let isHighlighted: Bool
+    let isMentioned: Bool
     let isOwnMessage: Bool
     let onOpenProfile: () -> Void
     let onOpenPhoto: (DiscordAttachment) -> Void
@@ -1671,6 +1686,10 @@ private struct DiscordMessageRow: View {
                             DiscordBotTag()
                         }
 
+                        if isMentioned {
+                            DiscordMentionBadge()
+                        }
+
                         Text(DiscordTimestamp.timestampLabel(message.timestamp))
                             .font(.system(size: 12))
                             .foregroundStyle(DiscordTheme.subtle)
@@ -1701,11 +1720,19 @@ private struct DiscordMessageRow: View {
         .padding(.horizontal, 16)
         .padding(.top, showsHeader ? 13 : 3)
         .padding(.bottom, 1)
-        .background(isHighlighted ? DiscordTheme.accent.opacity(0.14) : Color.clear)
+        .background(
+            isHighlighted
+                ? DiscordTheme.accent.opacity(0.14)
+                : (isMentioned ? DiscordTheme.accent.opacity(0.08) : Color.clear)
+        )
         .overlay(alignment: .leading) {
             if isHighlighted {
                 Rectangle()
                     .fill(DiscordTheme.accent)
+                    .frame(width: 3)
+            } else if isMentioned {
+                Rectangle()
+                    .fill(DiscordTheme.accent.opacity(0.55))
                     .frame(width: 3)
             }
         }

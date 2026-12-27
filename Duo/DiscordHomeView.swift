@@ -461,7 +461,10 @@ private struct DiscordDirectMessagesSidebarView: View {
                             DiscordDMRow(
                                 session: session,
                                 conversation: conversation,
-                                unread: session.unreadCount(for: conversation.id)
+                                unread: session.unreadCount(for: conversation.id),
+                                hasUnreadMention: session.hasUnreadMention(
+                                    for: conversation.id
+                                )
                             )
                         }
                         .buttonStyle(.plain)
@@ -629,6 +632,7 @@ private struct DiscordDMRow: View {
     @ObservedObject var session: DiscordSession
     let conversation: DiscordConversation
     let unread: Int
+    let hasUnreadMention: Bool
 
     private var previewText: String {
         if let preview = session.preview(for: conversation) {
@@ -650,14 +654,18 @@ private struct DiscordDMRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Group {
+            HStack(spacing: 4) {
                 if unread > 0 {
                     Circle()
                         .fill(Color.white)
                         .frame(width: 8, height: 8)
                 }
+
+                if unread > 0, hasUnreadMention {
+                    DiscordMentionIndicator()
+                }
             }
-            .frame(width: 8)
+            .frame(minWidth: 8, alignment: .leading)
 
             DiscordAvatar(
                 url: conversation.avatarURL,
@@ -1076,7 +1084,10 @@ private struct DiscordGuildSidebarView: View {
             NavigationLink(value: entry.conversation) {
                 DiscordChannelRowContent(
                     entry: entry,
-                    unread: session.unreadCount(for: entry.conversation.id)
+                    unread: session.unreadCount(for: entry.conversation.id),
+                    hasUnreadMention: session.hasUnreadMention(
+                        for: entry.conversation.id
+                    )
                 )
             }
             .buttonStyle(.plain)
@@ -1105,7 +1116,11 @@ private struct DiscordGuildSidebarView: View {
             }
         } else {
             VStack(alignment: .leading, spacing: 0) {
-                DiscordChannelRowContent(entry: entry, unread: 0)
+                DiscordChannelRowContent(
+                    entry: entry,
+                    unread: 0,
+                    hasUnreadMention: false
+                )
 
                 let members = entry.isVoice
                     ? session.voiceMembers(for: entry.conversation.id)
@@ -1144,6 +1159,7 @@ private struct DiscordGuildSidebarView: View {
 private struct DiscordChannelRowContent: View {
     let entry: DiscordChannelEntry
     let unread: Int
+    let hasUnreadMention: Bool
 
     var body: some View {
         HStack(spacing: 6) {
@@ -1168,9 +1184,15 @@ private struct DiscordChannelRowContent: View {
             Spacer(minLength: 0)
 
             if unread > 0 && entry.isText {
-                Circle()
-                    .fill(Color.white)
-                    .frame(width: 8, height: 8)
+                HStack(spacing: 4) {
+                    Circle()
+                        .fill(Color.white)
+                        .frame(width: 8, height: 8)
+
+                    if hasUnreadMention {
+                        DiscordMentionIndicator()
+                    }
+                }
             }
         }
         .padding(.horizontal, 10)

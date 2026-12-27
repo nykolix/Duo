@@ -22,9 +22,12 @@ final class DiscordUnreadStore {
     private let baselinesKey = "discord.unread.baselines"
     private let unreadCountsKey = "discord.unread.counts"
     private let currentUserIDKey = "discord.unread.currentUserID"
+    private let currentUsernameKey = "discord.unread.currentUsername"
+    private let currentDisplayNameKey = "discord.unread.currentDisplayName"
     private let channelGuildsKey = "discord.unread.channelGuilds"
     private let mutedChannelsKey = "discord.unread.mutedChannels"
     private let mutedGuildsKey = "discord.unread.mutedGuilds"
+    private let mentionChannelsKey = "discord.unread.mentions"
 
     private init() {}
 
@@ -32,6 +35,18 @@ final class DiscordUnreadStore {
         lock.lock()
         defer { lock.unlock() }
         return defaults.string(forKey: currentUserIDKey)
+    }
+
+    var currentUsername: String? {
+        lock.lock()
+        defer { lock.unlock() }
+        return defaults.string(forKey: currentUsernameKey)
+    }
+
+    var currentDisplayName: String? {
+        lock.lock()
+        defer { lock.unlock() }
+        return defaults.string(forKey: currentDisplayNameKey)
     }
 
     var totalUnread: Int {
@@ -79,6 +94,34 @@ final class DiscordUnreadStore {
 
     private func storedMutedGuilds() -> Set<String> {
         Set(defaults.stringArray(forKey: mutedGuildsKey) ?? [])
+    }
+
+    private func storedMentionChannels() -> Set<String> {
+        Set(defaults.stringArray(forKey: mentionChannelsKey) ?? [])
+    }
+
+    func mentionChannels() -> Set<String> {
+        lock.lock()
+        defer { lock.unlock() }
+        return storedMentionChannels()
+    }
+
+    func hasUnreadMention(channelID: String) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return storedMentionChannels().contains(channelID)
+    }
+
+    func addUnreadMention(channelID: String) {
+        guard !channelID.isEmpty else { return }
+
+        lock.lock()
+        var values = storedMentionChannels()
+        if !values.contains(channelID) {
+            values.insert(channelID)
+            defaults.set(Array(values).sorted(), forKey: mentionChannelsKey)
+        }
+        lock.unlock()
     }
 
     func mutedChannels() -> Set<String> {
@@ -145,7 +188,11 @@ final class DiscordUnreadStore {
     }
 
     @discardableResult
-    func activate(userID: String) -> Bool {
+    func activate(
+        userID: String,
+        username: String? = nil,
+        displayName: String? = nil
+    ) -> Bool {
         var changedAccount = false
 
         lock.lock()
@@ -154,9 +201,18 @@ final class DiscordUnreadStore {
             defaults.removeObject(forKey: baselinesKey)
             defaults.removeObject(forKey: unreadCountsKey)
             defaults.removeObject(forKey: channelGuildsKey)
+            defaults.removeObject(forKey: mentionChannelsKey)
+            defaults.removeObject(forKey: currentUsernameKey)
+            defaults.removeObject(forKey: currentDisplayNameKey)
             changedAccount = true
         }
         defaults.set(userID, forKey: currentUserIDKey)
+        if let username, !username.isEmpty {
+            defaults.set(username, forKey: currentUsernameKey)
+        }
+        if let displayName, !displayName.isEmpty {
+            defaults.set(displayName, forKey: currentDisplayNameKey)
+        }
         lock.unlock()
 
         if changedAccount {
@@ -258,6 +314,11 @@ final class DiscordUnreadStore {
         var counts = storedCounts()
         counts.removeValue(forKey: channelID)
         defaults.set(counts, forKey: unreadCountsKey)
+
+        var mentions = storedMentionChannels()
+        if mentions.remove(channelID) != nil {
+            defaults.set(Array(mentions).sorted(), forKey: mentionChannelsKey)
+        }
         lock.unlock()
 
         updateBadge()
@@ -303,6 +364,7 @@ final class DiscordUnreadStore {
         defaults.removeObject(forKey: baselinesKey)
         defaults.removeObject(forKey: unreadCountsKey)
         defaults.removeObject(forKey: channelGuildsKey)
+        defaults.removeObject(forKey: mentionChannelsKey)
         lock.unlock()
 
         updateBadge()
