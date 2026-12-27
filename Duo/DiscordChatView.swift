@@ -28,6 +28,10 @@ struct DiscordChatView: View {
     @State private var showMemberList = false
     @State private var showPinnedMessages = false
     @State private var showThreads = false
+    @State private var threadTarget: DiscordMessage?
+    @State private var threadNameDraft = ""
+    @State private var showStartThreadPrompt = false
+    @State private var isCreatingThread = false
     @State private var pendingJumpMessageID: String?
     @State private var highlightedMessageID: String?
     @State private var highlightToken = UUID()
@@ -121,6 +125,16 @@ struct DiscordChatView: View {
 
     private var trimmedDraft: String {
         draft.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var trimmedThreadName: String {
+        threadNameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var canStartThread: Bool {
+        conversation.kind == .textChannel &&
+            conversation.guildID != nil &&
+            !conversation.isThread
     }
 
     private var canSend: Bool {
@@ -310,6 +324,26 @@ struct DiscordChatView: View {
             Task { @MainActor in
                 await loadPhoto(item, token: token)
             }
+        }
+        .onChange(of: threadNameDraft) { _, value in
+            if value.count > 100 {
+                threadNameDraft = String(value.prefix(100))
+            }
+        }
+        .alert("Start Thread", isPresented: $showStartThreadPrompt) {
+            TextField("Thread name", text: $threadNameDraft)
+
+            Button("Cancel", role: .cancel) {
+                threadTarget = nil
+                threadNameDraft = ""
+            }
+
+            Button("Create") {
+                createThread()
+            }
+            .disabled(trimmedThreadName.isEmpty || isCreatingThread)
+        } message: {
+            Text("Name the thread. You can send its first reply next.")
         }
     }
 
@@ -716,6 +750,10 @@ struct DiscordChatView: View {
                                     }
                                     replyTarget = item.message
                                     composerFocused = true
+                                },
+                                showsStartThread: canStartThread,
+                                onStartThread: {
+                                    promptStartThread(for: item.message)
                                 },
                                 onJumpToReply: {
                                     jumpToReply(of: item.message)
@@ -1761,6 +1799,42 @@ struct DiscordChatView: View {
         }
     }
 
+    private func promptStartThread(for message: DiscordMessage) {
+        guard canStartThread else { return }
+        threadTarget = message
+        threadNameDraft = ""
+        showStartThreadPrompt = true
+    }
+
+    private func createThread() {
+        guard !isCreatingThread, let message = threadTarget else { return }
+
+        let name = trimmedThreadName
+        guard !name.isEmpty else {
+            showJumpError("Enter a thread name.")
+            return
+        }
+
+        threadTarget = nil
+        threadNameDraft = ""
+        isCreatingThread = true
+
+        Task { @MainActor in
+            defer { isCreatingThread = false }
+
+            do {
+                let thread = try await session.createThread(
+                    from: message,
+                    in: conversation,
+                    name: name
+                )
+                onOpenThread(thread)
+            } catch {
+                showJumpError("Couldn’t start the thread.")
+            }
+        }
+    }
+
     private func selectEmoji(_ emoji: String, for target: EmojiPickerTarget) {
         emojiTarget = nil
 
@@ -1917,6 +1991,8 @@ private struct DiscordMessageRow: View {
     let isPinned: Bool
     let onTogglePin: () -> Void
     let onReply: () -> Void
+    let showsStartThread: Bool
+    let onStartThread: () -> Void
     let onJumpToReply: () -> Void
     let onSave: () -> Void
     let onEdit: () -> Void
@@ -2052,6 +2128,14 @@ private struct DiscordMessageRow: View {
                 onReply()
             } label: {
                 Label("Reply", systemImage: "arrowshape.turn.up.left")
+            }
+
+            if showsStartThread {
+                Button {
+                    onStartThread()
+                } label: {
+                    Label("Start Thread", systemImage: DiscordConversation.threadSymbol)
+                }
             }
 
             Button {

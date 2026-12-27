@@ -318,6 +318,19 @@ final class DiscordAPIClient: @unchecked Sendable {
         try await request("channels/\(channelID)/messages/\(messageID)")
     }
 
+    /// Starts a public thread on a message in a server channel.
+    func createThreadFromMessage(
+        channelID: String,
+        messageID: String,
+        name: String
+    ) async throws -> DiscordChannel {
+        try await request(
+            "channels/\(channelID)/messages/\(messageID)/threads",
+            method: "POST",
+            body: ["name": name]
+        )
+    }
+
     func acknowledgeMessage(channelID: String, messageID: String) async throws {
         try await requestEmpty(
             "channels/\(channelID)/messages/\(messageID)/ack",

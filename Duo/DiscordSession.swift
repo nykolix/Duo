@@ -1321,6 +1321,32 @@ final class DiscordSession: ObservableObject {
             }
     }
 
+    /// Starts a thread on a message and returns the conversation for it.
+    func createThread(
+        from message: DiscordMessage,
+        in conversation: DiscordConversation,
+        name: String
+    ) async throws -> DiscordConversation {
+        guard let client else {
+            throw DiscordSessionError.notConnected
+        }
+
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let channel = try await client.createThreadFromMessage(
+            channelID: conversation.id,
+            messageID: message.id,
+            name: trimmed
+        )
+        let thread = DiscordConversation(
+            thread: channel,
+            fallbackGuildID: conversation.guildID
+        )
+        if let guildID = thread.guildID {
+            DiscordUnreadStore.shared.setGuildID(guildID, for: thread.id)
+        }
+        return thread
+    }
+
     func guildMember(
         guildID: String,
         userID: String
