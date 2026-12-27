@@ -123,6 +123,8 @@ final class DiscordSession: ObservableObject {
     private var messagesLoadedAt: [String: Date] = [:]
     private var pendingUnreadCounts: [String: Int] = [:]
     private var pendingMessageJump: DiscordMessageJumpRequest?
+    private var guildMembersCache: [String: [DiscordGuildMember]] = [:]
+    private var guildMembersLoading: Set<String> = []
     private var channelGuildCache: [String: String] = [:]
     private var connectGeneration = 0
     @Published private(set) var presenceStatus: DiscordPresenceStatus = .online
@@ -366,6 +368,8 @@ final class DiscordSession: ObservableObject {
         self.newMessagesMarkers = [:]
         self.pendingUnreadCounts = [:]
         self.pendingMessageJump = nil
+        self.guildMembersCache = [:]
+        self.guildMembersLoading = []
         self.channelError = nil
         self.errorMessage = nil
         self.presenceStatus = .online
@@ -460,6 +464,8 @@ final class DiscordSession: ObservableObject {
         newMessagesMarkers = [:]
         pendingUnreadCounts = [:]
         pendingMessageJump = nil
+        guildMembersCache = [:]
+        guildMembersLoading = []
         isLoadingChannels = false
         channelError = nil
         errorMessage = nil
@@ -1231,6 +1237,52 @@ final class DiscordSession: ObservableObject {
             guildID: guildID,
             after: after
         )
+    }
+
+    /// Loads a server's members once for mention suggestions and keeps them in
+    /// memory for the other channels of the same server.
+    func loadMembersForMentions(guildID: String) async -> [DiscordGuildMember] {
+        if let cached = guildMembersCache[guildID], !cached.isEmpty {
+            return cached
+        }
+
+        guard !guildMembersLoading.contains(guildID), client != nil else {
+            return guildMembersCache[guildID] ?? []
+        }
+        guildMembersLoading.insert(guildID)
+        defer { guildMembersLoading.remove(guildID) }
+
+        do {
+            var loaded: [String: DiscordGuildMember] = [:]
+            var page = try await guildMembers(guildID: guildID)
+            for member in page {
+                loaded[member.id] = member
+            }
+
+            var pages = 1
+            while page.count >= 100, pages < 10, let lastID = page.last?.id {
+                let nextPage = try await guildMembers(
+                    guildID: guildID,
+                    after: lastID
+                )
+                guard !nextPage.isEmpty else { break }
+
+                for member in nextPage {
+                    loaded[member.id] = member
+                }
+                page = nextPage
+                pages += 1
+            }
+
+            let sorted = loaded.values.sorted { lhs, rhs in
+                lhs.displayName.localizedCaseInsensitiveCompare(rhs.displayName)
+                    == .orderedAscending
+            }
+            guildMembersCache[guildID] = sorted
+            return sorted
+        } catch {
+            return guildMembersCache[guildID] ?? []
+        }
     }
 
     /// Loads the topic of a text channel, or nil when it has none.

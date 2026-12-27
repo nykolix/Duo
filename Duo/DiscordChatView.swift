@@ -37,6 +37,7 @@ struct DiscordChatView: View {
     @State private var pinConfirmation: String?
     @State private var pinConfirmationToken = UUID()
     @State private var channelTopic: String?
+    @State private var mentionMembers: [DiscordGuildMember] = []
     @State private var hasScrolledToNewMessages = false
     @FocusState private var composerFocused: Bool
     @FocusState private var searchFocused: Bool
@@ -210,6 +211,9 @@ struct DiscordChatView: View {
         .task {
             await loadChannelTopic()
         }
+        .task {
+            await loadMentionMembers()
+        }
         .onAppear {
             session.setActiveChannel(conversation)
             session.startLiveGatewayIfNeeded()
@@ -327,6 +331,126 @@ struct DiscordChatView: View {
             channelTopic = try await session.channelTopic(channelID: conversation.id)
         } catch {
             channelTopic = nil
+        }
+    }
+
+    @MainActor
+    private func loadMentionMembers() async {
+        guard conversation.kind == .textChannel,
+              let guildID = conversation.guildID else {
+            mentionMembers = []
+            return
+        }
+
+        mentionMembers = await session.loadMembersForMentions(guildID: guildID)
+    }
+
+    /// The "@query" being typed at the end of the composer, if any.
+    private var activeMention: (range: Range<String.Index>, query: String)? {
+        guard conversation.kind == .textChannel, conversation.guildID != nil else {
+            return nil
+        }
+
+        let text = draft
+        guard let atIndex = text.lastIndex(of: "@") else { return nil }
+
+        if atIndex > text.startIndex {
+            let before = text[text.index(before: atIndex)]
+            if before.isLetter || before.isNumber || before == "_" {
+                return nil
+            }
+        }
+
+        let queryStart = text.index(after: atIndex)
+        let queryText = text[queryStart...]
+        guard !queryText.contains(where: { $0.isWhitespace || $0 == "@" }) else {
+            return nil
+        }
+
+        return (atIndex..<text.endIndex, String(queryText))
+    }
+
+    private var mentionSuggestions: [DiscordGuildMember] {
+        guard let mention = activeMention, !mentionMembers.isEmpty else {
+            return []
+        }
+
+        let query = mention.query
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+
+        if query.isEmpty {
+            return Array(mentionMembers.prefix(8))
+        }
+
+        let matches = mentionMembers.filter { member in
+            member.displayName.lowercased().contains(query) ||
+                member.user.username.lowercased().contains(query)
+        }
+
+        let sorted = matches.sorted { lhs, rhs in
+            let lhsPrefix = mentionHasPrefix(lhs, query: query)
+            let rhsPrefix = mentionHasPrefix(rhs, query: query)
+            if lhsPrefix != rhsPrefix {
+                return lhsPrefix
+            }
+            return lhs.displayName.localizedCaseInsensitiveCompare(rhs.displayName)
+                == .orderedAscending
+        }
+
+        return Array(sorted.prefix(8))
+    }
+
+    private func mentionHasPrefix(_ member: DiscordGuildMember, query: String) -> Bool {
+        guard !query.isEmpty else { return true }
+        return member.displayName.lowercased().hasPrefix(query) ||
+            member.user.username.lowercased().hasPrefix(query)
+    }
+
+    private func selectMention(_ member: DiscordGuildMember) {
+        guard let mention = activeMention else { return }
+
+        var updated = draft
+        updated.replaceSubrange(mention.range, with: "<@\(member.user.id)> ")
+        draft = updated
+        composerFocused = true
+    }
+
+    private func mentionSuggestionsRow(_ members: [DiscordGuildMember]) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(members) { member in
+                    Button {
+                        selectMention(member)
+                    } label: {
+                        HStack(spacing: 6) {
+                            DiscordAvatar(
+                                url: member.user.avatarURL,
+                                name: member.displayName,
+                                size: 22
+                            )
+
+                            Text(member.displayName)
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(DiscordTheme.text)
+                                .lineLimit(1)
+                        }
+                        .padding(.leading, 5)
+                        .padding(.trailing, 10)
+                        .frame(height: 34)
+                        .background(
+                            DiscordTheme.surface,
+                            in: Capsule()
+                        )
+                        .overlay {
+                            Capsule()
+                                .stroke(DiscordTheme.divider, lineWidth: 1)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Mention \(member.displayName)")
+                }
+            }
         }
     }
 
@@ -945,6 +1069,13 @@ struct DiscordChatView: View {
                     Spacer()
                 }
                 .padding(.horizontal, 12)
+            }
+
+            if !isUploadingVoice,
+               !voiceRecorder.isRecording,
+               !mentionSuggestions.isEmpty {
+                mentionSuggestionsRow(mentionSuggestions)
+                    .padding(.horizontal, 12)
             }
 
             if isUploadingVoice {
