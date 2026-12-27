@@ -1,4 +1,6 @@
+import Photos
 import SwiftUI
+import UIKit
 
 /// A compact card for a Discord embed or link preview under a message.
 struct DiscordEmbedCard: View {
@@ -7,6 +9,12 @@ struct DiscordEmbedCard: View {
     let revealedSpoilers: Set<String>
     let onRevealSpoiler: (String) -> Void
     let onOpenLink: (URL) -> Void
+
+    @State private var savingURL: URL?
+    @State private var saveNotice: String?
+    @State private var saveNoticeToken = UUID()
+    @State private var saveError: String?
+    @State private var saveErrorToken = UUID()
 
     private var accentColor: Color {
         if let value = embed.accentColor {
@@ -93,7 +101,46 @@ struct DiscordEmbedCard: View {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .stroke(DiscordTheme.divider, lineWidth: 1)
         }
+        .overlay {
+            if let saveNotice {
+                noticePill(
+                    saveNotice,
+                    systemImage: "checkmark.circle.fill",
+                    tint: .green
+                )
+                .allowsHitTesting(false)
+                .accessibilityLabel(saveNotice)
+            } else if let saveError {
+                noticePill(
+                    saveError,
+                    systemImage: "exclamationmark.triangle.fill",
+                    tint: .red
+                )
+                .allowsHitTesting(false)
+                .accessibilityLabel(saveError)
+            }
+        }
         .accessibilityElement(children: .contain)
+    }
+
+    private func noticePill(
+        _ text: String,
+        systemImage: String,
+        tint: Color
+    ) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: systemImage)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(tint)
+
+            Text(text)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.white)
+                .lineLimit(2)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(Color.black.opacity(0.6), in: Capsule())
     }
 
     @ViewBuilder
@@ -185,18 +232,127 @@ struct DiscordEmbedCard: View {
                 EmptyView()
             }
         }
+        .overlay {
+            if savingURL == url {
+                ZStack {
+                    Color.black.opacity(0.35)
+
+                    ProgressView()
+                        .tint(.white)
+                }
+            }
+        }
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
 
-        if let linkURL = embed.linkURL {
-            Button {
-                onOpenLink(linkURL)
-            } label: {
+        Group {
+            if let linkURL = embed.linkURL {
+                Button {
+                    onOpenLink(linkURL)
+                } label: {
+                    content
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(fullWidth ? "Open image link" : "Open thumbnail link")
+            } else {
                 content
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(fullWidth ? "Open image link" : "Open thumbnail link")
-        } else {
-            content
+        }
+        .contextMenu {
+            Button {
+                saveImage(url)
+            } label: {
+                Label("Save Image", systemImage: "square.and.arrow.down")
+            }
+        }
+    }
+
+    private func saveImage(_ url: URL) {
+        guard savingURL == nil else { return }
+
+        savingURL = url
+        saveNotice = nil
+        saveError = nil
+
+        Task { @MainActor in
+            let allowed = await photoLibraryAddAccess()
+            guard allowed else {
+                savingURL = nil
+                showSaveError("Allow Photos access in Settings to save photos.")
+                return
+            }
+
+            do {
+                let (data, response) = try await URLSession.shared.data(from: url)
+                if let http = response as? HTTPURLResponse,
+                   !(200..<300).contains(http.statusCode) {
+                    throw URLError(.badServerResponse)
+                }
+                guard let image = UIImage(data: data) else {
+                    throw URLError(.cannotDecodeContentData)
+                }
+
+                try await writeToPhotoLibrary(image)
+                savingURL = nil
+                showSaveNotice("Image saved")
+            } catch {
+                savingURL = nil
+                showSaveError("Couldn’t save this image.")
+            }
+        }
+    }
+
+    private func photoLibraryAddAccess() async -> Bool {
+        let status = PHPhotoLibrary.authorizationStatus(for: .addOnly)
+        if status == .authorized || status == .limited { return true }
+        if status == .denied || status == .restricted { return false }
+
+        return await withCheckedContinuation { continuation in
+            PHPhotoLibrary.requestAuthorization(for: .addOnly) { newStatus in
+                continuation.resume(
+                    returning: newStatus == .authorized || newStatus == .limited
+                )
+            }
+        }
+    }
+
+    private func writeToPhotoLibrary(_ image: UIImage) async throws {
+        try await withCheckedThrowingContinuation {
+            (continuation: CheckedContinuation<Void, Error>) in
+            PHPhotoLibrary.shared().performChanges({
+                PHAssetChangeRequest.creationRequestForAsset(from: image)
+            }, completionHandler: { success, error in
+                if success {
+                    continuation.resume()
+                } else {
+                    continuation.resume(throwing: error ?? URLError(.cannotWriteToFile))
+                }
+            })
+        }
+    }
+
+    private func showSaveNotice(_ text: String) {
+        let token = UUID()
+        saveNoticeToken = token
+        saveError = nil
+        saveNotice = text
+
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            guard saveNoticeToken == token else { return }
+            saveNotice = nil
+        }
+    }
+
+    private func showSaveError(_ text: String) {
+        let token = UUID()
+        saveErrorToken = token
+        saveNotice = nil
+        saveError = text
+
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            guard saveErrorToken == token else { return }
+            saveError = nil
         }
     }
 }
