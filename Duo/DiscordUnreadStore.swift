@@ -12,6 +12,14 @@ enum DiscordSnowflake {
     static func sortKey(_ id: String) -> UInt64 {
         UInt64(id) ?? 0
     }
+
+    /// The creation time encoded in a Discord snowflake, used to show roughly
+    /// when a thread was last active.
+    static func timestamp(_ id: String) -> Date? {
+        guard let value = UInt64(id), value > 0 else { return nil }
+        let milliseconds = (value >> 22) + 1_420_070_400_000
+        return Date(timeIntervalSince1970: Double(milliseconds) / 1000)
+    }
 }
 
 final class DiscordUnreadStore {

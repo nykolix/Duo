@@ -303,6 +303,22 @@ struct DiscordDMChannel: Codable, Identifiable, Hashable {
     }
 }
 
+struct DiscordThreadMetadata: Codable, Hashable {
+    let archived: Bool?
+    let locked: Bool?
+    let archiveTimestamp: String?
+    let autoArchiveDuration: Int?
+    let createTimestamp: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case archived
+        case locked
+        case archiveTimestamp = "archive_timestamp"
+        case autoArchiveDuration = "auto_archive_duration"
+        case createTimestamp = "create_timestamp"
+    }
+}
+
 struct DiscordChannel: Codable, Identifiable, Hashable {
     let id: String
     let type: Int
@@ -312,6 +328,9 @@ struct DiscordChannel: Codable, Identifiable, Hashable {
     let parentId: String?
     let position: Int?
     let lastMessageId: String?
+    let messageCount: Int?
+    let memberCount: Int?
+    let threadMetadata: DiscordThreadMetadata?
 
     private enum CodingKeys: String, CodingKey {
         case id
@@ -322,6 +341,9 @@ struct DiscordChannel: Codable, Identifiable, Hashable {
         case parentId = "parent_id"
         case position
         case lastMessageId = "last_message_id"
+        case messageCount = "message_count"
+        case memberCount = "member_count"
+        case threadMetadata = "thread_metadata"
     }
 
     var isTextBased: Bool {
@@ -624,6 +646,26 @@ struct DiscordConversation: Identifiable, Hashable {
         self.guildID = channel.guildId
         self.lastMessageID = channel.lastMessageId
         self.primaryTag = nil
+    }
+
+    static let threadSymbol = "arrow.triangle.branch"
+
+    init(thread: DiscordChannel, fallbackGuildID: String? = nil) {
+        let trimmed = thread.name?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        self.id = thread.id
+        self.title = trimmed.isEmpty ? "Thread" : trimmed
+        self.detail = ""
+        self.kind = .textChannel
+        self.avatarURL = nil
+        self.symbol = Self.threadSymbol
+        self.guildID = thread.guildId ?? fallbackGuildID
+        self.lastMessageID = thread.lastMessageId
+        self.primaryTag = nil
+    }
+
+    var isThread: Bool {
+        kind == .textChannel && symbol == Self.threadSymbol
     }
 
     init(id: String, title: String, guildID: String?) {

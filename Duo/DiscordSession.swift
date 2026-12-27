@@ -1297,6 +1297,30 @@ final class DiscordSession: ObservableObject {
         return topic
     }
 
+    /// Loads the active threads that belong to one channel, newest activity
+    /// first.
+    func activeThreads(
+        guildID: String,
+        parentChannelID: String
+    ) async throws -> [DiscordChannel] {
+        guard let client else {
+            throw DiscordSessionError.notConnected
+        }
+
+        let generation = connectGeneration
+        let threads = try await client.activeGuildThreads(guildID: guildID)
+        guard generation == connectGeneration, self.client != nil else {
+            throw DiscordSessionError.notConnected
+        }
+
+        return threads
+            .filter { $0.parentId == parentChannelID }
+            .sorted { lhs, rhs in
+                DiscordSnowflake.sortKey(lhs.lastMessageId ?? lhs.id) >
+                    DiscordSnowflake.sortKey(rhs.lastMessageId ?? rhs.id)
+            }
+    }
+
     func guildMember(
         guildID: String,
         userID: String

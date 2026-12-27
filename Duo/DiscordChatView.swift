@@ -6,6 +6,7 @@ struct DiscordChatView: View {
     @ObservedObject var session: DiscordSession
     @ObservedObject private var theme = DiscordThemeManager.shared
     let conversation: DiscordConversation
+    let onOpenThread: (DiscordConversation) -> Void
 
     @State private var draft = ""
     @State private var isSending = false
@@ -26,6 +27,7 @@ struct DiscordChatView: View {
     @State private var searchText = ""
     @State private var showMemberList = false
     @State private var showPinnedMessages = false
+    @State private var showThreads = false
     @State private var pendingJumpMessageID: String?
     @State private var highlightedMessageID: String?
     @State private var highlightToken = UUID()
@@ -167,6 +169,19 @@ struct DiscordChatView: View {
             }
 
             ToolbarItemGroup(placement: .topBarTrailing) {
+                if conversation.kind == .textChannel,
+                   conversation.guildID != nil,
+                   !conversation.isThread {
+                    Button {
+                        showThreads = true
+                    } label: {
+                        Image(systemName: DiscordConversation.threadSymbol)
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(DiscordTheme.muted)
+                    }
+                    .accessibilityLabel("Threads")
+                }
+
                 Button {
                     showPinnedMessages = true
                 } label: {
@@ -246,6 +261,16 @@ struct DiscordChatView: View {
                 }
                 session.showMessage(message, in: conversation)
                 pendingJumpMessageID = message.id
+            }
+        }
+        .sheet(isPresented: $showThreads) {
+            if let guildID = conversation.guildID {
+                DiscordThreadsView(
+                    session: session,
+                    guildID: guildID,
+                    channelID: conversation.id,
+                    onOpenThread: onOpenThread
+                )
             }
         }
         .sheet(isPresented: $showMemberList) {
@@ -462,6 +487,7 @@ struct DiscordChatView: View {
     private var headerSubtitle: String? {
         switch conversation.kind {
         case .textChannel:
+            if conversation.isThread { return "Thread" }
             guard let onlineCount else { return nil }
             return "\(onlineCount.formatted(.number.grouping(.automatic))) Online"
         case .groupDM:
@@ -475,7 +501,7 @@ struct DiscordChatView: View {
         VStack(spacing: 1) {
             HStack(spacing: 4) {
                 if conversation.kind == .textChannel {
-                    Image(systemName: "number")
+                    Image(systemName: conversation.symbol ?? "number")
                         .font(.system(size: 15, weight: .bold))
                         .foregroundStyle(DiscordTheme.subtle)
                 } else {

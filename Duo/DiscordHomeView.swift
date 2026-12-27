@@ -80,7 +80,13 @@ struct DiscordHomeView: View {
             }
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: DiscordConversation.self) { conversation in
-                DiscordChatView(session: session, conversation: conversation)
+                DiscordChatView(
+                    session: session,
+                    conversation: conversation,
+                    onOpenThread: { thread in
+                        path.append(thread)
+                    }
+                )
             }
             .task(id: session.selectedGuildID) {
                 if let id = session.selectedGuildID {

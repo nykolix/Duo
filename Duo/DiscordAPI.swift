@@ -177,6 +177,35 @@ final class DiscordAPIClient: @unchecked Sendable {
         try await request("channels/\(channelID)")
     }
 
+    /// Loads a server's active threads. Discord returns them keyed by id, but
+    /// a plain list is accepted too so both response shapes decode.
+    func activeGuildThreads(guildID: String) async throws -> [DiscordChannel] {
+        let escaped = try encodePathComponent(guildID)
+        let data = try await perform("guilds/\(escaped)/threads/active")
+
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw DiscordAPIError.invalidResponse
+        }
+
+        let rawEntries: [Any]
+        if let map = root["threads"] as? [String: Any] {
+            rawEntries = Array(map.values)
+        } else if let list = root["threads"] as? [Any] {
+            rawEntries = list
+        } else {
+            rawEntries = []
+        }
+
+        let decoder = JSONDecoder()
+        return rawEntries.compactMap { entry -> DiscordChannel? in
+            guard JSONSerialization.isValidJSONObject(entry),
+                  let entryData = try? JSONSerialization.data(withJSONObject: entry) else {
+                return nil
+            }
+            return try? decoder.decode(DiscordChannel.self, from: entryData)
+        }
+    }
+
     /// Loads a server's boost tier and boost count.
     func guildBoostInfo(guildID: String) async throws -> DiscordGuildBoostInfo {
         let escaped = try encodePathComponent(guildID)
