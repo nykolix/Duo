@@ -49,6 +49,8 @@
 	<string>Uno uses the microphone when Discord asks to use your mic.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Uno accesses your photo library when you choose a photo to upload to Discord.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Uno saves photos you choose to keep from the photo viewer to your photo library.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
