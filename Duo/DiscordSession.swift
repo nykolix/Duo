@@ -990,7 +990,7 @@ final class DiscordSession: ObservableObject {
     }
 
     /// Sends a copy of a message, preserving its text, any embed link and its
-    /// first image attachment, to another conversation.
+    /// image attachments, to another conversation.
     func forwardMessage(
         _ message: DiscordMessage,
         to conversation: DiscordConversation
@@ -1007,9 +1007,12 @@ final class DiscordSession: ObservableObject {
             }
         }
 
+        let imageAttachments = (message.attachments ?? [])
+            .filter(\.isImage)
+            .prefix(10)
         var pendingAttachments: [DiscordPendingAttachment] = []
-        if let attachment = message.attachments?.first(where: { $0.isImage }),
-           let url = attachment.imageURL {
+        for attachment in imageAttachments {
+            guard let url = attachment.imageURL else { continue }
             guard let downloaded = await downloadForwardAttachment(
                 attachment,
                 url: url
