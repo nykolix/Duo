@@ -1,5 +1,76 @@
 import SwiftUI
 
+private enum DiscordRecentEmojiStore {
+    private static let defaultsKey = "UnoRecentEmojis"
+    private static let maxCount = 24
+
+    static func load() -> [String] {
+        let stored = UserDefaults.standard.stringArray(forKey: defaultsKey) ?? []
+        var seen = Set<String>()
+        var sanitized: [String] = []
+
+        for value in stored {
+            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, seen.insert(trimmed).inserted else { continue }
+            sanitized.append(trimmed)
+            if sanitized.count == maxCount { break }
+        }
+
+        return sanitized
+    }
+
+    static func save(_ emojis: [String]) {
+        UserDefaults.standard.set(emojis, forKey: defaultsKey)
+    }
+
+    static func recording(_ emoji: String, in existing: [String]) -> [String] {
+        let trimmed = emoji.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return existing }
+
+        var updated = existing.filter { $0 != trimmed }
+        updated.insert(trimmed, at: 0)
+        return Array(updated.prefix(maxCount))
+    }
+}
+
+private func discordCustomEmojiParts(_ value: String) -> (name: String, id: String)? {
+    let parts = value.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
+    guard parts.count == 2 else { return nil }
+
+    let name = String(parts[0])
+    let id = String(parts[1])
+    guard !name.isEmpty, UInt64(id) != nil else { return nil }
+    return (name, id)
+}
+
+private struct DiscordRecentEmojiLabel: View {
+    let emoji: String
+
+    var body: some View {
+        if let custom = discordCustomEmojiParts(emoji),
+           let url = URL(string: "https://cdn.discordapp.com/emojis/\(custom.id).png?size=48") {
+            AsyncImage(url: url) { phase in
+                if let image = phase.image {
+                    image
+                        .resizable()
+                        .scaledToFit()
+                } else {
+                    Text(custom.name)
+                        .font(.system(size: 12, weight: .semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
+                }
+            }
+            .frame(width: 30, height: 30)
+        } else {
+            Text(emoji)
+                .font(.system(size: 27))
+                .lineLimit(1)
+                .minimumScaleFactor(0.4)
+        }
+    }
+}
+
 private struct DiscordEmojiChoice: Identifiable {
     let emoji: String
     let keywords: String
@@ -18,6 +89,7 @@ struct DiscordEmojiPickerView: View {
     @ObservedObject private var theme = DiscordThemeManager.shared
     @State private var query = ""
     @State private var customEmoji = ""
+    @State private var recentEmojis: [String] = DiscordRecentEmojiStore.load()
     @FocusState private var searchFocused: Bool
 
     init(
@@ -99,6 +171,65 @@ struct DiscordEmojiPickerView: View {
         count: 7
     )
 
+    private var recentEmojiSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Recently Used")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(DiscordTheme.muted)
+
+                Spacer()
+
+                Button("Clear") {
+                    clearRecentEmojis()
+                }
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(DiscordTheme.accent)
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear recently used emojis")
+            }
+
+            LazyVGrid(columns: columns, spacing: 6) {
+                ForEach(recentEmojis, id: \.self) { emoji in
+                    Button {
+                        chooseEmoji(emoji)
+                    } label: {
+                        DiscordRecentEmojiLabel(emoji: emoji)
+                            .frame(width: 42, height: 42)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(
+                        "Recently used \(discordCustomEmojiParts(emoji)?.name ?? emoji)"
+                    )
+                    .contextMenu {
+                        Button(role: .destructive) {
+                            removeRecentEmoji(emoji)
+                        } label: {
+                            Label("Remove from Recently Used", systemImage: "trash")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func chooseEmoji(_ emoji: String) {
+        recentEmojis = DiscordRecentEmojiStore.recording(emoji, in: recentEmojis)
+        DiscordRecentEmojiStore.save(recentEmojis)
+        onSelect(emoji)
+    }
+
+    private func removeRecentEmoji(_ emoji: String) {
+        recentEmojis.removeAll { $0 == emoji }
+        DiscordRecentEmojiStore.save(recentEmojis)
+    }
+
+    private func clearRecentEmojis() {
+        recentEmojis = []
+        DiscordRecentEmojiStore.save(recentEmojis)
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -134,6 +265,10 @@ struct DiscordEmojiPickerView: View {
                         in: RoundedRectangle(cornerRadius: 12, style: .continuous)
                     )
 
+                    if trimmedQuery.isEmpty, !recentEmojis.isEmpty {
+                        recentEmojiSection
+                    }
+
                     if filteredChoices.isEmpty {
                         Text("No emojis found.")
                             .font(.subheadline)
@@ -144,7 +279,7 @@ struct DiscordEmojiPickerView: View {
                         LazyVGrid(columns: columns, spacing: 6) {
                             ForEach(filteredChoices) { choice in
                                 Button {
-                                    onSelect(choice.emoji)
+                                    chooseEmoji(choice.emoji)
                                 } label: {
                                     Text(choice.emoji)
                                         .font(.system(size: 27))
@@ -181,7 +316,7 @@ struct DiscordEmojiPickerView: View {
                                         in: .whitespacesAndNewlines
                                     )
                                     guard !emoji.isEmpty else { return }
-                                    onSelect(emoji)
+                                    chooseEmoji(emoji)
                                 }
                                 .font(.system(size: 15, weight: .semibold))
                                 .foregroundStyle(.white)
