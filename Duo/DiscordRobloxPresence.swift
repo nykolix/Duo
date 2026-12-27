@@ -10,8 +10,12 @@ final class DiscordRobloxPresence: ObservableObject {
 
     private static let robloxApplicationID = "363445589247131668"
     private static let usernameDefaultsKey = "UnoRobloxUsername"
+    private static let profileBaseURL = "https://www.roblox.com/users/"
+    private static let gameBaseURL = "https://www.roblox.com/games/"
+    private static let friendPresenceLimit = 50
 
     private struct RobloxPresence {
+        let userID: Int
         let type: Int
         let gameName: String?
         let placeKey: String?
@@ -44,6 +48,26 @@ final class DiscordRobloxPresence: ObservableObject {
         let totalPlaying: Int?
         let server: ServerDetails?
         let rootPlaceID: Int?
+        let friendsInServer: Int
+        let friendsInGame: Int
+    }
+
+    private struct PresenceArtwork {
+        let largeImage: String?
+        let largeText: String?
+        let largeURL: String?
+        let smallImage: String?
+        let smallText: String?
+        let smallURL: String?
+
+        static let none = PresenceArtwork(
+            largeImage: nil,
+            largeText: nil,
+            largeURL: nil,
+            smallImage: nil,
+            smallText: nil,
+            smallURL: nil
+        )
     }
 
     private enum PresenceError: LocalizedError {
@@ -83,6 +107,9 @@ final class DiscordRobloxPresence: ObservableObject {
         fetchedAt: Date
     )?
     private var placeNameCache: [Int: (name: String?, fetchedAt: Date)] = [:]
+    private var friendCache: (accountID: Int, ids: [Int], fetchedAt: Date)?
+    private var thumbnailCache: [String: (url: String?, fetchedAt: Date)] = [:]
+    private var externalAssetCache: [String: (path: String?, fetchedAt: Date)] = [:]
 
     private let session: URLSession = {
         let configuration = URLSessionConfiguration.default
@@ -182,14 +209,37 @@ final class DiscordRobloxPresence: ObservableObject {
 
             do {
                 let account = try await self.resolveAccount(username: name, cookie: cookie)
-                let presence = try await self.fetchPresence(
-                    userID: account.id,
+                let presences = try await self.fetchPresences(
+                    userIDs: [account.id],
                     cookie: cookie
                 )
-                let context = await self.enrich(presence: presence, cookie: cookie)
+                let presence = presences.first(where: { $0.userID == account.id })
+                    ?? RobloxPresence(
+                        userID: account.id,
+                        type: 0,
+                        gameName: nil,
+                        placeKey: nil,
+                        placeID: nil,
+                        rootPlaceID: nil,
+                        universeID: nil,
+                        serverID: nil
+                    )
+                let context = await self.enrich(
+                    presence: presence,
+                    accountID: account.id,
+                    cookie: cookie
+                )
+                let artwork = await self.resolveArtwork(
+                    presence: presence,
+                    context: context,
+                    accountID: account.id,
+                    accountName: account.name,
+                    cookie: cookie
+                )
                 self.apply(
                     presence,
                     context: context,
+                    artwork: artwork,
                     accountID: account.id,
                     accountName: account.name
                 )
@@ -276,10 +326,12 @@ final class DiscordRobloxPresence: ObservableObject {
         return (id, name)
     }
 
-    private func fetchPresence(
-        userID: Int,
+    private func fetchPresences(
+        userIDs: [Int],
         cookie: String
-    ) async throws -> RobloxPresence {
+    ) async throws -> [RobloxPresence] {
+        guard !userIDs.isEmpty else { return [] }
+
         guard let url = URL(string: "https://presence.roblox.com/v1/presence/users") else {
             throw PresenceError.requestFailed
         }
@@ -287,25 +339,22 @@ final class DiscordRobloxPresence: ObservableObject {
         let json = try await requestJSON(
             url: url,
             method: "POST",
-            body: ["userIds": [userID]],
+            body: ["userIds": userIDs],
             cookie: cookie
         )
 
-        guard let presences = json["userPresences"] as? [[String: Any]],
-              let first = presences.first else {
-            return RobloxPresence(
-                type: 0,
-                gameName: nil,
-                placeKey: nil,
-                placeID: nil,
-                rootPlaceID: nil,
-                universeID: nil,
-                serverID: nil
-            )
+        guard let presences = json["userPresences"] as? [[String: Any]] else {
+            return []
         }
 
-        let type = (first["userPresenceType"] as? Int) ?? 0
-        let rawLocation = (first["lastLocation"] as? String)?
+        return presences.compactMap { Self.presence(from: $0) }
+    }
+
+    private static func presence(from raw: [String: Any]) -> RobloxPresence? {
+        guard let userID = raw["userId"] as? Int else { return nil }
+
+        let type = (raw["userPresenceType"] as? Int) ?? 0
+        let rawLocation = (raw["lastLocation"] as? String)?
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let gameName: String? = {
             guard type == 2, let rawLocation, !rawLocation.isEmpty else {
@@ -313,10 +362,10 @@ final class DiscordRobloxPresence: ObservableObject {
             }
             return rawLocation
         }()
-        let placeID = first["placeId"] as? Int
-        let rootPlaceID = first["rootPlaceId"] as? Int
-        let universeID = first["universeId"] as? Int
-        let serverID = Self.stringValue(first["gameId"])
+        let placeID = raw["placeId"] as? Int
+        let rootPlaceID = raw["rootPlaceId"] as? Int
+        let universeID = raw["universeId"] as? Int
+        let serverID = stringValue(raw["gameId"])
         let placeKey: String? = {
             if let place = rootPlaceID {
                 return String(place)
@@ -331,6 +380,7 @@ final class DiscordRobloxPresence: ObservableObject {
         }()
 
         return RobloxPresence(
+            userID: userID,
             type: type,
             gameName: gameName,
             placeKey: placeKey,
@@ -343,6 +393,7 @@ final class DiscordRobloxPresence: ObservableObject {
 
     private func enrich(
         presence: RobloxPresence,
+        accountID: Int,
         cookie: String
     ) async -> PresenceContext {
         guard presence.active, presence.type == 2 else {
@@ -352,7 +403,9 @@ final class DiscordRobloxPresence: ObservableObject {
                 creatorName: nil,
                 totalPlaying: nil,
                 server: nil,
-                rootPlaceID: presence.rootPlaceID
+                rootPlaceID: presence.rootPlaceID,
+                friendsInServer: 0,
+                friendsInGame: 0
             )
         }
 
@@ -382,14 +435,263 @@ final class DiscordRobloxPresence: ObservableObject {
             )
         }
 
+        let friends = await fetchFriendPresenceCounts(
+            accountID: accountID,
+            myPresence: presence,
+            cookie: cookie
+        )
+
         return PresenceContext(
             gameName: game?.name,
             mapName: mapName,
             creatorName: game?.creatorName,
             totalPlaying: game?.playing,
             server: server,
-            rootPlaceID: rootPlaceID
+            rootPlaceID: rootPlaceID,
+            friendsInServer: friends.inServer,
+            friendsInGame: friends.inGame
         )
+    }
+
+    /// Counts friends who are in the same game (or the same server) as the
+    /// signed-in Roblox account. Returns zeros when the list can't be loaded.
+    private func fetchFriendPresenceCounts(
+        accountID: Int,
+        myPresence: RobloxPresence,
+        cookie: String
+    ) async -> (inServer: Int, inGame: Int) {
+        let friendIDs = await fetchFriendIDs(accountID: accountID, cookie: cookie)
+        let limited = Array(friendIDs.prefix(Self.friendPresenceLimit))
+        guard !limited.isEmpty else { return (0, 0) }
+        guard let presences = try? await fetchPresences(userIDs: limited, cookie: cookie) else {
+            return (0, 0)
+        }
+
+        let myServer = myPresence.serverID?.lowercased()
+        let myUniverse = myPresence.universeID
+        let myRootPlace = myPresence.rootPlaceID
+        var inServer = 0
+        var inGame = 0
+
+        for friend in presences where friend.type == 2 {
+            let sameServer: Bool = {
+                guard let myServer, let other = friend.serverID?.lowercased() else {
+                    return false
+                }
+                return myServer == other
+            }()
+            let sameGame: Bool = {
+                if let myUniverse, friend.universeID == myUniverse {
+                    return true
+                }
+                if let myRootPlace, friend.rootPlaceID == myRootPlace {
+                    return true
+                }
+                return false
+            }()
+            if sameServer { inServer += 1 }
+            if sameServer || sameGame { inGame += 1 }
+        }
+
+        return (inServer, inGame)
+    }
+
+    private func fetchFriendIDs(
+        accountID: Int,
+        cookie: String
+    ) async -> [Int] {
+        let now = Date()
+        if let cached = friendCache,
+           cached.accountID == accountID,
+           now.timeIntervalSince(cached.fetchedAt) < 300 {
+            return cached.ids
+        }
+
+        guard let url = URL(
+            string: "https://friends.roblox.com/v1/users/\(accountID)/friends?limit=200&sortOrder=Asc"
+        ) else {
+            return friendCache?.ids ?? []
+        }
+
+        do {
+            let json = try await requestJSON(
+                url: url,
+                method: "GET",
+                body: nil,
+                cookie: cookie
+            )
+            guard let data = json["data"] as? [[String: Any]] else {
+                return friendCache?.ids ?? []
+            }
+            let ids = data.compactMap { $0["id"] as? Int }
+            friendCache = (accountID, ids, now)
+            return ids
+        } catch {
+            return friendCache?.ids ?? []
+        }
+    }
+
+    private func resolveArtwork(
+        presence: RobloxPresence,
+        context: PresenceContext,
+        accountID: Int,
+        accountName: String,
+        cookie: String
+    ) async -> PresenceArtwork {
+        guard presence.active else { return .none }
+
+        let profileURL = "\(Self.profileBaseURL)\(accountID)/profile"
+        let avatar = await avatarAsset(userID: accountID, cookie: cookie)
+
+        if presence.type == 2 {
+            let rootPlaceID = context.rootPlaceID ?? presence.rootPlaceID
+            let gameURL = rootPlaceID.map { "\(Self.gameBaseURL)\($0)" }
+            let icon = await gameIconAsset(universeID: presence.universeID, cookie: cookie)
+            let hasIcon = icon != nil
+            let hasAvatar = hasIcon && avatar != nil
+            return PresenceArtwork(
+                largeImage: icon ?? avatar,
+                largeText: context.gameName ?? presence.gameName,
+                largeURL: gameURL,
+                smallImage: hasIcon ? avatar : nil,
+                smallText: hasAvatar ? accountName : nil,
+                smallURL: hasAvatar ? profileURL : nil
+            )
+        }
+
+        return PresenceArtwork(
+            largeImage: avatar,
+            largeText: accountName,
+            largeURL: profileURL,
+            smallImage: nil,
+            smallText: nil,
+            smallURL: nil
+        )
+    }
+
+    private func avatarAsset(userID: Int, cookie: String) async -> String? {
+        guard let url = URL(
+            string: "https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds=\(userID)&size=150x150&format=Png&isCircular=true"
+        ) else {
+            return nil
+        }
+        guard let source = await thumbnailURL(
+            cacheKey: "avatar:\(userID)",
+            ttl: 3600,
+            url: url,
+            cookie: cookie
+        ) else {
+            return nil
+        }
+        return await externalAsset(for: source)
+    }
+
+    private func gameIconAsset(universeID: Int?, cookie: String) async -> String? {
+        guard let universeID else { return nil }
+        guard let url = URL(
+            string: "https://thumbnails.roblox.com/v1/games/icons?universeIds=\(universeID)&returnPolicy=PlaceHolder&size=512x512&format=Png&isCircular=false"
+        ) else {
+            return nil
+        }
+        guard let source = await thumbnailURL(
+            cacheKey: "game:\(universeID)",
+            ttl: 21600,
+            url: url,
+            cookie: cookie
+        ) else {
+            return nil
+        }
+        return await externalAsset(for: source)
+    }
+
+    private func thumbnailURL(
+        cacheKey: String,
+        ttl: TimeInterval,
+        url: URL,
+        cookie: String
+    ) async -> String? {
+        let now = Date()
+        if let cached = thumbnailCache[cacheKey],
+           now.timeIntervalSince(cached.fetchedAt) < ttl {
+            return cached.url
+        }
+
+        do {
+            let json = try await requestJSON(
+                url: url,
+                method: "GET",
+                body: nil,
+                cookie: cookie
+            )
+            guard let data = json["data"] as? [[String: Any]],
+                  let first = data.first,
+                  (first["state"] as? String) == "Completed",
+                  let image = first["imageUrl"] as? String,
+                  !image.isEmpty else {
+                return thumbnailCache[cacheKey]?.url
+            }
+            thumbnailCache[cacheKey] = (url: image, fetchedAt: now)
+            return image
+        } catch {
+            return thumbnailCache[cacheKey]?.url
+        }
+    }
+
+    /// Asks Discord to proxy an image URL so it can be shown on the activity
+    /// card. Returns a `mp:external/...` asset path, or nil when the request
+    /// fails (the activity is then sent without that image).
+    private func externalAsset(for sourceURL: String) async -> String? {
+        guard !sourceURL.isEmpty, sourceURL.count <= 256 else { return nil }
+
+        let now = Date()
+        if let cached = externalAssetCache[sourceURL] {
+            let age = now.timeIntervalSince(cached.fetchedAt)
+            if age < (cached.path == nil ? 120 : 86_400) {
+                return cached.path
+            }
+        }
+
+        guard let raw = ApiKeyManager.shared.get(key: DiscordConfig.userTokenKey) else {
+            return nil
+        }
+        let token = DiscordConfig.normalizedToken(raw)
+        guard !token.isEmpty else { return nil }
+
+        guard let url = URL(
+            string: "https://discord.com/api/v9/applications/\(Self.robloxApplicationID)/external-assets"
+        ),
+              let body = try? JSONSerialization.data(withJSONObject: ["urls": [sourceURL]])
+        else {
+            return nil
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue(token, forHTTPHeaderField: "Authorization")
+        request.setValue(DiscordClientProperties.userAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue(DiscordClientProperties.header, forHTTPHeaderField: "X-Super-Properties")
+        request.setValue("en-US", forHTTPHeaderField: "X-Discord-Locale")
+        request.setValue("en-US,en;q=0.9", forHTTPHeaderField: "Accept-Language")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = body
+
+        do {
+            let (data, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse,
+                  (200..<300).contains(http.statusCode),
+                  let array = try JSONSerialization.jsonObject(with: data) as? [[String: Any]],
+                  let path = array.first?["external_asset_path"] as? String,
+                  !path.isEmpty else {
+                externalAssetCache[sourceURL] = (path: nil, fetchedAt: now)
+                return nil
+            }
+            let value = "mp:\(path)"
+            externalAssetCache[sourceURL] = (path: value, fetchedAt: now)
+            return value
+        } catch {
+            externalAssetCache[sourceURL] = (path: nil, fetchedAt: now)
+            return nil
+        }
     }
 
     private func fetchGameDetails(
@@ -520,6 +822,7 @@ final class DiscordRobloxPresence: ObservableObject {
     private func apply(
         _ presence: RobloxPresence,
         context: PresenceContext,
+        artwork: PresenceArtwork,
         accountID: Int,
         accountName: String
     ) {
@@ -531,9 +834,13 @@ final class DiscordRobloxPresence: ObservableObject {
             return
         }
 
+        let profileURL = "\(Self.profileBaseURL)\(accountID)/profile"
         let details: String
         let state: String?
-        let button: [String: String]?
+        let detailsURL: String?
+        let stateURL: String?
+        var buttons: [[String: String]] = []
+        var statusDisplayType = 0
 
         switch presence.type {
         case 2:
@@ -554,41 +861,61 @@ final class DiscordRobloxPresence: ObservableObject {
             } else if let playing = context.totalPlaying, playing > 0 {
                 parts.append("\(Self.compactCount(playing)) playing")
             }
+            if context.friendsInServer > 0 {
+                parts.append(
+                    context.friendsInServer == 1
+                        ? "1 friend here"
+                        : "\(context.friendsInServer) friends here"
+                )
+            } else if context.friendsInGame > 0 {
+                parts.append(
+                    context.friendsInGame == 1
+                        ? "1 friend playing"
+                        : "\(context.friendsInGame) friends playing"
+                )
+            }
             if let creator = context.creatorName?.trimmingCharacters(
                 in: .whitespacesAndNewlines
             ),
                !creator.isEmpty {
                 parts.append("by \(Self.clamped(creator, 40))")
             }
-            state = parts.isEmpty
-                ? nil
-                : Self.clamped(parts.joined(separator: " · "), 128)
+            state = Self.joined(parts, limit: 128)
 
-            if let rootPlaceID = context.rootPlaceID ?? presence.rootPlaceID,
-               rootPlaceID > 0 {
-                button = [
-                    "label": "View on Roblox",
-                    "url": "https://www.roblox.com/games/\(rootPlaceID)"
-                ]
-            } else {
-                button = nil
+            let rootPlaceID = context.rootPlaceID ?? presence.rootPlaceID
+            let gameURL = rootPlaceID.map { "\(Self.gameBaseURL)\($0)" }
+            let joinURL: String? = {
+                guard let rootPlaceID, rootPlaceID > 0,
+                      let serverID = presence.serverID, !serverID.isEmpty else {
+                    return nil
+                }
+                return "https://www.roblox.com/games/start?placeId=\(rootPlaceID)&gameInstanceId=\(serverID)"
+            }()
+            detailsURL = gameURL
+            stateURL = joinURL ?? gameURL
+            statusDisplayType = 2
+
+            if let joinURL {
+                buttons.append(["label": "Join Server", "url": joinURL])
+            } else if let gameURL {
+                buttons.append(["label": "View on Roblox", "url": gameURL])
             }
+            buttons.append(["label": "View Profile", "url": profileURL])
             setStatus("\(accountName) is playing \(Self.clamped(details, 48))")
         case 3:
             details = "Roblox Studio"
-            state = "Creating on Roblox"
-            button = [
-                "label": "View Roblox Profile",
-                "url": "https://www.roblox.com/users/\(accountID)/profile"
-            ]
+            state = "Building as \(accountName)"
+            detailsURL = "https://create.roblox.com/"
+            stateURL = profileURL
+            statusDisplayType = 2
+            buttons = [["label": "View Profile", "url": profileURL]]
             setStatus("\(accountName) is in Roblox Studio")
         default:
             details = "Online on Roblox"
-            state = nil
-            button = [
-                "label": "View Roblox Profile",
-                "url": "https://www.roblox.com/users/\(accountID)/profile"
-            ]
+            state = accountName
+            detailsURL = profileURL
+            stateURL = profileURL
+            buttons = [["label": "View Roblox Profile", "url": profileURL]]
             setStatus("\(accountName) is online in Roblox")
         }
 
@@ -598,11 +925,6 @@ final class DiscordRobloxPresence: ObservableObject {
             currentStartedAt = Date()
         }
         let startedAt = currentStartedAt ?? Date()
-        let signature = "\(identity)|\(state ?? "")|\(button?["url"] ?? "")"
-        if signature == currentActivitySignature {
-            return
-        }
-        currentActivitySignature = signature
 
         var activity: [String: Any] = [
             "name": "Roblox",
@@ -616,9 +938,37 @@ final class DiscordRobloxPresence: ObservableObject {
         if let state {
             activity["state"] = state
         }
-        if let button {
-            activity["buttons"] = [button]
+        if let detailsURL {
+            activity["details_url"] = detailsURL
         }
+        if let stateURL {
+            activity["state_url"] = stateURL
+        }
+        if statusDisplayType != 0 {
+            activity["status_display_type"] = statusDisplayType
+        }
+        let assets = Self.assetsPayload(artwork)
+        if !assets.isEmpty {
+            activity["assets"] = assets
+        }
+        if !buttons.isEmpty {
+            activity["buttons"] = buttons
+        }
+
+        let signature: String = {
+            if let data = try? JSONSerialization.data(
+                withJSONObject: activity,
+                options: [.sortedKeys]
+            ),
+               let text = String(data: data, encoding: .utf8) {
+                return text
+            }
+            return "\(identity)|\(state ?? "")"
+        }()
+        if signature == currentActivitySignature {
+            return
+        }
+        currentActivitySignature = signature
 
         let displayed = DiscordPresenceActivity(
             name: "Roblox",
@@ -634,9 +984,45 @@ final class DiscordRobloxPresence: ObservableObject {
         )
     }
 
+    private static func assetsPayload(_ artwork: PresenceArtwork) -> [String: String] {
+        var assets: [String: String] = [:]
+        if let image = artwork.largeImage {
+            assets["large_image"] = image
+            if let text = artwork.largeText, !text.isEmpty {
+                assets["large_text"] = clamped(text, 128)
+            }
+            if let url = artwork.largeURL {
+                assets["large_url"] = url
+            }
+        }
+        if let image = artwork.smallImage {
+            assets["small_image"] = image
+            if let text = artwork.smallText, !text.isEmpty {
+                assets["small_text"] = clamped(text, 128)
+            }
+            if let url = artwork.smallURL {
+                assets["small_url"] = url
+            }
+        }
+        return assets
+    }
+
     private func setStatus(_ value: String) {
         guard status != value else { return }
         status = value
+    }
+
+    private static func joined(_ parts: [String], limit: Int) -> String? {
+        var result = ""
+        for part in parts {
+            let candidate = result.isEmpty ? part : "\(result) · \(part)"
+            if candidate.count <= limit {
+                result = candidate
+            } else if result.isEmpty {
+                result = clamped(part, limit)
+            }
+        }
+        return result.isEmpty ? nil : result
     }
 
     private static func cookieValue(from raw: String) -> String {
