@@ -466,6 +466,7 @@ private struct DiscordConversationPanel: View {
 
 private struct DiscordDirectMessagesSidebarView: View {
     @ObservedObject var session: DiscordSession
+    @ObservedObject private var pinnedStore = DiscordPinnedConversationsStore.shared
     let openConversation: (DiscordConversation) -> Void
 
     @State private var isSearching = false
@@ -500,66 +501,47 @@ private struct DiscordDirectMessagesSidebarView: View {
         }
     }
 
+    private var pinnedConversations: [DiscordConversation] {
+        displayedConversations.filter { pinnedStore.isPinned($0.id) }
+    }
+
+    private var unpinnedConversations: [DiscordConversation] {
+        displayedConversations.filter { !pinnedStore.isPinned($0.id) }
+    }
+
+    private var pinnedSectionHeader: some View {
+        HStack(spacing: 5) {
+            Image(systemName: "pin.fill")
+                .font(.system(size: 10, weight: .bold))
+
+            Text("Pinned")
+                .font(.system(size: 12, weight: .semibold))
+
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(DiscordTheme.muted)
+        .padding(.horizontal, 10)
+        .padding(.top, 8)
+        .padding(.bottom, 2)
+        .accessibilityLabel("Pinned")
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             header
 
             ScrollView {
                 LazyVStack(spacing: 2) {
-                    ForEach(displayedConversations) { conversation in
-                        NavigationLink(value: conversation) {
-                            DiscordDMRow(
-                                session: session,
-                                conversation: conversation,
-                                unread: session.unreadCount(for: conversation.id),
-                                hasUnreadMention: session.hasUnreadMention(
-                                    for: conversation.id
-                                ),
-                                isMuted: session.isChannelMuted(conversation.id)
-                            )
+                    if !pinnedConversations.isEmpty {
+                        pinnedSectionHeader
+
+                        ForEach(pinnedConversations) { conversation in
+                            dmRow(conversation)
                         }
-                        .buttonStyle(.plain)
-                        .contextMenu {
-                            Button {
-                                session.markConversationAsRead(conversation)
-                            } label: {
-                                Label("Mark as Read", systemImage: "checkmark.circle")
-                            }
+                    }
 
-                            Button {
-                                session.setChannelMuted(
-                                    !session.isChannelMuted(conversation.id),
-                                    for: conversation.id
-                                )
-                            } label: {
-                                Label(
-                                    session.isChannelMuted(conversation.id)
-                                        ? "Unmute Channel"
-                                        : "Mute Channel",
-                                    systemImage: session.isChannelMuted(conversation.id)
-                                        ? "bell.fill"
-                                        : "bell.slash.fill"
-                                )
-                            }
-
-                            Button {
-                                session.muteChannel(conversation.id, for: 60 * 60)
-                            } label: {
-                                Label("Mute for 1 Hour", systemImage: "clock")
-                            }
-
-                            Button {
-                                session.muteChannel(conversation.id, for: 8 * 60 * 60)
-                            } label: {
-                                Label("Mute for 8 Hours", systemImage: "clock")
-                            }
-
-                            Button {
-                                session.muteChannel(conversation.id, for: 24 * 60 * 60)
-                            } label: {
-                                Label("Mute for 24 Hours", systemImage: "clock")
-                            }
-                        }
+                    ForEach(unpinnedConversations) { conversation in
+                        dmRow(conversation)
                     }
 
                     if displayedConversations.isEmpty {
@@ -583,6 +565,73 @@ private struct DiscordDirectMessagesSidebarView: View {
         .sheet(isPresented: $showNewMessage) {
             DiscordNewMessageSheet(session: session) { conversation in
                 openConversation(conversation)
+            }
+        }
+    }
+
+    private func dmRow(_ conversation: DiscordConversation) -> some View {
+        let isPinned = pinnedStore.isPinned(conversation.id)
+
+        return NavigationLink(value: conversation) {
+            DiscordDMRow(
+                session: session,
+                conversation: conversation,
+                unread: session.unreadCount(for: conversation.id),
+                hasUnreadMention: session.hasUnreadMention(
+                    for: conversation.id
+                ),
+                isMuted: session.isChannelMuted(conversation.id)
+            )
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            Button {
+                session.markConversationAsRead(conversation)
+            } label: {
+                Label("Mark as Read", systemImage: "checkmark.circle")
+            }
+
+            Button {
+                pinnedStore.toggle(conversation.id)
+            } label: {
+                Label(
+                    isPinned ? "Unpin" : "Pin to Top",
+                    systemImage: isPinned ? "pin.slash" : "pin"
+                )
+            }
+
+            Button {
+                session.setChannelMuted(
+                    !session.isChannelMuted(conversation.id),
+                    for: conversation.id
+                )
+            } label: {
+                Label(
+                    session.isChannelMuted(conversation.id)
+                        ? "Unmute Channel"
+                        : "Mute Channel",
+                    systemImage: session.isChannelMuted(conversation.id)
+                        ? "bell.fill"
+                        : "bell.slash.fill"
+                )
+            }
+
+            Button {
+                session.muteChannel(conversation.id, for: 60 * 60)
+            } label: {
+                Label("Mute for 1 Hour", systemImage: "clock")
+            }
+
+            Button {
+                session.muteChannel(conversation.id, for: 8 * 60 * 60)
+            } label: {
+                Label("Mute for 8 Hours", systemImage: "clock")
+            }
+
+            Button {
+                session.muteChannel(conversation.id, for: 24 * 60 * 60)
+            } label: {
+                Label("Mute for 24 Hours", systemImage: "clock")
             }
         }
     }
@@ -831,6 +880,7 @@ struct DiscordTagBadge: View {
 
 private struct DiscordGuildSidebarView: View {
     @ObservedObject var session: DiscordSession
+    @ObservedObject private var pinnedStore = DiscordPinnedConversationsStore.shared
     let guild: DiscordGuild
     let openConversation: (DiscordConversation) -> Void
 
@@ -866,6 +916,31 @@ private struct DiscordGuildSidebarView: View {
             .filter { entry in
                 entry.conversation.title.localizedCaseInsensitiveContains(trimmedQuery)
             }
+    }
+
+    private var pinnedEntries: [DiscordChannelEntry] {
+        session.guildSections
+            .flatMap(\.channels)
+            .filter { entry in
+                entry.isText && pinnedStore.isPinned(entry.conversation.id)
+            }
+    }
+
+    private var pinnedSectionHeader: some View {
+        HStack(spacing: 5) {
+            Image(systemName: "pin.fill")
+                .font(.system(size: 10, weight: .bold))
+
+            Text("Pinned")
+                .font(.system(size: 15, weight: .medium))
+
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(DiscordTheme.muted)
+        .padding(.horizontal, 10)
+        .padding(.top, 10)
+        .padding(.bottom, 4)
+        .accessibilityLabel("Pinned")
     }
 
     var body: some View {
@@ -932,6 +1007,14 @@ private struct DiscordGuildSidebarView: View {
                     } else if session.guildSections.isEmpty {
                         emptyLabel("No text channels here.")
                     } else {
+                        if !pinnedEntries.isEmpty {
+                            pinnedSectionHeader
+
+                            ForEach(pinnedEntries) { entry in
+                                channelRow(entry)
+                            }
+                        }
+
                         ForEach(session.guildSections) { section in
                             sectionView(section)
                         }
@@ -1272,40 +1355,46 @@ private struct DiscordGuildSidebarView: View {
 
     @ViewBuilder
     private func sectionView(_ section: DiscordChannelSection) -> some View {
-        if let title = section.title {
-            Button {
-                withAnimation(.easeInOut(duration: 0.16)) {
-                    if collapsed.contains(section.id) {
-                        collapsed.remove(section.id)
-                    } else {
-                        collapsed.insert(section.id)
-                    }
-                }
-            } label: {
-                HStack(spacing: 4) {
-                    Text(title)
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(DiscordTheme.muted)
-
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(DiscordTheme.muted)
-                        .rotationEffect(.degrees(collapsed.contains(section.id) ? -90 : 0))
-
-                    Spacer()
-                }
-                .padding(.horizontal, 10)
-                .padding(.top, 12)
-                .padding(.bottom, 4)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("\(title), \(collapsed.contains(section.id) ? "collapsed" : "expanded")")
+        let entries = section.channels.filter { entry in
+            !(entry.isText && pinnedStore.isPinned(entry.conversation.id))
         }
 
-        if !collapsed.contains(section.id) {
-            ForEach(section.channels) { entry in
-                channelRow(entry)
+        if !entries.isEmpty {
+            if let title = section.title {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.16)) {
+                        if collapsed.contains(section.id) {
+                            collapsed.remove(section.id)
+                        } else {
+                            collapsed.insert(section.id)
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(title)
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(DiscordTheme.muted)
+
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(DiscordTheme.muted)
+                            .rotationEffect(.degrees(collapsed.contains(section.id) ? -90 : 0))
+
+                        Spacer()
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.top, 12)
+                    .padding(.bottom, 4)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(title), \(collapsed.contains(section.id) ? "collapsed" : "expanded")")
+            }
+
+            if !collapsed.contains(section.id) {
+                ForEach(entries) { entry in
+                    channelRow(entry)
+                }
             }
         }
     }
@@ -1329,6 +1418,19 @@ private struct DiscordGuildSidebarView: View {
                     session.markConversationAsRead(entry.conversation)
                 } label: {
                     Label("Mark as Read", systemImage: "checkmark.circle")
+                }
+
+                Button {
+                    pinnedStore.toggle(entry.conversation.id)
+                } label: {
+                    Label(
+                        pinnedStore.isPinned(entry.conversation.id)
+                            ? "Unpin"
+                            : "Pin to Top",
+                        systemImage: pinnedStore.isPinned(entry.conversation.id)
+                            ? "pin.slash"
+                            : "pin"
+                    )
                 }
 
                 Button {
