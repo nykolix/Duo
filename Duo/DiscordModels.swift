@@ -229,6 +229,16 @@ struct DiscordUser: Codable, Identifiable, Hashable {
     }
 }
 
+struct DiscordMutualGuild: Codable, Identifiable, Hashable {
+    let id: String
+    let nick: String?
+}
+
+struct DiscordUserProfile: Codable {
+    let bio: String?
+    let mutualGuilds: [DiscordMutualGuild]?
+}
+
 struct DiscordGuild: Codable, Identifiable, Hashable {
     let id: String
     let name: String

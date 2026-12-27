@@ -20,6 +20,7 @@ struct DiscordMemberProfileSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var member: DiscordGuildMember?
     @State private var roles: [DiscordRole]
+    @State private var profile: DiscordUserProfile?
     @State private var isLoading = false
     @State private var detailsUnavailable = false
     @State private var rolesUnavailable = false
@@ -219,7 +220,15 @@ struct DiscordMemberProfileSheet: View {
                         }
                         .frame(maxWidth: .infinity)
 
+                        if let bio = profile?.bio {
+                            bioCard(bio)
+                        }
+
                         detailsCard
+
+                        if let profile {
+                            mutualServersCard(profile)
+                        }
                     }
                     .padding(20)
                 }
@@ -244,7 +253,100 @@ struct DiscordMemberProfileSheet: View {
         .presentationDragIndicator(.visible)
         .presentationBackground(DiscordTheme.sidebar)
         .task {
+            await loadProfile()
+        }
+        .task {
             await load()
+        }
+    }
+
+    private func bioCard(_ bio: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("About Me")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(DiscordTheme.subtle)
+
+            Text(bio)
+                .font(.system(size: 14))
+                .foregroundStyle(DiscordTheme.text)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            DiscordTheme.surface,
+            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(DiscordTheme.divider, lineWidth: 1)
+        }
+    }
+
+    private func mutualServersCard(_ profile: DiscordUserProfile) -> some View {
+        let guilds = profile.mutualGuilds ?? []
+
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("Mutual Servers")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(DiscordTheme.subtle)
+
+            if guilds.isEmpty {
+                Text("No mutual servers")
+                    .font(.system(size: 13))
+                    .foregroundStyle(DiscordTheme.muted)
+            } else {
+                VStack(spacing: 8) {
+                    ForEach(guilds) { guild in
+                        mutualServerRow(guild)
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            DiscordTheme.surface,
+            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(DiscordTheme.divider, lineWidth: 1)
+        }
+    }
+
+    private func mutualServerRow(_ guild: DiscordMutualGuild) -> some View {
+        let resolved = session.guilds.first(where: { $0.id == guild.id })
+        let name = resolved?.name ?? "Server"
+
+        return HStack(spacing: 10) {
+            DiscordGuildIconView(
+                url: resolved?.iconURL,
+                name: name,
+                size: 36,
+                cornerRadius: 12
+            )
+
+            Text(name)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(DiscordTheme.text)
+                .lineLimit(1)
+
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(name)
+    }
+
+    @MainActor
+    private func loadProfile() async {
+        guard profile == nil else { return }
+
+        do {
+            profile = try await session.userProfile(userID: user.id)
+        } catch {
+            profile = nil
         }
     }
 

@@ -82,6 +82,43 @@ final class DiscordAPIClient: @unchecked Sendable {
         try await request("users/@me")
     }
 
+    /// Loads a user's profile, including their bio and the servers you share.
+    func userProfile(userID: String) async throws -> DiscordUserProfile {
+        let escaped = try encodePathComponent(userID)
+        let data = try await perform(
+            "users/\(escaped)/profile",
+            query: [URLQueryItem(name: "with_mutual_guilds", value: "true")]
+        )
+
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw DiscordAPIError.invalidResponse
+        }
+
+        let trimmedBio = (root["bio"] as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawGuilds = root["mutual_guilds"] as? [Any] ?? []
+        let guilds = rawGuilds.compactMap { entry -> DiscordMutualGuild? in
+            if let id = entry as? String, !id.isEmpty {
+                return DiscordMutualGuild(id: id, nick: nil)
+            }
+            guard let raw = entry as? [String: Any],
+                  let id = raw["id"] as? String,
+                  !id.isEmpty else {
+                return nil
+            }
+            let nick = raw["nick"] as? String
+            return DiscordMutualGuild(
+                id: id,
+                nick: (nick?.isEmpty == false) ? nick : nil
+            )
+        }
+
+        return DiscordUserProfile(
+            bio: (trimmedBio?.isEmpty == false) ? trimmedBio : nil,
+            mutualGuilds: guilds
+        )
+    }
+
     func userSettings() async throws -> DiscordUserSettings {
         try await request("users/@me/settings")
     }

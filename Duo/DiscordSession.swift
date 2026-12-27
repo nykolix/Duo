@@ -1238,6 +1238,15 @@ final class DiscordSession: ObservableObject {
         )
     }
 
+    /// Loads a user's Discord profile, with their bio and shared servers.
+    func userProfile(userID: String) async throws -> DiscordUserProfile {
+        guard let client else {
+            throw DiscordSessionError.notConnected
+        }
+
+        return try await client.userProfile(userID: userID)
+    }
+
     func loadScheduledEvents(guildID: String) async throws -> [DiscordScheduledEvent] {
         guard let client else {
             throw DiscordSessionError.notConnected
