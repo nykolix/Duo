@@ -665,10 +665,10 @@ struct DiscordConversation: Identifiable, Hashable {
 }
 
 enum DiscordCDN {
-    static func avatarURL(for user: DiscordUser) -> URL? {
+    static func avatarURL(for user: DiscordUser, size: Int = 256) -> URL? {
         if let avatar = user.avatar, !avatar.isEmpty {
             let ext = avatar.hasPrefix("a_") ? "gif" : "png"
-            return URL(string: "https://cdn.discordapp.com/avatars/\(user.id)/\(avatar).\(ext)?size=256")
+            return URL(string: "https://cdn.discordapp.com/avatars/\(user.id)/\(avatar).\(ext)?size=\(size)")
         }
 
         let index = ((UInt64(user.id) ?? 0) >> 22) % 6

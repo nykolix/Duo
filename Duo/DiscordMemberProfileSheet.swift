@@ -24,6 +24,7 @@ struct DiscordMemberProfileSheet: View {
     @State private var isLoading = false
     @State private var detailsUnavailable = false
     @State private var rolesUnavailable = false
+    @State private var showsAvatarViewer = false
 
     init(
         session: DiscordSession,
@@ -230,6 +231,12 @@ struct DiscordMemberProfileSheet: View {
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .presentationBackground(DiscordTheme.sidebar)
+        .fullScreenCover(isPresented: $showsAvatarViewer) {
+            DiscordAvatarViewerView(
+                user: displayUser,
+                name: displayName
+            )
+        }
         .task {
             await loadProfile()
         }
@@ -256,6 +263,20 @@ struct DiscordMemberProfileSheet: View {
         profileBannerURL != nil || profileAccentColor != nil
     }
 
+    private var avatarButton: some View {
+        Button {
+            showsAvatarViewer = true
+        } label: {
+            DiscordAvatar(
+                url: displayUser.avatarURL,
+                name: displayName,
+                size: 84
+            )
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("View \(displayName)’s avatar full screen")
+    }
+
     private var profileHeader: some View {
         VStack(spacing: 10) {
             if hasProfileBannerAppearance {
@@ -267,24 +288,16 @@ struct DiscordMemberProfileSheet: View {
                             RoundedRectangle(cornerRadius: 16, style: .continuous)
                         )
 
-                    DiscordAvatar(
-                        url: displayUser.avatarURL,
-                        name: displayName,
-                        size: 84
-                    )
-                    .overlay {
-                        Circle()
-                            .stroke(DiscordTheme.sidebar, lineWidth: 4)
-                    }
-                    .offset(y: 34)
+                    avatarButton
+                        .overlay {
+                            Circle()
+                                .stroke(DiscordTheme.sidebar, lineWidth: 4)
+                        }
+                        .offset(y: 34)
                 }
                 .padding(.bottom, 34)
             } else {
-                DiscordAvatar(
-                    url: displayUser.avatarURL,
-                    name: displayName,
-                    size: 84
-                )
+                avatarButton
             }
 
             Text(displayName)
