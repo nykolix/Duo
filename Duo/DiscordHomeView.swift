@@ -2056,6 +2056,7 @@ private struct DiscordAccountSheet: View {
     @State private var switchingAccountID: String?
     @State private var accountSwitchError: String?
     @AppStorage("UnoRobloxUsername") private var robloxUsername = ""
+    @AppStorage(DiscordConfig.appLockEnabledKey) private var faceIDLockEnabled = false
 
     private var orderedSavedAccounts: [DiscordSavedAccount] {
         savedAccounts.accounts.sorted { lhs, rhs in
@@ -2229,6 +2230,49 @@ private struct DiscordAccountSheet: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Custom Status")
+
+                    HStack(spacing: 12) {
+                        Image(systemName: "faceid")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(DiscordTheme.accent)
+                            .frame(width: 36, height: 36)
+                            .background(
+                                DiscordTheme.selected,
+                                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            )
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Face ID Lock")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(DiscordTheme.text)
+
+                            Text(
+                                faceIDLockEnabled
+                                    ? "Locks Uno on launch and when you return from the background."
+                                    : "Require Face ID or your passcode to open Uno."
+                            )
+                            .font(.system(size: 12))
+                            .foregroundStyle(DiscordTheme.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                        }
+
+                        Spacer(minLength: 8)
+
+                        Toggle("", isOn: $faceIDLockEnabled)
+                            .labelsHidden()
+                            .tint(DiscordTheme.accent)
+                            .accessibilityLabel("Face ID Lock")
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(
+                        DiscordTheme.surface,
+                        in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    )
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .stroke(Color.white.opacity(0.04), lineWidth: 1)
+                    }
 
                     if let activity = session.presenceActivity,
                        let title = activity.details,

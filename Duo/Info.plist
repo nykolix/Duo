@@ -45,6 +45,8 @@
 	<true/>
 	<key>NSCameraUsageDescription</key>
 	<string>Uno uses the camera when Discord asks to turn on your camera.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Uno uses Face ID to unlock the app when the app lock is turned on.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Uno uses the microphone when Discord asks to use your mic.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

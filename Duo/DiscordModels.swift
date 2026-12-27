@@ -3,6 +3,7 @@ import Foundation
 enum DiscordConfig {
     static let userTokenKey = "DISCORD_USER_TOKEN"
     static let previousUserTokenKey = "DISCORD_USER_TOKEN_PREVIOUS"
+    static let appLockEnabledKey = "UnoFaceIDLockEnabled"
 
     static func normalizedToken(_ raw: String) -> String {
         var value = raw.trimmingCharacters(in: .whitespacesAndNewlines)

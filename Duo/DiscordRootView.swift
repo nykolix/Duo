@@ -2,6 +2,7 @@ import SwiftUI
 
 struct DiscordRootView: View {
     @StateObject private var session = DiscordSession()
+    @StateObject private var appLock = DiscordAppLockController()
     @ObservedObject private var theme = DiscordThemeManager.shared
     @Environment(\.scenePhase) private var scenePhase
 
@@ -24,8 +25,19 @@ struct DiscordRootView: View {
             } else {
                 DiscordTokenView(session: session)
             }
+
+            if appLock.isLocked {
+                DiscordLockScreenView(controller: appLock)
+                    .transition(.opacity)
+                    .zIndex(10)
+            }
         }
         .preferredColorScheme(DiscordTheme.preferredColorScheme)
+        .onAppear {
+            appLock.accountName = session.user?.displayName
+            appLock.syncOverlay()
+            appLock.authenticateIfNeeded()
+        }
         .task {
             await session.restoreIfNeeded()
 
@@ -50,9 +62,12 @@ struct DiscordRootView: View {
                 session.cancelOfflineGracePeriod()
                 session.refreshUnreadSnapshot()
                 session.startLiveGatewayIfNeeded()
+                appLock.syncOverlay()
+                appLock.authenticateIfNeeded()
             case .background:
                 session.setApplicationActive(false)
                 session.beginOfflineGracePeriod()
+                appLock.applicationDidEnterBackground()
             case .inactive:
                 session.prepareBackgroundAudio()
                 session.beginOfflineGracePeriod()
@@ -61,6 +76,7 @@ struct DiscordRootView: View {
             }
         }
         .onChange(of: session.user?.id) { _, userID in
+            appLock.accountName = session.user?.displayName
             guard userID != nil, scenePhase == .active else { return }
             session.setApplicationActive(true)
             session.refreshUnreadSnapshot()
