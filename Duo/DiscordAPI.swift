@@ -113,9 +113,18 @@ final class DiscordAPIClient: @unchecked Sendable {
             )
         }
 
+        let userObject = root["user"] as? [String: Any]
+        let rawBanner = (root["banner"] as? String) ?? (userObject?["banner"] as? String)
+        let banner = (rawBanner?.isEmpty == false) ? rawBanner : nil
+        let rawAccent = (root["accent_color"] as? NSNumber)
+            ?? (userObject?["accent_color"] as? NSNumber)
+        let accent = rawAccent?.intValue
+
         return DiscordUserProfile(
             bio: (trimmedBio?.isEmpty == false) ? trimmedBio : nil,
-            mutualGuilds: guilds
+            mutualGuilds: guilds,
+            banner: banner,
+            accentColor: (accent ?? 0) > 0 ? accent : nil
         )
     }
 

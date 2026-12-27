@@ -196,29 +196,7 @@ struct DiscordMemberProfileSheet: View {
 
                 ScrollView {
                     VStack(spacing: 18) {
-                        VStack(spacing: 10) {
-                            DiscordAvatar(
-                                url: displayUser.avatarURL,
-                                name: displayName,
-                                size: 84
-                            )
-
-                            Text(displayName)
-                                .font(.system(size: 22, weight: .bold))
-                                .foregroundStyle(DiscordTheme.text)
-                                .lineLimit(1)
-                                .multilineTextAlignment(.center)
-
-                            Text("@\(displayUser.username)")
-                                .font(.system(size: 14))
-                                .foregroundStyle(DiscordTheme.muted)
-                                .lineLimit(1)
-
-                            if let tag = displayUser.primaryGuild?.displayTag {
-                                DiscordTagBadge(tag: tag)
-                            }
-                        }
-                        .frame(maxWidth: .infinity)
+                        profileHeader
 
                         if let bio = profile?.bio {
                             bioCard(bio)
@@ -257,6 +235,95 @@ struct DiscordMemberProfileSheet: View {
         }
         .task {
             await load()
+        }
+    }
+
+    private var profileAccentColor: Color? {
+        guard let accent = profile?.accentColor,
+              accent > 0,
+              accent <= 0xFFFFFF else {
+            return nil
+        }
+        return Color(hex: UInt32(accent))
+    }
+
+    private var profileBannerURL: URL? {
+        guard let banner = profile?.banner, !banner.isEmpty else { return nil }
+        return DiscordCDN.userBannerURL(userID: displayUser.id, banner: banner)
+    }
+
+    private var hasProfileBannerAppearance: Bool {
+        profileBannerURL != nil || profileAccentColor != nil
+    }
+
+    private var profileHeader: some View {
+        VStack(spacing: 10) {
+            if hasProfileBannerAppearance {
+                ZStack(alignment: .bottom) {
+                    profileBannerBackdrop
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 112)
+                        .clipShape(
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        )
+
+                    DiscordAvatar(
+                        url: displayUser.avatarURL,
+                        name: displayName,
+                        size: 84
+                    )
+                    .overlay {
+                        Circle()
+                            .stroke(DiscordTheme.sidebar, lineWidth: 4)
+                    }
+                    .offset(y: 34)
+                }
+                .padding(.bottom, 34)
+            } else {
+                DiscordAvatar(
+                    url: displayUser.avatarURL,
+                    name: displayName,
+                    size: 84
+                )
+            }
+
+            Text(displayName)
+                .font(.system(size: 22, weight: .bold))
+                .foregroundStyle(DiscordTheme.text)
+                .lineLimit(1)
+                .multilineTextAlignment(.center)
+
+            Text("@\(displayUser.username)")
+                .font(.system(size: 14))
+                .foregroundStyle(DiscordTheme.muted)
+                .lineLimit(1)
+
+            if let tag = displayUser.primaryGuild?.displayTag {
+                DiscordTagBadge(tag: tag)
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder
+    private var profileBannerBackdrop: some View {
+        let fallback = profileAccentColor ?? DiscordTheme.selected
+
+        if let url = profileBannerURL {
+            AsyncImage(url: url) { phase in
+                switch phase {
+                case .success(let image):
+                    image
+                        .resizable()
+                        .scaledToFill()
+                case .empty, .failure:
+                    fallback
+                @unknown default:
+                    fallback
+                }
+            }
+        } else {
+            fallback
         }
     }
 

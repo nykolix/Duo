@@ -237,6 +237,8 @@ struct DiscordMutualGuild: Codable, Identifiable, Hashable {
 struct DiscordUserProfile: Codable {
     let bio: String?
     let mutualGuilds: [DiscordMutualGuild]?
+    let banner: String?
+    let accentColor: Int?
 }
 
 struct DiscordGuildBoostInfo: Codable, Equatable {
@@ -671,6 +673,12 @@ enum DiscordCDN {
 
         let index = ((UInt64(user.id) ?? 0) >> 22) % 6
         return URL(string: "https://cdn.discordapp.com/embed/avatars/\(index).png")
+    }
+
+    static func userBannerURL(userID: String, banner: String) -> URL? {
+        guard !banner.isEmpty else { return nil }
+        let ext = banner.hasPrefix("a_") ? "gif" : "png"
+        return URL(string: "https://cdn.discordapp.com/banners/\(userID)/\(banner).\(ext)?size=600")
     }
 
     static func guildIconURL(for guild: DiscordGuild) -> URL? {
