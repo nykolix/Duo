@@ -42,6 +42,7 @@ struct DiscordChatView: View {
     @State private var revealedSpoilers: Set<String> = []
     @State private var profileTarget: DiscordProfileTarget?
     @State private var reactionUsersTarget: DiscordReactionUsersTarget?
+    @State private var forwardTarget: DiscordMessage?
     @State private var pinConfirmation: String?
     @State private var pinConfirmationToken = UUID()
     @State private var channelTopic: String?
@@ -311,6 +312,11 @@ struct DiscordChatView: View {
                 messageID: target.messageID,
                 reaction: target.reaction
             )
+        }
+        .sheet(item: $forwardTarget) { message in
+            DiscordForwardMessageView(session: session) { destination in
+                forward(message, to: destination)
+            }
         }
         .fullScreenCover(item: $photoViewerTarget) { target in
             if let url = target.attachment.imageURL {
@@ -811,6 +817,9 @@ struct DiscordChatView: View {
                                 },
                                 onCopyLink: {
                                     copyMessageLink(item.message)
+                                },
+                                onForward: {
+                                    forwardTarget = item.message
                                 },
                                 onOpenLink: { url in
                                     linkBrowserTarget = DiscordLinkTarget(url: url)
@@ -1590,6 +1599,23 @@ struct DiscordChatView: View {
         showPinConfirmation("Message link copied")
     }
 
+    private func forward(
+        _ message: DiscordMessage,
+        to destination: DiscordConversation
+    ) {
+        Task { @MainActor in
+            let forwarded = await session.forwardMessage(
+                message,
+                to: destination
+            )
+            if forwarded {
+                showPinConfirmation("Message forwarded")
+            } else {
+                showJumpError("Couldn’t forward the message.")
+            }
+        }
+    }
+
     private func send() {
         let text = trimmedDraft
 
@@ -2018,6 +2044,7 @@ private struct DiscordMessageRow: View {
     let onQuickReact: (String) -> Void
     let onAddReaction: () -> Void
     let onCopyLink: () -> Void
+    let onForward: () -> Void
     let onOpenLink: (URL) -> Void
     let revealedSpoilers: Set<String>
     let onRevealSpoiler: (String) -> Void
@@ -2174,6 +2201,12 @@ private struct DiscordMessageRow: View {
                 onReply()
             } label: {
                 Label("Reply", systemImage: "arrowshape.turn.up.left")
+            }
+
+            Button {
+                onForward()
+            } label: {
+                Label("Forward Message", systemImage: "arrowshape.turn.up.right")
             }
 
             if showsStartThread {

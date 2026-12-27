@@ -59,6 +59,16 @@ struct DiscordGuildSearchResult: Identifiable, Equatable {
     }
 }
 
+/// A server channel that can be picked as a forward destination.
+struct DiscordForwardChannel: Identifiable, Hashable {
+    let conversation: DiscordConversation
+    let guildName: String
+
+    var id: String {
+        conversation.id
+    }
+}
+
 /// A message the chat screen should scroll to and briefly highlight once it
 /// opens.
 struct DiscordMessageJumpRequest: Equatable {
@@ -126,6 +136,7 @@ final class DiscordSession: ObservableObject {
     private var guildMembersCache: [String: [DiscordGuildMember]] = [:]
     private var guildMembersLoading: Set<String> = []
     private var channelGuildCache: [String: String] = [:]
+    private var loadedGuildSectionsCache: [String: [DiscordChannelSection]] = [:]
     private var connectGeneration = 0
     @Published private(set) var presenceStatus: DiscordPresenceStatus = .online
     @Published private(set) var platformIndicator: DiscordPlatformIndicator = DiscordPlatformIndicator.current
@@ -166,6 +177,39 @@ final class DiscordSession: ObservableObject {
 
     var visibleConversations: [DiscordConversation] {
         selectedGuildID == nil ? dmConversations : guildConversations
+    }
+
+    /// Text channels from every server whose channel list Uno has loaded, for
+    /// forwarding destinations.
+    func loadedForwardChannels() -> [DiscordForwardChannel] {
+        var result: [DiscordForwardChannel] = []
+        var seen = Set<String>()
+
+        for guild in guilds {
+            let sections: [DiscordChannelSection]
+            if guild.id == selectedGuildID {
+                sections = guildSections
+            } else if let cached = loadedGuildSectionsCache[guild.id] {
+                sections = cached
+            } else {
+                continue
+            }
+
+            for section in sections {
+                for entry in section.channels where entry.isText {
+                    let conversation = entry.conversation
+                    guard seen.insert(conversation.id).inserted else { continue }
+                    result.append(
+                        DiscordForwardChannel(
+                            conversation: conversation,
+                            guildName: guild.name
+                        )
+                    )
+                }
+            }
+        }
+
+        return result
     }
 
     var selectedGuildName: String? {
@@ -391,6 +435,7 @@ final class DiscordSession: ObservableObject {
             }
         self.selectedGuildID = nil
         self.guildSections = []
+        self.loadedGuildSectionsCache = [:]
         self.messagesByChannel = [:]
         self.loadingMessageIDs = []
         self.messageErrors = [:]
@@ -526,6 +571,7 @@ final class DiscordSession: ObservableObject {
         guilds = []
         dmConversations = []
         guildSections = []
+        loadedGuildSectionsCache = [:]
         selectedGuildID = nil
         messagesByChannel = [:]
         loadingMessageIDs = []
@@ -622,7 +668,7 @@ final class DiscordSession: ObservableObject {
     func selectGuild(_ id: String?) {
         guard id != selectedGuildID else { return }
         selectedGuildID = id
-        guildSections = []
+        guildSections = id.flatMap { loadedGuildSectionsCache[$0] } ?? []
         channelError = nil
         isLoadingChannels = false
         messagesLoadedAt = [:]
@@ -658,6 +704,7 @@ final class DiscordSession: ObservableObject {
             }
 
             guildSections = Self.makeSections(from: channels)
+            loadedGuildSectionsCache[id] = guildSections
             refreshUnreadSnapshot()
         } catch is CancellationError {
             return
@@ -929,6 +976,90 @@ final class DiscordSession: ObservableObject {
             messageErrors[channelID] = error.localizedDescription
             return false
         }
+    }
+
+    /// Sends a copy of a message, preserving its text, any embed link and its
+    /// first image attachment, to another conversation.
+    func forwardMessage(
+        _ message: DiscordMessage,
+        to conversation: DiscordConversation
+    ) async -> Bool {
+        guard client != nil else { return false }
+
+        var content = message.content
+        for link in (message.embeds ?? []).compactMap({ $0.linkURL?.absoluteString }) {
+            guard !content.contains(link) else { continue }
+            if content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                content = link
+            } else {
+                content += "\n\(link)"
+            }
+        }
+
+        var pendingAttachment: DiscordPendingAttachment?
+        if let attachment = message.attachments?.first(where: { $0.isImage }),
+           let url = attachment.imageURL {
+            guard let downloaded = await downloadForwardAttachment(
+                attachment,
+                url: url
+            ) else {
+                return false
+            }
+            pendingAttachment = downloaded
+        }
+
+        guard !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+            pendingAttachment != nil else {
+            return false
+        }
+
+        return await sendMessage(
+            content,
+            in: conversation,
+            attachment: pendingAttachment
+        )
+    }
+
+    private func downloadForwardAttachment(
+        _ attachment: DiscordAttachment,
+        url: URL
+    ) async -> DiscordPendingAttachment? {
+        do {
+            let (data, response) = try await URLSession.shared.data(from: url)
+            if let http = response as? HTTPURLResponse,
+               !(200..<300).contains(http.statusCode) {
+                return nil
+            }
+            guard !data.isEmpty else { return nil }
+
+            return DiscordPendingAttachment(
+                data: data,
+                filename: attachment.filename,
+                mimeType: Self.forwardMimeType(for: attachment)
+            )
+        } catch {
+            return nil
+        }
+    }
+
+    private static func forwardMimeType(
+        for attachment: DiscordAttachment
+    ) -> String {
+        if let contentType = attachment.contentType, !contentType.isEmpty {
+            return contentType
+        }
+
+        let lower = attachment.filename.lowercased()
+        if lower.hasSuffix(".png") {
+            return "image/png"
+        }
+        if lower.hasSuffix(".gif") {
+            return "image/gif"
+        }
+        if lower.hasSuffix(".webp") {
+            return "image/webp"
+        }
+        return "image/jpeg"
     }
 
     func editMessage(
