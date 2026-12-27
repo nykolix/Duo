@@ -814,6 +814,7 @@ private struct DiscordGuildSidebarView: View {
     @State private var showInviteSheet = false
     @State private var showEventsSheet = false
     @State private var showMessageSearch = false
+    @State private var boostInfo: DiscordGuildBoostInfo?
     @FocusState private var searchFocused: Bool
 
     private var trimmedQuery: String {
@@ -871,6 +872,11 @@ private struct DiscordGuildSidebarView: View {
                         .foregroundStyle(DiscordTheme.muted)
                         .lineLimit(1)
                 }
+
+                if let boostInfo, boostInfo.count > 0 {
+                    boostBlock(boostInfo)
+                        .padding(.top, 4)
+                }
             }
             .padding(.horizontal, 16)
             .padding(.top, 10)
@@ -923,6 +929,112 @@ private struct DiscordGuildSidebarView: View {
                 guild: guild,
                 onOpenConversation: openConversation
             )
+        }
+        .task(id: guild.id) {
+            await loadBoostInfo()
+        }
+        .onChange(of: guild.id) { _, _ in
+            boostInfo = nil
+        }
+    }
+
+    private func boostBlock(_ info: DiscordGuildBoostInfo) -> some View {
+        let tier = min(max(info.tier, 0), 3)
+        let required = nextBoostRequirement(for: tier)
+        let previous = previousBoostRequirement(for: tier)
+        let remaining = required.map { max(0, $0 - info.count) }
+        let progress: Double = {
+            guard let required else { return 1 }
+            let span = Double(required - previous)
+            guard span > 0 else { return 0 }
+            return min(max(Double(info.count - previous) / span, 0), 1)
+        }()
+
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 5) {
+                Image(systemName: "diamond.fill")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(DiscordTheme.accent)
+
+                Text("Level \(tier)")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(DiscordTheme.text)
+
+                Text("· \(info.count) \(info.count == 1 ? "Boost" : "Boosts")")
+                    .font(.system(size: 12))
+                    .foregroundStyle(DiscordTheme.muted)
+                    .lineLimit(1)
+
+                Spacer(minLength: 4)
+
+                if let required, let remaining {
+                    Text(remaining > 0 ? "\(remaining) to Level \(tier + 1)" : "Level \(tier + 1)")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(DiscordTheme.muted)
+                        .lineLimit(1)
+                } else {
+                    Text("Max level")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(DiscordTheme.muted)
+                        .lineLimit(1)
+                }
+            }
+
+            GeometryReader { geometry in
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(DiscordTheme.selected)
+
+                    Capsule()
+                        .fill(DiscordTheme.accent)
+                        .frame(width: max(4, geometry.size.width * progress))
+                }
+            }
+            .frame(height: 5)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(
+            "Server boost level \(tier), \(info.count) boosts" +
+                (remaining.map { $0 > 0 ? ", \($0) to level \(tier + 1)" : "" } ?? ", max level")
+        )
+    }
+
+    private func nextBoostRequirement(for tier: Int) -> Int? {
+        switch tier {
+        case 0:
+            return 2
+        case 1:
+            return 7
+        case 2:
+            return 14
+        default:
+            return nil
+        }
+    }
+
+    private func previousBoostRequirement(for tier: Int) -> Int {
+        switch tier {
+        case 1:
+            return 2
+        case 2:
+            return 7
+        case 3:
+            return 14
+        default:
+            return 0
+        }
+    }
+
+    @MainActor
+    private func loadBoostInfo() async {
+        boostInfo = nil
+
+        do {
+            let info = try await session.guildBoostInfo(guildID: guild.id)
+            guard !Task.isCancelled else { return }
+            boostInfo = info
+        } catch {
+            boostInfo = nil
         }
     }
 

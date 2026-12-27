@@ -146,6 +146,20 @@ final class DiscordAPIClient: @unchecked Sendable {
         try await request("guilds/\(guildID)/channels")
     }
 
+    /// Loads a server's boost tier and boost count.
+    func guildBoostInfo(guildID: String) async throws -> DiscordGuildBoostInfo {
+        let escaped = try encodePathComponent(guildID)
+        let data = try await perform("guilds/\(escaped)")
+
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw DiscordAPIError.invalidResponse
+        }
+
+        let tier = (root["premium_tier"] as? NSNumber)?.intValue ?? 0
+        let count = (root["premium_subscription_count"] as? NSNumber)?.intValue ?? 0
+        return DiscordGuildBoostInfo(tier: tier, count: count)
+    }
+
     func guildRoles(guildID: String) async throws -> [DiscordRole] {
         try await request("guilds/\(guildID)/roles")
     }

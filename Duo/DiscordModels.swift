@@ -239,6 +239,11 @@ struct DiscordUserProfile: Codable {
     let mutualGuilds: [DiscordMutualGuild]?
 }
 
+struct DiscordGuildBoostInfo: Codable, Equatable {
+    let tier: Int
+    let count: Int
+}
+
 struct DiscordGuild: Codable, Identifiable, Hashable {
     let id: String
     let name: String
