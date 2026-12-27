@@ -502,7 +502,25 @@ private struct DiscordDirectMessagesSidebarView: View {
     }
 
     private var pinnedConversations: [DiscordConversation] {
-        displayedConversations.filter { pinnedStore.isPinned($0.id) }
+        let pinned = displayedConversations.filter { pinnedStore.isPinned($0.id) }
+        let order = Dictionary(
+            uniqueKeysWithValues: pinnedStore.pinnedIDs.enumerated().map {
+                index,
+                element in
+                (element, index)
+            }
+        )
+        return pinned.sorted { lhs, rhs in
+            (order[lhs.id] ?? Int.max) < (order[rhs.id] ?? Int.max)
+        }
+    }
+
+    private func movePinnedConversation(_ id: String, by offset: Int) {
+        pinnedStore.move(id, within: pinnedConversations.map(\.id), by: offset)
+    }
+
+    private func canMovePinnedConversation(_ id: String, by offset: Int) -> Bool {
+        pinnedStore.canMove(id, within: pinnedConversations.map(\.id), by: offset)
     }
 
     private var unpinnedConversations: [DiscordConversation] {
@@ -598,6 +616,22 @@ private struct DiscordDirectMessagesSidebarView: View {
                     isPinned ? "Unpin" : "Pin to Top",
                     systemImage: isPinned ? "pin.slash" : "pin"
                 )
+            }
+
+            if isPinned {
+                Button {
+                    movePinnedConversation(conversation.id, by: -1)
+                } label: {
+                    Label("Move Up", systemImage: "arrow.up")
+                }
+                .disabled(!canMovePinnedConversation(conversation.id, by: -1))
+
+                Button {
+                    movePinnedConversation(conversation.id, by: 1)
+                } label: {
+                    Label("Move Down", systemImage: "arrow.down")
+                }
+                .disabled(!canMovePinnedConversation(conversation.id, by: 1))
             }
 
             Button {
@@ -932,11 +966,29 @@ private struct DiscordGuildSidebarView: View {
     }
 
     private var pinnedEntries: [DiscordChannelEntry] {
-        session.guildSections
+        let pinned = session.guildSections
             .flatMap(\.channels)
             .filter { entry in
                 entry.isText && pinnedStore.isPinned(entry.conversation.id)
             }
+        let order = Dictionary(
+            uniqueKeysWithValues: pinnedStore.pinnedIDs.enumerated().map {
+                index,
+                element in
+                (element, index)
+            }
+        )
+        return pinned.sorted { lhs, rhs in
+            (order[lhs.id] ?? Int.max) < (order[rhs.id] ?? Int.max)
+        }
+    }
+
+    private func movePinnedChannel(_ id: String, by offset: Int) {
+        pinnedStore.move(id, within: pinnedEntries.map(\.id), by: offset)
+    }
+
+    private func canMovePinnedChannel(_ id: String, by offset: Int) -> Bool {
+        pinnedStore.canMove(id, within: pinnedEntries.map(\.id), by: offset)
     }
 
     private var pinnedSectionHeader: some View {
@@ -1451,6 +1503,22 @@ private struct DiscordGuildSidebarView: View {
                                 ? "pin.slash"
                                 : "pin"
                         )
+                    }
+
+                    if pinnedStore.isPinned(entry.conversation.id) {
+                        Button {
+                            movePinnedChannel(entry.conversation.id, by: -1)
+                        } label: {
+                            Label("Move Up", systemImage: "arrow.up")
+                        }
+                        .disabled(!canMovePinnedChannel(entry.conversation.id, by: -1))
+
+                        Button {
+                            movePinnedChannel(entry.conversation.id, by: 1)
+                        } label: {
+                            Label("Move Down", systemImage: "arrow.down")
+                        }
+                        .disabled(!canMovePinnedChannel(entry.conversation.id, by: 1))
                     }
 
                     Button {
