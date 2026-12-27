@@ -1,6 +1,6 @@
 import SwiftUI
 
-private enum DiscordRecentEmojiStore {
+enum DiscordRecentEmojiStore {
     private static let defaultsKey = "UnoRecentEmojis"
     private static let maxCount = 24
 

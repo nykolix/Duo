@@ -46,6 +46,10 @@ struct DiscordChatView: View {
         session.messages(for: conversation.id)
     }
 
+    private var quickReactions: [String] {
+        Array(DiscordRecentEmojiStore.load().prefix(3))
+    }
+
     private var newMessagesDividerID: String? {
         guard !isFiltering,
               let marker = session.newMessagesMarker(for: conversation.id),
@@ -541,6 +545,16 @@ struct DiscordChatView: View {
                                         messageID: item.message.id,
                                         reaction: reaction
                                     )
+                                },
+                                quickReactions: quickReactions,
+                                onQuickReact: { emoji in
+                                    Task { @MainActor in
+                                        _ = await session.toggleReaction(
+                                            emoji,
+                                            on: item.message,
+                                            in: conversation
+                                        )
+                                    }
                                 },
                                 onAddReaction: {
                                     emojiTarget = .reaction(item.message)
@@ -1697,6 +1711,8 @@ private struct DiscordMessageRow: View {
     let onEdit: () -> Void
     let onDelete: () -> Void
     let onOpenReactions: (DiscordReaction) -> Void
+    let quickReactions: [String]
+    let onQuickReact: (String) -> Void
     let onAddReaction: () -> Void
     let onCopyLink: () -> Void
 
@@ -1808,6 +1824,19 @@ private struct DiscordMessageRow: View {
         }
         .contentShape(Rectangle())
         .contextMenu {
+            if !quickReactions.isEmpty {
+                ControlGroup {
+                    ForEach(quickReactions, id: \.self) { emoji in
+                        Button {
+                            onQuickReact(emoji)
+                        } label: {
+                            Text(quickReactionTitle(emoji))
+                        }
+                        .accessibilityLabel("React with \(quickReactionTitle(emoji))")
+                    }
+                }
+            }
+
             Button {
                 onReply()
             } label: {
@@ -1863,6 +1892,15 @@ private struct DiscordMessageRow: View {
                 }
             }
         }
+    }
+
+    /// Custom emojis are stored as "name:id"; the menu shows just their name.
+    private func quickReactionTitle(_ emoji: String) -> String {
+        let parts = emoji.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
+        if parts.count == 2, !parts[0].isEmpty, UInt64(parts[1]) != nil {
+            return String(parts[0])
+        }
+        return emoji
     }
 
     private func replyLine(_ reply: DiscordMessagePreview) -> some View {
