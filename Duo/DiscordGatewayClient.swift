@@ -28,6 +28,8 @@ final class DiscordGatewayClient {
     var onMessageDelete: ((String, String) -> Void)?
     var onTypingStart: ((DiscordTypingEvent) -> Void)?
     var onPresenceUpdate: (([String: Any]) -> Void)?
+    var onVoiceStateUpdate: (([String: Any]) -> Void)?
+    var onGuildCreate: (([String: Any]) -> Void)?
     var onReady: (() -> Void)?
     var onReadyData: (([String: Any]) -> Void)?
     var onAuthToken: ((String) -> Void)?
@@ -303,6 +305,16 @@ final class DiscordGatewayClient {
         case "PRESENCE_UPDATE":
             if let data = data as? [String: Any] {
                 onPresenceUpdate?(data)
+            }
+
+        case "VOICE_STATE_UPDATE":
+            if let data = data as? [String: Any] {
+                onVoiceStateUpdate?(data)
+            }
+
+        case "GUILD_CREATE":
+            if let data = data as? [String: Any] {
+                onGuildCreate?(data)
             }
 
         default:

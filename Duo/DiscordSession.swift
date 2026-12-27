@@ -103,6 +103,7 @@ final class DiscordSession: ObservableObject {
     @Published private(set) var gatewayStatus = "Not started"
     @Published private(set) var gatewayLastClose = ""
     @Published private(set) var typingByChannel: [String: [DiscordTypingUser]] = [:]
+    @Published private(set) var voiceStates: [String: DiscordVoiceState] = [:]
     @Published private(set) var mutedChannelIDs: Set<String> = []
     @Published private(set) var mutedGuildIDs: Set<String> = []
     @Published private(set) var pinnedRevision = 0
@@ -278,6 +279,7 @@ final class DiscordSession: ObservableObject {
         self.gatewayReady = false
         self.presenceActivity = nil
         self.clearAllTyping()
+        self.voiceStates = [:]
 
         let unreadStore = DiscordUnreadStore.shared
         unreadStore.activate(userID: user.id)
@@ -1129,6 +1131,12 @@ final class DiscordSession: ObservableObject {
         gateway.onPresenceUpdate = { [weak self] presence in
             self?.handleGatewayPresence(presence)
         }
+        gateway.onVoiceStateUpdate = { [weak self] state in
+            self?.handleGatewayVoiceState(state)
+        }
+        gateway.onGuildCreate = { [weak self] guild in
+            self?.seedVoiceStates(fromGuild: guild)
+        }
         gateway.onReady = {
             DiscordSpotifyPresence.shared.gatewayDidBecomeReady()
         }
@@ -1234,6 +1242,7 @@ final class DiscordSession: ObservableObject {
         gatewayReady = false
         gatewayStatus = "Stopped"
         presenceActivity = nil
+        voiceStates = [:]
     }
 
     func setPresenceStatus(_ status: DiscordPresenceStatus) {
@@ -1287,6 +1296,7 @@ final class DiscordSession: ObservableObject {
 
     private func handleGatewayReady(_ ready: [String: Any]) {
         scanDiscordPresence(in: ready, ownUserID: user?.id)
+        seedVoiceStates(fromReady: ready)
 
         guard !hasChosenStatus else { return }
 
@@ -1624,6 +1634,7 @@ final class DiscordSession: ObservableObject {
         gatewayReady = false
         presenceActivity = nil
         gatewayStatus = "Offline (grace ended)"
+        voiceStates = [:]
 
         DiscordGatewayLiveActivity.shared.end(status: "Gateway offline")
         DiscordFreezeTimer.expire()
@@ -1927,6 +1938,107 @@ final class DiscordSession: ObservableObject {
         if !typingByChannel.isEmpty {
             typingByChannel = [:]
         }
+    }
+
+    func voiceMembers(for channelID: String) -> [DiscordVoiceMember] {
+        voiceStates.values
+            .filter { $0.channelID == channelID }
+            .map(\.member)
+            .sorted { lhs, rhs in
+                lhs.displayName.localizedCaseInsensitiveCompare(rhs.displayName)
+                    == .orderedAscending
+            }
+    }
+
+    /// Keeps the list of who is connected to each voice channel up to date
+    /// from the Gateway's voice state events.
+    private func handleGatewayVoiceState(_ data: [String: Any]) {
+        guard let guildID = data["guild_id"] as? String,
+              let userID = data["user_id"] as? String,
+              !guildID.isEmpty,
+              !userID.isEmpty else {
+            return
+        }
+
+        let key = "\(guildID):\(userID)"
+        let existing = voiceStates[key]
+
+        guard let channelID = data["channel_id"] as? String, !channelID.isEmpty else {
+            if existing != nil {
+                voiceStates.removeValue(forKey: key)
+            }
+            return
+        }
+
+        var name: String?
+        var avatarURL: URL?
+        if let member = data["member"] as? [String: Any] {
+            if let userValue = member["user"],
+               let memberUser = Self.decodeDiscordUser(userValue) {
+                name = memberUser.displayName
+                avatarURL = memberUser.avatarURL
+            }
+            if let nick = member["nick"] as? String, !nick.isEmpty {
+                name = nick
+            }
+        }
+
+        let fallback: DiscordVoiceMember? = {
+            if let existing { return existing.member }
+            if let user, user.id == userID {
+                return DiscordVoiceMember(
+                    userID: user.id,
+                    displayName: user.displayName,
+                    avatarURL: user.avatarURL
+                )
+            }
+            return nil
+        }()
+
+        let state = DiscordVoiceState(
+            guildID: guildID,
+            channelID: channelID,
+            member: DiscordVoiceMember(
+                userID: userID,
+                displayName: name ?? fallback?.displayName ?? "Someone",
+                avatarURL: avatarURL ?? fallback?.avatarURL
+            )
+        )
+
+        if existing != state {
+            voiceStates[key] = state
+        }
+    }
+
+    private func seedVoiceStates(fromReady ready: [String: Any]) {
+        if let guilds = ready["guilds"] as? [[String: Any]] {
+            for guild in guilds {
+                seedVoiceStates(fromGuild: guild)
+            }
+        }
+    }
+
+    private func seedVoiceStates(fromGuild guild: [String: Any]) {
+        guard let guildID = guild["id"] as? String,
+              let states = guild["voice_states"] as? [[String: Any]] else {
+            return
+        }
+
+        for raw in states {
+            var data = raw
+            if data["guild_id"] == nil {
+                data["guild_id"] = guildID
+            }
+            handleGatewayVoiceState(data)
+        }
+    }
+
+    private static func decodeDiscordUser(_ value: Any) -> DiscordUser? {
+        guard JSONSerialization.isValidJSONObject(value),
+              let data = try? JSONSerialization.data(withJSONObject: value) else {
+            return nil
+        }
+        return try? JSONDecoder().decode(DiscordUser.self, from: data)
     }
 
     private func activeConversationForNotifications(

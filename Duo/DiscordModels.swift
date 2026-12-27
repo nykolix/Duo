@@ -107,6 +107,22 @@ struct DiscordTypingUser: Identifiable, Equatable {
     }
 }
 
+struct DiscordVoiceMember: Identifiable, Equatable {
+    let userID: String
+    let displayName: String
+    let avatarURL: URL?
+
+    var id: String {
+        userID
+    }
+}
+
+struct DiscordVoiceState: Equatable {
+    let guildID: String
+    let channelID: String
+    let member: DiscordVoiceMember
+}
+
 struct DiscordRole: Codable, Identifiable, Hashable {
     let id: String
     let name: String

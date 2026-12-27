@@ -1058,7 +1058,39 @@ private struct DiscordGuildSidebarView: View {
                 }
             }
         } else {
-            DiscordChannelRowContent(entry: entry, unread: 0)
+            VStack(alignment: .leading, spacing: 0) {
+                DiscordChannelRowContent(entry: entry, unread: 0)
+
+                let members = entry.isVoice
+                    ? session.voiceMembers(for: entry.conversation.id)
+                    : []
+
+                if !members.isEmpty {
+                    VStack(alignment: .leading, spacing: 5) {
+                        ForEach(members) { member in
+                            HStack(spacing: 8) {
+                                DiscordAvatar(
+                                    url: member.avatarURL,
+                                    name: member.displayName,
+                                    size: 22
+                                )
+
+                                Text(member.displayName)
+                                    .font(.system(size: 13, weight: .medium))
+                                    .foregroundStyle(DiscordTheme.muted)
+                                    .lineLimit(1)
+
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.leading, 38)
+                            .padding(.trailing, 10)
+                            .accessibilityElement(children: .combine)
+                            .accessibilityLabel("\(member.displayName), in voice")
+                        }
+                    }
+                    .padding(.bottom, 4)
+                }
+            }
         }
     }
 }
