@@ -544,6 +544,9 @@ struct DiscordChatView: View {
                                 },
                                 onAddReaction: {
                                     emojiTarget = .reaction(item.message)
+                                },
+                                onCopyLink: {
+                                    copyMessageLink(item.message)
                                 }
                             )
                             .id(item.message.id)
@@ -1300,6 +1303,15 @@ struct DiscordChatView: View {
         )
     }
 
+    /// Puts a Discord link to the message on the clipboard for guild channels
+    /// and DMs alike.
+    private func copyMessageLink(_ message: DiscordMessage) {
+        let guildPart = conversation.guildID ?? "@me"
+        let link = "https://discord.com/channels/\(guildPart)/\(conversation.id)/\(message.id)"
+        UIPasteboard.general.string = link
+        showPinConfirmation("Message link copied")
+    }
+
     private func send() {
         let text = trimmedDraft
 
@@ -1686,6 +1698,7 @@ private struct DiscordMessageRow: View {
     let onDelete: () -> Void
     let onOpenReactions: (DiscordReaction) -> Void
     let onAddReaction: () -> Void
+    let onCopyLink: () -> Void
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -1834,6 +1847,12 @@ private struct DiscordMessageRow: View {
                 onAddReaction()
             } label: {
                 Label("Add Reaction", systemImage: "face.smiling")
+            }
+
+            Button {
+                onCopyLink()
+            } label: {
+                Label("Copy Message Link", systemImage: "link")
             }
 
             if !message.content.isEmpty {
