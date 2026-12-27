@@ -8,7 +8,33 @@ struct DiscordSavedMessagesView: View {
     let onOpenConversation: (DiscordConversation) -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
     @State private var openingID: String?
+
+    private var searchQuery: String {
+        query.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var filteredMessages: [DiscordSavedMessage] {
+        guard !searchQuery.isEmpty else { return store.messages }
+
+        let text = searchQuery
+        return store.messages.filter { saved in
+            saved.authorName.range(
+                of: text,
+                options: [.caseInsensitive, .diacriticInsensitive]
+            ) != nil || saved.channelName.range(
+                of: text,
+                options: [.caseInsensitive, .diacriticInsensitive]
+            ) != nil || (saved.guildName ?? "").range(
+                of: text,
+                options: [.caseInsensitive, .diacriticInsensitive]
+            ) != nil || saved.preview.range(
+                of: text,
+                options: [.caseInsensitive, .diacriticInsensitive]
+            ) != nil
+        }
+    }
 
     var body: some View {
         NavigationStack {
@@ -31,6 +57,11 @@ struct DiscordSavedMessagesView: View {
                     .foregroundStyle(DiscordTheme.accent)
                 }
             }
+            .searchable(
+                text: $query,
+                placement: .navigationBarDrawer(displayMode: .always),
+                prompt: "Search saved messages"
+            )
         }
         .preferredColorScheme(DiscordTheme.preferredColorScheme)
         .presentationDetents([.medium, .large])
@@ -41,21 +72,19 @@ struct DiscordSavedMessagesView: View {
     @ViewBuilder
     private var content: some View {
         if store.messages.isEmpty {
-            VStack(spacing: 8) {
-                Image(systemName: "bookmark")
-                    .font(.title3)
-                    .foregroundStyle(DiscordTheme.subtle)
-
-                Text("No saved messages yet.")
-                    .font(.subheadline)
-                    .foregroundStyle(DiscordTheme.muted)
-                    .multilineTextAlignment(.center)
-            }
-            .padding(.horizontal, 28)
+            emptyState(
+                icon: "bookmark",
+                message: "No saved messages yet."
+            )
+        } else if filteredMessages.isEmpty {
+            emptyState(
+                icon: "magnifyingglass",
+                message: "No saved messages match “\(searchQuery)”."
+            )
         } else {
             ScrollView {
                 LazyVStack(spacing: 8) {
-                    ForEach(store.messages) { saved in
+                    ForEach(filteredMessages) { saved in
                         DiscordSavedMessageRow(
                             saved: saved,
                             onOpen: {
@@ -71,6 +100,20 @@ struct DiscordSavedMessagesView: View {
                 .padding(.vertical, 12)
             }
         }
+    }
+
+    private func emptyState(icon: String, message: String) -> some View {
+        VStack(spacing: 8) {
+            Image(systemName: icon)
+                .font(.title3)
+                .foregroundStyle(DiscordTheme.subtle)
+
+            Text(message)
+                .font(.subheadline)
+                .foregroundStyle(DiscordTheme.muted)
+                .multilineTextAlignment(.center)
+        }
+        .padding(.horizontal, 28)
     }
 
     private func open(_ saved: DiscordSavedMessage) {
