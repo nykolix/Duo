@@ -24,6 +24,7 @@ struct DiscordChatView: View {
     @State private var hasPositionedInitially = false
     @State private var isNearBottom = true
     @State private var showJumpToPresent = false
+    @State private var newMessagesCount = 0
     @State private var isSearching = false
     @State private var searchText = ""
     @State private var showMemberList = false
@@ -885,8 +886,8 @@ struct DiscordChatView: View {
                 return visibleBottom >= geometry.contentSize.height - 140
             } action: { _, atBottom in
                 isNearBottom = atBottom
-                if atBottom {
-                    showJumpToPresent = false
+                if atBottom, showJumpToPresent || newMessagesCount > 0 {
+                    dismissNewMessagesPill()
                 }
             }
             .onChange(of: scrollStateKey) { previous, current in
@@ -894,7 +895,7 @@ struct DiscordChatView: View {
 
                 if !hasPositionedInitially {
                     hasPositionedInitially = true
-                    showJumpToPresent = false
+                    dismissNewMessagesPill()
 
                     if current.newMessagesDividerID != nil {
                         scrollToNewMessages(using: proxy)
@@ -908,7 +909,7 @@ struct DiscordChatView: View {
 
                 if current.lastMessageID != previous.lastMessageID {
                     if current.newMessagesDividerID != nil, !hasScrolledToNewMessages {
-                        showJumpToPresent = false
+                        dismissNewMessagesPill()
                         scrollToNewMessages(using: proxy)
                         return
                     }
@@ -916,19 +917,21 @@ struct DiscordChatView: View {
                     let lastIsOwn = messages.last?.author.id == session.user?.id
 
                     if isNearBottom || lastIsOwn {
-                        showJumpToPresent = false
+                        dismissNewMessagesPill()
 
                         withAnimation(.easeOut(duration: 0.2)) {
                             proxy.scrollTo(newID, anchor: .bottom)
                         }
                     } else {
+                        let added = newMessageCount(after: previous.lastMessageID)
+                        newMessagesCount += max(added, 1)
                         showJumpToPresent = true
                     }
                     return
                 }
 
                 if current.newMessagesDividerID != nil, !hasScrolledToNewMessages {
-                    showJumpToPresent = false
+                    dismissNewMessagesPill()
                     scrollToNewMessages(using: proxy)
                 }
             }
@@ -957,17 +960,19 @@ struct DiscordChatView: View {
             .onAppear {
                 if newMessagesDividerID != nil {
                     hasPositionedInitially = true
-                    showJumpToPresent = false
+                    dismissNewMessagesPill()
                     scrollToNewMessages(using: proxy)
                 } else if let lastID = messages.last?.id {
                     hasPositionedInitially = true
                     proxy.scrollTo(lastID, anchor: .bottom)
                 }
             }
-            .overlay(alignment: .bottomTrailing) {
-                if showJumpToPresent, let lastID = messages.last?.id {
+            .overlay(alignment: .bottom) {
+                if showJumpToPresent,
+                   newMessagesCount > 0,
+                   let lastID = messages.last?.id {
                     Button {
-                        showJumpToPresent = false
+                        dismissNewMessagesPill()
                         withAnimation(.easeOut(duration: 0.2)) {
                             proxy.scrollTo(lastID, anchor: .bottom)
                         }
@@ -975,7 +980,11 @@ struct DiscordChatView: View {
                         HStack(spacing: 5) {
                             Image(systemName: "arrow.down")
                                 .font(.system(size: 11, weight: .bold))
-                            Text("Jump to Present")
+                            Text(
+                                newMessagesCount == 1
+                                    ? "1 new message"
+                                    : "\(newMessagesCount) new messages"
+                            )
                                 .font(.system(size: 13, weight: .semibold))
                         }
                         .foregroundStyle(DiscordTheme.text)
@@ -992,7 +1001,6 @@ struct DiscordChatView: View {
                         .shadow(color: Color.black.opacity(0.25), radius: 8, y: 3)
                     }
                     .buttonStyle(.plain)
-                    .padding(.trailing, 12)
                     .padding(.bottom, 8)
                 }
             }
@@ -1994,10 +2002,23 @@ struct DiscordChatView: View {
     }
 
     private func jump(to messageID: String) {
-        showJumpToPresent = false
+        dismissNewMessagesPill()
         hasScrolledToNewMessages = true
         pendingJumpMessageID = messageID
         highlightMessage(messageID)
+    }
+
+    private func dismissNewMessagesPill() {
+        showJumpToPresent = false
+        newMessagesCount = 0
+    }
+
+    private func newMessageCount(after previousID: String?) -> Int {
+        guard let previousID else { return 0 }
+        let previousKey = DiscordSnowflake.sortKey(previousID)
+        return messages.filter {
+            DiscordSnowflake.sortKey($0.id) > previousKey
+        }.count
     }
 
     /// Brings the New Messages divider into view once, when the chat opens on
