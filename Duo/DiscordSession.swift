@@ -285,10 +285,27 @@ final class DiscordSession: ObservableObject {
             return
         }
 
-        _ = await connect(token: token)
+        let connected = await connect(token: token, rememberAccount: false)
+        if connected,
+           let user = self.user,
+           let activeToken = ApiKeyManager.shared.get(
+               key: DiscordConfig.userTokenKey
+           ),
+           !DiscordSavedAccountsStore.shared.isSaved(user.id),
+           !DiscordSavedAccountsStore.shared.wasRemoved(user.id) {
+            DiscordSavedAccountsStore.shared.remember(
+                user: user,
+                token: activeToken,
+                platformIndicator: platformIndicator,
+                webLoginProperties: DiscordClientProperties.webLoginProperties
+            )
+        }
     }
 
-    func connect(token: String) async -> Bool {
+    func connect(
+        token: String,
+        rememberAccount: Bool = true
+    ) async -> Bool {
         let trimmed = DiscordConfig.normalizedToken(token)
         guard !trimmed.isEmpty else {
             errorMessage = "Paste a Discord user token."
@@ -345,6 +362,20 @@ final class DiscordSession: ObservableObject {
             key: DiscordConfig.userTokenKey,
             value: client.authToken
         )
+
+        if rememberAccount {
+            DiscordSavedAccountsStore.shared.remember(
+                user: user,
+                token: client.authToken,
+                platformIndicator: platformIndicator,
+                webLoginProperties: DiscordClientProperties.webLoginProperties
+            )
+        } else {
+            DiscordSavedAccountsStore.shared.updateToken(
+                for: user.id,
+                token: client.authToken
+            )
+        }
 
         connectGeneration += 1
         self.client = client
@@ -405,6 +436,45 @@ final class DiscordSession: ObservableObject {
         }
 
         return true
+    }
+
+    /// Switches to another remembered account using the token saved in
+    /// Keychain. The current account stays remembered.
+    func switchAccount(to account: DiscordSavedAccount) async -> Bool {
+        guard account.id != user?.id else { return true }
+        guard let token = DiscordSavedAccountsStore.shared.token(for: account.id) else {
+            errorMessage = "This account’s token isn’t saved on this device."
+            return false
+        }
+
+        let previousWebLogin = DiscordClientProperties.webLoginProperties
+        let previousIndicator = platformIndicator
+        applyStoredConfiguration(for: account)
+
+        let connected = await connect(token: token)
+        guard connected else {
+            DiscordClientProperties.webLoginProperties = previousWebLogin
+            platformIndicator = previousIndicator
+            DiscordPlatformIndicator.current = previousIndicator
+            liveGateway?.initialPresenceStatus = presenceStatus.gatewayValue
+            DiscordSpotifyPresence.shared.setPreferredStatus(
+                presenceStatus.gatewayValue
+            )
+            startLiveGatewayIfNeeded()
+            return false
+        }
+
+        return true
+    }
+
+    private func applyStoredConfiguration(for account: DiscordSavedAccount) {
+        if let raw = account.platformIndicatorRaw,
+           let indicator = DiscordPlatformIndicator(rawValue: raw) {
+            platformIndicator = indicator
+            DiscordPlatformIndicator.current = indicator
+        }
+        DiscordClientProperties.webLoginProperties =
+            DiscordSavedAccountsStore.shared.webLoginProperties(for: account)
     }
 
     private func loadAccount(
@@ -1686,6 +1756,12 @@ final class DiscordSession: ObservableObject {
             key: DiscordConfig.userTokenKey,
             value: normalized
         )
+        if let id = user?.id {
+            DiscordSavedAccountsStore.shared.updateToken(
+                for: id,
+                token: normalized
+            )
+        }
         client?.updateToken(normalized)
         liveGateway?.updateToken(normalized)
     }
@@ -2045,6 +2121,12 @@ final class DiscordSession: ObservableObject {
 
         platformIndicator = indicator
         DiscordPlatformIndicator.current = indicator
+        if let id = user?.id {
+            DiscordSavedAccountsStore.shared.updatePlatformIndicator(
+                for: id,
+                indicator: indicator
+            )
+        }
         liveGateway?.reconnectForPlatformChange()
     }
 

@@ -2046,13 +2046,28 @@ private struct DiscordAccountSheet: View {
     @ObservedObject var session: DiscordSession
     @ObservedObject private var spotify = SpotifyAuthManager.shared
     @ObservedObject private var theme = DiscordThemeManager.shared
+    @ObservedObject private var savedAccounts = DiscordSavedAccountsStore.shared
     let user: DiscordUser
     @Environment(\.dismiss) private var dismiss
     @State private var confirmLogout = false
     @State private var showThemePicker = false
     @State private var showPlatformPicker = false
     @State private var showCustomStatusSheet = false
+    @State private var switchingAccountID: String?
+    @State private var accountSwitchError: String?
     @AppStorage("UnoRobloxUsername") private var robloxUsername = ""
+
+    private var orderedSavedAccounts: [DiscordSavedAccount] {
+        savedAccounts.accounts.sorted { lhs, rhs in
+            let lhsCurrent = lhs.id == session.user?.id
+            let rhsCurrent = rhs.id == session.user?.id
+            if lhsCurrent != rhsCurrent { return lhsCurrent }
+            if lhs.savedAt != rhs.savedAt { return lhs.savedAt > rhs.savedAt }
+            return lhs.user.displayName.localizedCaseInsensitiveCompare(
+                rhs.user.displayName
+            ) == .orderedAscending
+        }
+    }
 
     private var graceClock: String {
         let remaining = max(0, session.graceSecondsRemaining)
@@ -2168,6 +2183,8 @@ private struct DiscordAccountSheet: View {
                         .buttonStyle(.plain)
                     }
                     .frame(maxWidth: .infinity)
+
+                    savedAccountsSection
 
                     Button {
                         showCustomStatusSheet = true
@@ -2538,7 +2555,7 @@ private struct DiscordAccountSheet: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("Your token will be removed from Keychain on this device.")
+                Text("You’ll be signed out on this device. Saved accounts stay in Keychain.")
             }
             .sheet(isPresented: $showThemePicker) {
                 DiscordThemePickerView()
@@ -2553,6 +2570,173 @@ private struct DiscordAccountSheet: View {
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .preferredColorScheme(DiscordTheme.preferredColorScheme)
+    }
+
+    private var savedAccountsSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Saved Accounts")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(DiscordTheme.subtle)
+
+            if orderedSavedAccounts.isEmpty {
+                Text("Log out and sign in with another account to save it here.")
+                    .font(.system(size: 13))
+                    .foregroundStyle(DiscordTheme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                VStack(spacing: 6) {
+                    ForEach(orderedSavedAccounts) { account in
+                        savedAccountRow(account)
+                    }
+                }
+            }
+
+            if let accountSwitchError {
+                HStack(spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(DiscordTheme.danger)
+
+                    Text(accountSwitchError)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(DiscordTheme.danger)
+                        .lineLimit(2)
+                }
+                .accessibilityLabel(accountSwitchError)
+            }
+
+            Text("Removing an account only forgets it on this device.")
+                .font(.system(size: 11))
+                .foregroundStyle(DiscordTheme.subtle)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            DiscordTheme.surface,
+            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(Color.white.opacity(0.04), lineWidth: 1)
+        }
+    }
+
+    private func savedAccountRow(_ account: DiscordSavedAccount) -> some View {
+        let isCurrent = account.id == session.user?.id
+        let isSwitching = switchingAccountID == account.id
+        let isBusy = switchingAccountID != nil
+
+        return HStack(spacing: 8) {
+            Button {
+                switchTo(account)
+            } label: {
+                HStack(spacing: 10) {
+                    DiscordAvatar(
+                        url: account.user.avatarURL,
+                        name: account.user.displayName,
+                        size: 36
+                    )
+
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(account.user.displayName)
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(DiscordTheme.text)
+                            .lineLimit(1)
+
+                        Text("@\(account.user.username)")
+                            .font(.system(size: 12))
+                            .foregroundStyle(DiscordTheme.muted)
+                            .lineLimit(1)
+                    }
+
+                    Spacer(minLength: 0)
+
+                    if isSwitching {
+                        ProgressView()
+                            .tint(DiscordTheme.accent)
+                    } else if isCurrent {
+                        Text("Current")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(DiscordTheme.accent)
+                            .padding(.horizontal, 8)
+                            .frame(height: 22)
+                            .background(
+                                DiscordTheme.accent.opacity(0.16),
+                                in: Capsule()
+                            )
+                    } else {
+                        Image(systemName: "arrow.left.arrow.right")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(DiscordTheme.subtle)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(isBusy || isCurrent)
+            .accessibilityLabel(
+                isCurrent
+                    ? "\(account.user.displayName), current account"
+                    : "Switch to \(account.user.displayName)"
+            )
+
+            Button {
+                removeSavedAccount(account)
+            } label: {
+                Image(systemName: "trash")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(DiscordTheme.subtle)
+                    .frame(width: 30, height: 30)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(isBusy)
+            .accessibilityLabel(
+                "Remove \(account.user.displayName) from saved accounts"
+            )
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(
+            DiscordTheme.selected.opacity(0.55),
+            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(DiscordTheme.divider, lineWidth: 1)
+        }
+    }
+
+    private func switchTo(_ account: DiscordSavedAccount) {
+        guard account.id != session.user?.id,
+              switchingAccountID == nil else {
+            return
+        }
+
+        switchingAccountID = account.id
+        accountSwitchError = nil
+
+        Task { @MainActor in
+            let switched = await session.switchAccount(to: account)
+            switchingAccountID = nil
+
+            if switched {
+                dismiss()
+            } else {
+                accountSwitchError = session.errorMessage
+                    ?? "Couldn’t switch to that account."
+                session.errorMessage = nil
+            }
+        }
+    }
+
+    private func removeSavedAccount(_ account: DiscordSavedAccount) {
+        DiscordSavedAccountsStore.shared.remove(userID: account.id)
+        if account.id != session.user?.id,
+           switchingAccountID == account.id {
+            switchingAccountID = nil
+        }
     }
 }
 
