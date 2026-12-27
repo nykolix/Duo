@@ -2,6 +2,15 @@ import Photos
 import SwiftUI
 import UIKit
 
+struct DiscordPhotoViewerPhoto: Identifiable {
+    let attachment: DiscordAttachment
+    let url: URL
+
+    var id: String {
+        attachment.id
+    }
+}
+
 struct DiscordPhotoViewerTarget: Identifiable {
     let attachment: DiscordAttachment
 
@@ -11,109 +20,103 @@ struct DiscordPhotoViewerTarget: Identifiable {
 }
 
 struct DiscordPhotoViewerView: View {
-    let attachment: DiscordAttachment
-    let url: URL
+    let photos: [DiscordPhotoViewerPhoto]
 
     @Environment(\.dismiss) private var dismiss
+    @State private var index: Int
     @State private var scale: CGFloat = 1
     @State private var lastScale: CGFloat = 1
     @State private var offset: CGSize = .zero
     @State private var lastOffset: CGSize = .zero
+    @State private var horizontalDragOffset: CGFloat = 0
     @State private var isSaving = false
     @State private var saveNotice: String?
     @State private var saveNoticeToken = UUID()
     @State private var saveError: String?
     @State private var saveErrorToken = UUID()
 
+    init(photos: [DiscordPhotoViewerPhoto], initialIndex: Int = 0) {
+        self.photos = photos
+        let clamped = min(max(initialIndex, 0), max(photos.count - 1, 0))
+        _index = State(initialValue: clamped)
+    }
+
+    init(attachment: DiscordAttachment, url: URL) {
+        self.init(
+            photos: [DiscordPhotoViewerPhoto(attachment: attachment, url: url)]
+        )
+    }
+
+    private var currentPhoto: DiscordPhotoViewerPhoto? {
+        guard photos.indices.contains(index) else { return nil }
+        return photos[index]
+    }
+
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
 
             GeometryReader { geometry in
-                AsyncImage(url: url) { phase in
-                    switch phase {
-                    case .success(let image):
-                        image
-                            .resizable()
-                            .scaledToFit()
-                            .frame(
-                                width: geometry.size.width,
-                                height: geometry.size.height
-                            )
-                            .scaleEffect(scale)
-                            .offset(clampedOffset(offset, in: geometry.size, scale: scale))
-                            .contentShape(Rectangle())
-                    case .empty:
-                        ProgressView()
-                            .tint(.white)
-                            .frame(
-                                width: geometry.size.width,
-                                height: geometry.size.height
-                            )
-                    case .failure:
-                        VStack(spacing: 10) {
-                            Image(systemName: "photo")
-                                .font(.title2)
-                                .foregroundStyle(.white.opacity(0.7))
-
-                            Text("Couldn’t load this photo.")
-                                .font(.subheadline)
-                                .foregroundStyle(.white.opacity(0.7))
-                        }
-                        .frame(
-                            width: geometry.size.width,
-                            height: geometry.size.height
-                        )
-                    @unknown default:
-                        EmptyView()
+                photoPage(in: geometry.size)
+                    .scaleEffect(scale)
+                    .offset(clampedOffset(offset, in: geometry.size, scale: scale))
+                    .offset(x: horizontalDragOffset)
+                    .contentShape(Rectangle())
+                    .simultaneousGesture(
+                        MagnifyGesture()
+                            .onChanged { value in
+                                let next = lastScale * value.magnification
+                                scale = min(max(next, 1), 5)
+                            }
+                            .onEnded { _ in
+                                lastScale = scale
+                                if scale <= 1.01 {
+                                    resetZoom()
+                                } else {
+                                    offset = clampedOffset(
+                                        offset,
+                                        in: geometry.size,
+                                        scale: scale
+                                    )
+                                    lastOffset = offset
+                                }
+                            }
+                    )
+                    .simultaneousGesture(
+                        DragGesture()
+                            .onChanged { value in
+                                if scale > 1.01 {
+                                    let next = CGSize(
+                                        width: lastOffset.width + value.translation.width,
+                                        height: lastOffset.height + value.translation.height
+                                    )
+                                    offset = clampedOffset(next, in: geometry.size, scale: scale)
+                                } else if photos.count > 1 {
+                                    horizontalDragOffset = resistedSwipeOffset(
+                                        value.translation.width
+                                    )
+                                }
+                            }
+                            .onEnded { value in
+                                if scale > 1.01 {
+                                    offset = clampedOffset(
+                                        offset,
+                                        in: geometry.size,
+                                        scale: scale
+                                    )
+                                    lastOffset = offset
+                                } else if photos.count > 1 {
+                                    finishSwipe(
+                                        translation: value.translation.width,
+                                        predicted: value.predictedEndTranslation.width,
+                                        width: geometry.size.width
+                                    )
+                                }
+                            }
+                    )
+                    .onTapGesture(count: 2) {
+                        toggleZoom()
                     }
-                }
-                .simultaneousGesture(
-                    MagnifyGesture()
-                        .onChanged { value in
-                            let next = lastScale * value.magnification
-                            scale = min(max(next, 1), 5)
-                        }
-                        .onEnded { _ in
-                            lastScale = scale
-                            if scale <= 1.01 {
-                                resetZoom()
-                            } else {
-                                offset = clampedOffset(
-                                    offset,
-                                    in: geometry.size,
-                                    scale: scale
-                                )
-                                lastOffset = offset
-                            }
-                        }
-                )
-                .simultaneousGesture(
-                    DragGesture()
-                        .onChanged { value in
-                            guard scale > 1.01 else { return }
-                            let next = CGSize(
-                                width: lastOffset.width + value.translation.width,
-                                height: lastOffset.height + value.translation.height
-                            )
-                            offset = clampedOffset(next, in: geometry.size, scale: scale)
-                        }
-                        .onEnded { _ in
-                            guard scale > 1.01 else {
-                                resetZoom()
-                                return
-                            }
-                            offset = clampedOffset(
-                                offset,
-                                in: geometry.size,
-                                scale: scale
-                            )
-                            lastOffset = offset
-                        }
-                )
-                .onTapGesture(count: 2) {
-                    toggleZoom()
-                }
             }
 
             VStack(spacing: 0) {
@@ -133,7 +136,7 @@ struct DiscordPhotoViewerView: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("Close photo")
 
-                    Text(attachment.filename)
+                    Text(currentPhoto?.attachment.filename ?? "")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(.white)
                         .lineLimit(1)
@@ -212,8 +215,90 @@ struct DiscordPhotoViewerView: View {
         .background(Color.black.opacity(0.6), in: Capsule())
     }
 
+    @ViewBuilder
+    private func photoPage(in size: CGSize) -> some View {
+        if let photo = currentPhoto {
+            AsyncImage(url: photo.url) { phase in
+                switch phase {
+                case .success(let image):
+                    image
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: size.width, height: size.height)
+                case .empty:
+                    ProgressView()
+                        .tint(.white)
+                        .frame(width: size.width, height: size.height)
+                case .failure:
+                    VStack(spacing: 10) {
+                        Image(systemName: "photo")
+                            .font(.title2)
+                            .foregroundStyle(.white.opacity(0.7))
+
+                        Text("Couldn’t load this photo.")
+                            .font(.subheadline)
+                            .foregroundStyle(.white.opacity(0.7))
+                    }
+                    .frame(width: size.width, height: size.height)
+                @unknown default:
+                    EmptyView()
+                }
+            }
+            .id(photo.id)
+        }
+    }
+
+    private func resistedSwipeOffset(_ translation: CGFloat) -> CGFloat {
+        let isAtStart = index == 0 && translation > 0
+        let isAtEnd = index == photos.count - 1 && translation < 0
+        return (isAtStart || isAtEnd) ? translation * 0.3 : translation
+    }
+
+    private func finishSwipe(translation: CGFloat, predicted: CGFloat, width: CGFloat) {
+        guard photos.count > 1, width > 0 else {
+            horizontalDragOffset = 0
+            return
+        }
+
+        let threshold = max(56, width * 0.2)
+        var nextIndex = index
+
+        if translation < -threshold || predicted < -threshold * 1.6 {
+            nextIndex = min(index + 1, photos.count - 1)
+        } else if translation > threshold || predicted > threshold * 1.6 {
+            nextIndex = max(index - 1, 0)
+        }
+
+        guard nextIndex != index else {
+            withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+                horizontalDragOffset = 0
+            }
+            return
+        }
+
+        let direction: CGFloat = nextIndex > index ? 1 : -1
+        horizontalDragOffset = direction * width
+        index = nextIndex
+        resetPageZoom()
+        saveNotice = nil
+        saveError = nil
+
+        withAnimation(.easeOut(duration: 0.22)) {
+            horizontalDragOffset = 0
+        }
+    }
+
+    private func resetPageZoom() {
+        scale = 1
+        lastScale = 1
+        offset = .zero
+        lastOffset = .zero
+    }
+
     private func savePhoto() {
         guard !isSaving else { return }
+        guard let photo = currentPhoto else { return }
+        let url = photo.url
 
         isSaving = true
         saveNotice = nil

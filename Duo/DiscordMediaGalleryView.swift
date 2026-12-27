@@ -7,18 +7,24 @@ struct DiscordMediaGalleryView: View {
     let channelID: String
 
     @Environment(\.dismiss) private var dismiss
-    @State private var photoTarget: DiscordPhotoViewerTarget?
+    @State private var viewerTarget: DiscordGalleryViewerTarget?
 
     private let columns = Array(
         repeating: GridItem(.flexible(), spacing: 4),
         count: 3
     )
 
-    private var images: [DiscordAttachment] {
+    private var photos: [DiscordPhotoViewerPhoto] {
         session.messages(for: channelID)
             .reversed()
             .flatMap { message in
-                (message.attachments ?? []).filter { $0.imageURL != nil }
+                (message.attachments ?? []).compactMap { attachment in
+                    guard let url = attachment.imageURL else { return nil }
+                    return DiscordPhotoViewerPhoto(
+                        attachment: attachment,
+                        url: url
+                    )
+                }
             }
     }
 
@@ -27,7 +33,7 @@ struct DiscordMediaGalleryView: View {
             ZStack {
                 DiscordTheme.sidebar.ignoresSafeArea()
 
-                if images.isEmpty {
+                if photos.isEmpty {
                     VStack(spacing: 8) {
                         Image(systemName: "photo.on.rectangle")
                             .font(.title3)
@@ -42,18 +48,19 @@ struct DiscordMediaGalleryView: View {
                 } else {
                     ScrollView {
                         LazyVGrid(columns: columns, spacing: 4) {
-                            ForEach(images) { attachment in
-                                if let url = attachment.imageURL {
-                                    Button {
-                                        photoTarget = DiscordPhotoViewerTarget(
-                                            attachment: attachment
-                                        )
-                                    } label: {
-                                        thumbnail(url: url)
-                                    }
-                                    .buttonStyle(.plain)
-                                    .accessibilityLabel("Open \(attachment.filename)")
+                            ForEach(Array(photos.enumerated()), id: \.element.id) { index, photo in
+                                Button {
+                                    viewerTarget = DiscordGalleryViewerTarget(
+                                        photos: photos,
+                                        initialIndex: index
+                                    )
+                                } label: {
+                                    thumbnail(url: photo.url)
                                 }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(
+                                    "Open \(photo.attachment.filename)"
+                                )
                             }
                         }
                         .padding(8)
@@ -79,10 +86,11 @@ struct DiscordMediaGalleryView: View {
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .presentationBackground(DiscordTheme.sidebar)
-        .fullScreenCover(item: $photoTarget) { target in
-            if let url = target.attachment.imageURL {
-                DiscordPhotoViewerView(attachment: target.attachment, url: url)
-            }
+        .fullScreenCover(item: $viewerTarget) { target in
+            DiscordPhotoViewerView(
+                photos: target.photos,
+                initialIndex: target.initialIndex
+            )
         }
     }
 
@@ -117,5 +125,15 @@ struct DiscordMediaGalleryView: View {
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+}
+
+private struct DiscordGalleryViewerTarget: Identifiable {
+    let photos: [DiscordPhotoViewerPhoto]
+    let initialIndex: Int
+
+    var id: String {
+        guard photos.indices.contains(initialIndex) else { return "gallery" }
+        return photos[initialIndex].id
     }
 }
