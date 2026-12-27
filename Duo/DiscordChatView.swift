@@ -22,6 +22,7 @@ struct DiscordChatView: View {
     @State private var photoLoadID = UUID()
     @State private var isLoadingPhoto = false
     @State private var hasPositionedInitially = false
+    @State private var hasUserScrolledChat = false
     @State private var isNearBottom = true
     @State private var showJumpToPresent = false
     @State private var newMessagesCount = 0
@@ -129,6 +130,10 @@ struct DiscordChatView: View {
 
     private var isLoadingMessages: Bool {
         session.isLoadingMessages(for: conversation.id)
+    }
+
+    private var isLoadingOlderMessages: Bool {
+        session.isLoadingOlderMessages(for: conversation.id)
     }
 
     private var trimmedDraft: String {
@@ -982,6 +987,29 @@ struct DiscordChatView: View {
                     .fill(DiscordTheme.divider)
                     .frame(height: 1)
             }
+            .overlay(alignment: .top) {
+                if isLoadingOlderMessages {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(DiscordTheme.accent)
+                        .padding(8)
+                        .background(DiscordTheme.surface, in: Circle())
+                        .overlay {
+                            Circle()
+                                .stroke(DiscordTheme.divider, lineWidth: 1)
+                        }
+                        .padding(.top, 8)
+                        .accessibilityLabel("Loading older messages")
+                }
+            }
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 8)
+                    .onChanged { _ in
+                        if hasPositionedInitially, !hasUserScrolledChat {
+                            hasUserScrolledChat = true
+                        }
+                    }
+            )
             .onScrollGeometryChange(for: Bool.self) { geometry in
                 let visibleBottom = geometry.contentOffset.y + geometry.containerSize.height
                 return visibleBottom >= geometry.contentSize.height - 140
@@ -990,6 +1018,12 @@ struct DiscordChatView: View {
                 if atBottom, showJumpToPresent || newMessagesCount > 0 {
                     dismissNewMessagesPill()
                 }
+            }
+            .onScrollGeometryChange(for: Bool.self) { geometry in
+                geometry.contentOffset.y <= 80
+            } action: { wasAtTop, isAtTop in
+                guard isAtTop, !wasAtTop, hasUserScrolledChat else { return }
+                loadOlderMessagesIfNeeded(using: proxy)
             }
             .onChange(of: scrollStateKey) { previous, current in
                 guard let newID = current.lastMessageID, !isFiltering else { return }
@@ -2123,6 +2157,22 @@ struct DiscordChatView: View {
         return messages.filter {
             DiscordSnowflake.sortKey($0.id) > previousKey
         }.count
+    }
+
+    private func loadOlderMessagesIfNeeded(using proxy: ScrollViewProxy) {
+        let channelID = conversation.id
+        guard session.canLoadOlderMessages(for: channelID),
+              let oldestID = messages.first?.id else {
+            return
+        }
+
+        Task { @MainActor in
+            let loaded = await session.loadOlderMessages(for: conversation)
+            guard loaded else { return }
+
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            proxy.scrollTo(oldestID, anchor: .top)
+        }
     }
 
     /// Brings the New Messages divider into view once, when the chat opens on

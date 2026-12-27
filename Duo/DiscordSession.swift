@@ -106,6 +106,7 @@ final class DiscordSession: ObservableObject {
     @Published private(set) var selectedGuildID: String?
     @Published private(set) var messagesByChannel: [String: [DiscordMessage]] = [:]
     @Published private(set) var loadingMessageIDs: Set<String> = []
+    @Published private(set) var loadingOlderMessageIDs: Set<String> = []
     @Published private(set) var messageErrors: [String: String] = [:]
     @Published private(set) var dmPreviews: [String: DiscordMessage] = [:]
     @Published private(set) var newMessagesMarkers: [String: DiscordNewMessagesMarker] = [:]
@@ -132,6 +133,7 @@ final class DiscordSession: ObservableObject {
     @Published private(set) var graceSecondsRemaining = 0
     private var hasRestored = false
     private var messagesLoadedAt: [String: Date] = [:]
+    private var noMoreOlderMessages: Set<String> = []
     private var pendingUnreadCounts: [String: Int] = [:]
     private var pendingMessageJump: DiscordMessageJumpRequest?
     private var guildMembersCache: [String: [DiscordGuildMember]] = [:]
@@ -456,6 +458,8 @@ final class DiscordSession: ObservableObject {
         self.loadedGuildSectionsCache = [:]
         self.messagesByChannel = [:]
         self.loadingMessageIDs = []
+        self.loadingOlderMessageIDs = []
+        self.noMoreOlderMessages = []
         self.messageErrors = [:]
         self.messagesLoadedAt = [:]
         self.channelGuildCache = [:]
@@ -594,6 +598,8 @@ final class DiscordSession: ObservableObject {
         selectedGuildID = nil
         messagesByChannel = [:]
         loadingMessageIDs = []
+        loadingOlderMessageIDs = []
+        noMoreOlderMessages = []
         messageErrors = [:]
         messagesLoadedAt = [:]
         channelGuildCache = [:]
@@ -844,6 +850,12 @@ final class DiscordSession: ObservableObject {
             let fetched = try await client.messages(channelID: channelID, limit: 50)
             guard self.client != nil, generation == connectGeneration else { return }
 
+            if fetched.count < 50 {
+                noMoreOlderMessages.insert(channelID)
+            } else {
+                noMoreOlderMessages.remove(channelID)
+            }
+
             let chronological = Array(fetched.reversed())
             let existing = messagesByChannel[channelID] ?? []
             let merged = Self.mergeMessages(
@@ -878,6 +890,75 @@ final class DiscordSession: ObservableObject {
             }
             guard generation == connectGeneration else { return }
             messageErrors[channelID] = error.localizedDescription
+        }
+    }
+
+    /// Whether there may be older messages to load above the loaded history.
+    func canLoadOlderMessages(for channelID: String) -> Bool {
+        client != nil &&
+            !noMoreOlderMessages.contains(channelID) &&
+            !loadingOlderMessageIDs.contains(channelID) &&
+            !loadingMessageIDs.contains(channelID) &&
+            !(messagesByChannel[channelID]?.isEmpty ?? true)
+    }
+
+    func isLoadingOlderMessages(for channelID: String) -> Bool {
+        loadingOlderMessageIDs.contains(channelID)
+    }
+
+    /// Loads the next older page of messages and prepends it to the loaded
+    /// history. Returns false when there is nothing older to load.
+    func loadOlderMessages(for conversation: DiscordConversation) async -> Bool {
+        let channelID = conversation.id
+        guard let client,
+              let existing = messagesByChannel[channelID],
+              let oldest = existing.first,
+              !noMoreOlderMessages.contains(channelID),
+              !loadingOlderMessageIDs.contains(channelID) else {
+            return false
+        }
+
+        let generation = connectGeneration
+        loadingOlderMessageIDs.insert(channelID)
+        messageErrors[channelID] = nil
+        defer {
+            if generation == connectGeneration {
+                loadingOlderMessageIDs.remove(channelID)
+            }
+        }
+
+        do {
+            let fetched = try await client.messages(
+                channelID: channelID,
+                limit: 50,
+                before: oldest.id
+            )
+            guard self.client != nil, generation == connectGeneration else {
+                return false
+            }
+
+            if fetched.count < 50 {
+                noMoreOlderMessages.insert(channelID)
+            }
+            guard !fetched.isEmpty else { return false }
+
+            let chronological = Array(fetched.reversed())
+            let current = messagesByChannel[channelID] ?? existing
+            messagesByChannel[channelID] = Self.mergeMessages(
+                existing: current,
+                fetched: chronological
+            )
+            messagesLoadedAt[channelID] = Date()
+            return true
+        } catch is CancellationError {
+            return false
+        } catch {
+            if let urlError = error as? URLError, urlError.code == .cancelled {
+                return false
+            }
+            guard generation == connectGeneration else { return false }
+            messageErrors[channelID] = error.localizedDescription
+            return false
         }
     }
 
