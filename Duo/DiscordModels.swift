@@ -237,6 +237,7 @@ struct DiscordMutualGuild: Codable, Identifiable, Hashable {
 struct DiscordUserProfile: Codable {
     let bio: String?
     let mutualGuilds: [DiscordMutualGuild]?
+    let mutualFriends: [DiscordUser]?
     let banner: String?
     let accentColor: Int?
 }

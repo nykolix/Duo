@@ -207,6 +207,10 @@ struct DiscordMemberProfileSheet: View {
 
                         if let profile {
                             mutualServersCard(profile)
+
+                            if profile.mutualFriends != nil {
+                                mutualFriendsCard(profile)
+                            }
                         }
                     }
                     .padding(20)
@@ -394,6 +398,57 @@ struct DiscordMemberProfileSheet: View {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .stroke(DiscordTheme.divider, lineWidth: 1)
         }
+    }
+
+    private func mutualFriendsCard(_ profile: DiscordUserProfile) -> some View {
+        let friends = profile.mutualFriends ?? []
+
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("Mutual Friends")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(DiscordTheme.subtle)
+
+            if friends.isEmpty {
+                Text("No mutual friends")
+                    .font(.system(size: 13))
+                    .foregroundStyle(DiscordTheme.muted)
+            } else {
+                VStack(spacing: 8) {
+                    ForEach(friends) { friend in
+                        mutualFriendRow(friend)
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            DiscordTheme.surface,
+            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(DiscordTheme.divider, lineWidth: 1)
+        }
+    }
+
+    private func mutualFriendRow(_ friend: DiscordUser) -> some View {
+        HStack(spacing: 10) {
+            DiscordAvatar(
+                url: friend.avatarURL,
+                name: friend.displayName,
+                size: 36
+            )
+
+            Text(friend.displayName)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(DiscordTheme.text)
+                .lineLimit(1)
+
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(friend.displayName)
     }
 
     private func mutualServerRow(_ guild: DiscordMutualGuild) -> some View {

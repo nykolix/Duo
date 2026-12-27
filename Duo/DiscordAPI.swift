@@ -87,7 +87,10 @@ final class DiscordAPIClient: @unchecked Sendable {
         let escaped = try encodePathComponent(userID)
         let data = try await perform(
             "users/\(escaped)/profile",
-            query: [URLQueryItem(name: "with_mutual_guilds", value: "true")]
+            query: [
+                URLQueryItem(name: "with_mutual_guilds", value: "true"),
+                URLQueryItem(name: "with_mutual_friends", value: "true")
+            ]
         )
 
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
@@ -120,9 +123,24 @@ final class DiscordAPIClient: @unchecked Sendable {
             ?? (userObject?["accent_color"] as? NSNumber)
         let accent = rawAccent?.intValue
 
+        let mutualFriends: [DiscordUser]?
+        if let rawFriends = root["mutual_friends"] as? [Any] {
+            let decoder = JSONDecoder()
+            mutualFriends = rawFriends.compactMap { entry -> DiscordUser? in
+                guard JSONSerialization.isValidJSONObject(entry),
+                      let friendData = try? JSONSerialization.data(withJSONObject: entry) else {
+                    return nil
+                }
+                return try? decoder.decode(DiscordUser.self, from: friendData)
+            }
+        } else {
+            mutualFriends = nil
+        }
+
         return DiscordUserProfile(
             bio: (trimmedBio?.isEmpty == false) ? trimmedBio : nil,
             mutualGuilds: guilds,
+            mutualFriends: mutualFriends,
             banner: banner,
             accentColor: (accent ?? 0) > 0 ? accent : nil
         )
