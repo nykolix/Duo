@@ -191,6 +191,7 @@ private struct DiscordServerRailView: View {
                     DiscordRailButton(
                         selected: session.selectedGuildID == guild.id,
                         unreadCount: session.guildUnreadCount(guild.id),
+                        isMuted: session.isGuildMuted(guild.id),
                         label: guild.name,
                         action: { session.selectGuild(guild.id) }
                     ) {
@@ -222,6 +223,24 @@ private struct DiscordServerRailView: View {
                                     ? "bell.fill"
                                     : "bell.slash.fill"
                             )
+                        }
+
+                        Button {
+                            session.muteGuild(guild.id, for: 60 * 60)
+                        } label: {
+                            Label("Mute for 1 Hour", systemImage: "clock")
+                        }
+
+                        Button {
+                            session.muteGuild(guild.id, for: 8 * 60 * 60)
+                        } label: {
+                            Label("Mute for 8 Hours", systemImage: "clock")
+                        }
+
+                        Button {
+                            session.muteGuild(guild.id, for: 24 * 60 * 60)
+                        } label: {
+                            Label("Mute for 24 Hours", systemImage: "clock")
                         }
                     }
                 }
@@ -283,6 +302,7 @@ private struct DiscordServerRailView: View {
 private struct DiscordRailButton<Content: View>: View {
     let selected: Bool
     let unreadCount: Int
+    let isMuted: Bool
     let label: String
     let action: () -> Void
     let content: Content
@@ -290,12 +310,14 @@ private struct DiscordRailButton<Content: View>: View {
     init(
         selected: Bool,
         unreadCount: Int,
+        isMuted: Bool = false,
         label: String,
         action: @escaping () -> Void,
         @ViewBuilder content: () -> Content
     ) {
         self.selected = selected
         self.unreadCount = unreadCount
+        self.isMuted = isMuted
         self.label = label
         self.action = action
         self.content = content()
@@ -316,6 +338,21 @@ private struct DiscordRailButton<Content: View>: View {
                                 .frame(minWidth: 20, minHeight: 20)
                                 .background(DiscordTheme.badge, in: Capsule())
                                 .offset(x: 6, y: 6)
+                        }
+                    }
+                    .overlay(alignment: .bottomLeading) {
+                        if isMuted {
+                            Image(systemName: "bell.slash.fill")
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundStyle(DiscordTheme.text.opacity(0.9))
+                                .frame(width: 18, height: 18)
+                                .background(DiscordTheme.rail, in: Circle())
+                                .overlay {
+                                    Circle()
+                                        .stroke(DiscordTheme.divider, lineWidth: 1)
+                                }
+                                .offset(x: -4, y: 4)
+                                .accessibilityLabel("Muted")
                         }
                     }
                     .frame(width: 72, height: 52)
@@ -464,7 +501,8 @@ private struct DiscordDirectMessagesSidebarView: View {
                                 unread: session.unreadCount(for: conversation.id),
                                 hasUnreadMention: session.hasUnreadMention(
                                     for: conversation.id
-                                )
+                                ),
+                                isMuted: session.isChannelMuted(conversation.id)
                             )
                         }
                         .buttonStyle(.plain)
@@ -489,6 +527,24 @@ private struct DiscordDirectMessagesSidebarView: View {
                                         ? "bell.fill"
                                         : "bell.slash.fill"
                                 )
+                            }
+
+                            Button {
+                                session.muteChannel(conversation.id, for: 60 * 60)
+                            } label: {
+                                Label("Mute for 1 Hour", systemImage: "clock")
+                            }
+
+                            Button {
+                                session.muteChannel(conversation.id, for: 8 * 60 * 60)
+                            } label: {
+                                Label("Mute for 8 Hours", systemImage: "clock")
+                            }
+
+                            Button {
+                                session.muteChannel(conversation.id, for: 24 * 60 * 60)
+                            } label: {
+                                Label("Mute for 24 Hours", systemImage: "clock")
                             }
                         }
                     }
@@ -633,6 +689,7 @@ private struct DiscordDMRow: View {
     let conversation: DiscordConversation
     let unread: Int
     let hasUnreadMention: Bool
+    let isMuted: Bool
 
     private var previewText: String {
         if let preview = session.preview(for: conversation) {
@@ -682,6 +739,13 @@ private struct DiscordDMRow: View {
 
                     if let tag = conversation.primaryTag {
                         DiscordTagBadge(tag: tag)
+                    }
+
+                    if isMuted {
+                        Image(systemName: "bell.slash.fill")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(DiscordTheme.subtle)
+                            .accessibilityLabel("Muted")
                     }
 
                     Spacer(minLength: 4)
@@ -1110,7 +1174,8 @@ private struct DiscordGuildSidebarView: View {
                     unread: session.unreadCount(for: entry.conversation.id),
                     hasUnreadMention: session.hasUnreadMention(
                         for: entry.conversation.id
-                    )
+                    ),
+                    isMuted: session.isChannelMuted(entry.conversation.id)
                 )
             }
             .buttonStyle(.plain)
@@ -1136,13 +1201,32 @@ private struct DiscordGuildSidebarView: View {
                             : "bell.slash.fill"
                     )
                 }
+
+                Button {
+                    session.muteChannel(entry.conversation.id, for: 60 * 60)
+                } label: {
+                    Label("Mute for 1 Hour", systemImage: "clock")
+                }
+
+                Button {
+                    session.muteChannel(entry.conversation.id, for: 8 * 60 * 60)
+                } label: {
+                    Label("Mute for 8 Hours", systemImage: "clock")
+                }
+
+                Button {
+                    session.muteChannel(entry.conversation.id, for: 24 * 60 * 60)
+                } label: {
+                    Label("Mute for 24 Hours", systemImage: "clock")
+                }
             }
         } else {
             VStack(alignment: .leading, spacing: 0) {
                 DiscordChannelRowContent(
                     entry: entry,
                     unread: 0,
-                    hasUnreadMention: false
+                    hasUnreadMention: false,
+                    isMuted: session.isChannelMuted(entry.conversation.id)
                 )
 
                 let members = entry.isVoice
@@ -1183,6 +1267,7 @@ private struct DiscordChannelRowContent: View {
     let entry: DiscordChannelEntry
     let unread: Int
     let hasUnreadMention: Bool
+    let isMuted: Bool
 
     var body: some View {
         HStack(spacing: 6) {
@@ -1205,6 +1290,13 @@ private struct DiscordChannelRowContent: View {
                 .lineLimit(1)
 
             Spacer(minLength: 0)
+
+            if isMuted {
+                Image(systemName: "bell.slash.fill")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(DiscordTheme.subtle)
+                    .accessibilityLabel("Muted")
+            }
 
             if unread > 0 && entry.isText {
                 HStack(spacing: 4) {

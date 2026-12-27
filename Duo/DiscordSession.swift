@@ -146,6 +146,8 @@ final class DiscordSession: ObservableObject {
     }()
     private let gatewayFreezeMinutesKey = "UnoGatewayFreezeMinutes"
     private var typingExpiryTasks: [String: Task<Void, Never>] = [:]
+    private var muteExpiryTask: Task<Void, Never>?
+    private var scheduledMuteExpiry: Date?
     private var hasChosenStatus = false
     private var readActionErrorToken = UUID()
 
@@ -194,6 +196,7 @@ final class DiscordSession: ObservableObject {
         mutedChannelIDs = DiscordUnreadStore.shared.mutedChannels()
         mutedGuildIDs = DiscordUnreadStore.shared.mutedGuilds()
         mentionChannelIDs = DiscordUnreadStore.shared.mentionChannels()
+        scheduleMuteExpiryRefresh()
     }
 
     func hasUnreadMention(for channelID: String) -> Bool {
@@ -211,11 +214,62 @@ final class DiscordSession: ObservableObject {
     func setChannelMuted(_ muted: Bool, for channelID: String) {
         DiscordUnreadStore.shared.setChannelMuted(muted, for: channelID)
         mutedChannelIDs = DiscordUnreadStore.shared.mutedChannels()
+        scheduleMuteExpiryRefresh()
     }
 
     func setGuildMuted(_ muted: Bool, for guildID: String) {
         DiscordUnreadStore.shared.setGuildMuted(muted, for: guildID)
         mutedGuildIDs = DiscordUnreadStore.shared.mutedGuilds()
+        scheduleMuteExpiryRefresh()
+    }
+
+    /// Mutes a channel for a while; it unmutes itself when the time is up.
+    func muteChannel(_ channelID: String, for duration: TimeInterval) {
+        DiscordUnreadStore.shared.muteChannel(
+            channelID,
+            until: Date().addingTimeInterval(duration)
+        )
+        mutedChannelIDs = DiscordUnreadStore.shared.mutedChannels()
+        scheduleMuteExpiryRefresh()
+    }
+
+    /// Mutes a server for a while; it unmutes itself when the time is up.
+    func muteGuild(_ guildID: String, for duration: TimeInterval) {
+        DiscordUnreadStore.shared.muteGuild(
+            guildID,
+            until: Date().addingTimeInterval(duration)
+        )
+        mutedGuildIDs = DiscordUnreadStore.shared.mutedGuilds()
+        scheduleMuteExpiryRefresh()
+    }
+
+    /// Wakes up when the next timed mute ends so the rows and badge refresh.
+    private func scheduleMuteExpiryRefresh() {
+        guard let next = DiscordUnreadStore.shared.nextMuteExpiry() else {
+            muteExpiryTask?.cancel()
+            muteExpiryTask = nil
+            scheduledMuteExpiry = nil
+            return
+        }
+
+        if muteExpiryTask != nil,
+           let scheduledMuteExpiry,
+           abs(scheduledMuteExpiry.timeIntervalSince(next)) < 1 {
+            return
+        }
+
+        muteExpiryTask?.cancel()
+        scheduledMuteExpiry = next
+        let delay = max(0.5, next.timeIntervalSinceNow + 0.35)
+
+        muteExpiryTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            guard !Task.isCancelled, let self else { return }
+            self.scheduledMuteExpiry = nil
+            self.muteExpiryTask = nil
+            self.refreshUnreadSnapshot()
+            DiscordUnreadStore.shared.updateBadge()
+        }
     }
 
     func restoreIfNeeded() async {
@@ -385,6 +439,9 @@ final class DiscordSession: ObservableObject {
         liveGateway = nil
         cancelOfflineGracePeriod()
         connectGeneration += 1
+        muteExpiryTask?.cancel()
+        muteExpiryTask = nil
+        scheduledMuteExpiry = nil
 
         client = nil
         user = nil

@@ -27,6 +27,8 @@ final class DiscordUnreadStore {
     private let channelGuildsKey = "discord.unread.channelGuilds"
     private let mutedChannelsKey = "discord.unread.mutedChannels"
     private let mutedGuildsKey = "discord.unread.mutedGuilds"
+    private let channelMuteEndsKey = "discord.unread.channelMuteEnds"
+    private let guildMuteEndsKey = "discord.unread.guildMuteEnds"
     private let mentionChannelsKey = "discord.unread.mentions"
 
     private init() {}
@@ -96,6 +98,49 @@ final class DiscordUnreadStore {
         Set(defaults.stringArray(forKey: mutedGuildsKey) ?? [])
     }
 
+    private func storedMuteEnds(_ key: String) -> [String: Double] {
+        let raw = defaults.dictionary(forKey: key) ?? [:]
+        return raw.compactMapValues { value in
+            if let double = value as? Double {
+                return double
+            }
+            if let number = value as? NSNumber {
+                return number.doubleValue
+            }
+            return nil
+        }
+    }
+
+    private func purgeExpiredMutesLocked(now: Date = Date()) {
+        let nowValue = now.timeIntervalSince1970
+
+        for key in [channelMuteEndsKey, guildMuteEndsKey] {
+            let ends = storedMuteEnds(key)
+            let active = ends.filter { $0.value > nowValue }
+            if active.count != ends.count {
+                defaults.set(active, forKey: key)
+            }
+        }
+    }
+
+    private func effectiveMutedChannelsLocked(now: Date = Date()) -> Set<String> {
+        purgeExpiredMutesLocked(now: now)
+        var values = storedMutedChannels()
+        for channelID in storedMuteEnds(channelMuteEndsKey).keys {
+            values.insert(channelID)
+        }
+        return values
+    }
+
+    private func effectiveMutedGuildsLocked(now: Date = Date()) -> Set<String> {
+        purgeExpiredMutesLocked(now: now)
+        var values = storedMutedGuilds()
+        for guildID in storedMuteEnds(guildMuteEndsKey).keys {
+            values.insert(guildID)
+        }
+        return values
+    }
+
     private func storedMentionChannels() -> Set<String> {
         Set(defaults.stringArray(forKey: mentionChannelsKey) ?? [])
     }
@@ -127,24 +172,29 @@ final class DiscordUnreadStore {
     func mutedChannels() -> Set<String> {
         lock.lock()
         defer { lock.unlock() }
-        return storedMutedChannels()
+        return effectiveMutedChannelsLocked()
     }
 
     func mutedGuilds() -> Set<String> {
         lock.lock()
         defer { lock.unlock() }
-        return storedMutedGuilds()
+        return effectiveMutedGuildsLocked()
     }
 
     func isMuted(channelID: String) -> Bool {
         lock.lock()
         defer { lock.unlock() }
 
-        if storedMutedChannels().contains(channelID) {
+        let now = Date()
+        purgeExpiredMutesLocked(now: now)
+
+        if storedMutedChannels().contains(channelID) ||
+            storedMuteEnds(channelMuteEndsKey)[channelID] != nil {
             return true
         }
         if let guildID = storedChannelGuilds()[channelID] {
-            return storedMutedGuilds().contains(guildID)
+            return storedMutedGuilds().contains(guildID) ||
+                storedMuteEnds(guildMuteEndsKey)[guildID] != nil
         }
         return false
     }
@@ -152,7 +202,10 @@ final class DiscordUnreadStore {
     func isGuildMuted(_ guildID: String) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        return storedMutedGuilds().contains(guildID)
+
+        purgeExpiredMutesLocked()
+        return storedMutedGuilds().contains(guildID) ||
+            storedMuteEnds(guildMuteEndsKey)[guildID] != nil
     }
 
     func setChannelMuted(_ muted: Bool, for channelID: String) {
@@ -160,12 +213,15 @@ final class DiscordUnreadStore {
 
         lock.lock()
         var values = storedMutedChannels()
+        var ends = storedMuteEnds(channelMuteEndsKey)
         if muted {
             values.insert(channelID)
         } else {
             values.remove(channelID)
         }
+        ends.removeValue(forKey: channelID)
         defaults.set(Array(values).sorted(), forKey: mutedChannelsKey)
+        defaults.set(ends, forKey: channelMuteEndsKey)
         lock.unlock()
 
         updateBadge()
@@ -176,15 +232,71 @@ final class DiscordUnreadStore {
 
         lock.lock()
         var values = storedMutedGuilds()
+        var ends = storedMuteEnds(guildMuteEndsKey)
         if muted {
             values.insert(guildID)
         } else {
             values.remove(guildID)
         }
+        ends.removeValue(forKey: guildID)
         defaults.set(Array(values).sorted(), forKey: mutedGuildsKey)
+        defaults.set(ends, forKey: guildMuteEndsKey)
         lock.unlock()
 
         updateBadge()
+    }
+
+    /// Mutes a channel until the given time; when the time passes it is no
+    /// longer muted without any further action.
+    func muteChannel(_ channelID: String, until end: Date) {
+        guard !channelID.isEmpty else { return }
+
+        lock.lock()
+        var values = storedMutedChannels()
+        var ends = storedMuteEnds(channelMuteEndsKey)
+        values.remove(channelID)
+        if end.timeIntervalSinceNow > 0 {
+            ends[channelID] = end.timeIntervalSince1970
+        } else {
+            ends.removeValue(forKey: channelID)
+        }
+        defaults.set(Array(values).sorted(), forKey: mutedChannelsKey)
+        defaults.set(ends, forKey: channelMuteEndsKey)
+        lock.unlock()
+
+        updateBadge()
+    }
+
+    func muteGuild(_ guildID: String, until end: Date) {
+        guard !guildID.isEmpty else { return }
+
+        lock.lock()
+        var values = storedMutedGuilds()
+        var ends = storedMuteEnds(guildMuteEndsKey)
+        values.remove(guildID)
+        if end.timeIntervalSinceNow > 0 {
+            ends[guildID] = end.timeIntervalSince1970
+        } else {
+            ends.removeValue(forKey: guildID)
+        }
+        defaults.set(Array(values).sorted(), forKey: mutedGuildsKey)
+        defaults.set(ends, forKey: guildMuteEndsKey)
+        lock.unlock()
+
+        updateBadge()
+    }
+
+    /// The next moment a timed channel or server mute ends, if any.
+    func nextMuteExpiry() -> Date? {
+        lock.lock()
+        defer { lock.unlock() }
+
+        let now = Date()
+        purgeExpiredMutesLocked(now: now)
+        let channelEnds = Array(storedMuteEnds(channelMuteEndsKey).values)
+        let guildEnds = Array(storedMuteEnds(guildMuteEndsKey).values)
+        guard let earliest = (channelEnds + guildEnds).min() else { return nil }
+        return Date(timeIntervalSince1970: earliest)
     }
 
     @discardableResult
@@ -339,8 +451,8 @@ final class DiscordUnreadStore {
 
         let counts = storedCounts()
         let guilds = storedChannelGuilds()
-        let mutedChannels = storedMutedChannels()
-        let mutedGuilds = storedMutedGuilds()
+        let mutedChannels = effectiveMutedChannelsLocked()
+        let mutedGuilds = effectiveMutedGuildsLocked()
 
         return counts.reduce(0) { result, entry in
             let channelID = entry.key
