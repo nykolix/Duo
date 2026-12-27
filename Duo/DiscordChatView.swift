@@ -38,6 +38,7 @@ struct DiscordChatView: View {
     @State private var jumpError: String?
     @State private var jumpErrorToken = UUID()
     @State private var photoViewerTarget: DiscordPhotoViewerTarget?
+    @State private var linkBrowserTarget: DiscordLinkTarget?
     @State private var profileTarget: DiscordProfileTarget?
     @State private var reactionUsersTarget: DiscordReactionUsersTarget?
     @State private var pinConfirmation: String?
@@ -316,6 +317,9 @@ struct DiscordChatView: View {
                     url: url
                 )
             }
+        }
+        .fullScreenCover(item: $linkBrowserTarget) { target in
+            DiscordInAppBrowserView(url: target.url)
         }
         .onChange(of: photoItem) { _, item in
             guard item != nil else { return }
@@ -805,6 +809,9 @@ struct DiscordChatView: View {
                                 },
                                 onCopyLink: {
                                     copyMessageLink(item.message)
+                                },
+                                onOpenLink: { url in
+                                    linkBrowserTarget = DiscordLinkTarget(url: url)
                                 }
                             )
                             .id(item.message.id)
@@ -2005,6 +2012,7 @@ private struct DiscordMessageRow: View {
     let onQuickReact: (String) -> Void
     let onAddReaction: () -> Void
     let onCopyLink: () -> Void
+    let onOpenLink: (URL) -> Void
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -2075,7 +2083,10 @@ private struct DiscordMessageRow: View {
                 }
 
                 if !message.content.isEmpty {
-                    DiscordMessageText(content: message.content)
+                    DiscordMessageText(
+                        content: message.content,
+                        onOpenLink: onOpenLink
+                    )
                 }
 
                 if let attachments = message.attachments, !attachments.isEmpty {
@@ -2085,6 +2096,24 @@ private struct DiscordMessageRow: View {
                         }
                     }
                     .padding(.top, 3)
+                }
+
+                if let embeds = message.embeds {
+                    let visibleEmbeds = embeds.filter(\.hasContent)
+                    if !visibleEmbeds.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            ForEach(
+                                Array(visibleEmbeds.enumerated()),
+                                id: \.offset
+                            ) { _, embed in
+                                DiscordEmbedCard(
+                                    embed: embed,
+                                    onOpenLink: onOpenLink
+                                )
+                            }
+                        }
+                        .padding(.top, 3)
+                    }
                 }
 
                 if let reactions = message.reactions, !reactions.isEmpty {
@@ -2381,33 +2410,104 @@ private struct DiscordMessageRow: View {
     }
 }
 
-private struct DiscordMessageText: View {
+struct DiscordMessageText: View {
     let content: String
+    let onOpenLink: (URL) -> Void
+    var fontSize: CGFloat = 16
+    var textColor: Color = DiscordTheme.text
 
     var body: some View {
         let processed = Self.process(content)
 
         Group {
-            if let attributed = try? AttributedString(
-                markdown: processed,
-                options: AttributedString.MarkdownParsingOptions(
-                    interpretedSyntax: .inlineOnlyPreservingWhitespace
-                )
-            ) {
+            if let attributed = Self.attributedString(for: processed) {
                 Text(attributed)
             } else {
                 Text(processed)
             }
         }
-        .font(.system(size: 16))
-        .foregroundStyle(DiscordTheme.text)
+        .font(.system(size: fontSize))
+        .foregroundStyle(textColor)
         .tint(DiscordTheme.accent)
         .lineSpacing(3)
         .textSelection(.enabled)
         .fixedSize(horizontal: false, vertical: true)
+        .environment(\.openURL, OpenURLAction { url in
+            let scheme = url.scheme?.lowercased() ?? ""
+            if scheme == "http" || scheme == "https" {
+                onOpenLink(url)
+                return .handled
+            }
+            return .systemAction
+        })
     }
 
     private static func process(_ content: String) -> String {
         content.discordSanitizedText
+    }
+
+    private static func attributedString(for processed: String) -> AttributedString? {
+        guard var attributed = try? AttributedString(
+            markdown: processed,
+            options: AttributedString.MarkdownParsingOptions(
+                interpretedSyntax: .inlineOnlyPreservingWhitespace
+            )
+        ) else {
+            return nil
+        }
+
+        linkifyBareURLs(in: &attributed)
+        return attributed
+    }
+
+    private static func linkifyBareURLs(in attributed: inout AttributedString) {
+        let plain = String(attributed.characters)
+        guard !plain.isEmpty,
+              let detector = try? NSDataDetector(
+                  types: NSTextCheckingResult.CheckingType.link.rawValue
+              ) else {
+            return
+        }
+
+        let fullRange = NSRange(plain.startIndex..., in: plain)
+        let matches = detector.matches(in: plain, options: [], range: fullRange)
+        guard !matches.isEmpty else { return }
+
+        let characters = attributed.characters
+        for match in matches {
+            guard let url = match.url,
+                  let scheme = url.scheme?.lowercased(),
+                  scheme == "http" || scheme == "https",
+                  let stringRange = Range(match.range, in: plain) else {
+                continue
+            }
+
+            let startOffset = plain.distance(
+                from: plain.startIndex,
+                to: stringRange.lowerBound
+            )
+            let endOffset = plain.distance(
+                from: plain.startIndex,
+                to: stringRange.upperBound
+            )
+            guard endOffset > startOffset,
+                  let start = characters.index(
+                      characters.startIndex,
+                      offsetBy: startOffset,
+                      limitedBy: characters.endIndex
+                  ),
+                  let end = characters.index(
+                      characters.startIndex,
+                      offsetBy: endOffset,
+                      limitedBy: characters.endIndex
+                  ) else {
+                continue
+            }
+
+            let range = start..<end
+            if attributed[range].link == nil {
+                attributed[range].link = url
+            }
+        }
     }
 }

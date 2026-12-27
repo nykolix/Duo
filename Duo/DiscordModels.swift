@@ -498,6 +498,82 @@ struct DiscordMessagePreview: Codable, Hashable {
     }
 }
 
+struct DiscordEmbedMedia: Codable, Hashable {
+    let url: String?
+    let proxyUrl: String?
+    let width: Int?
+    let height: Int?
+
+    private enum CodingKeys: String, CodingKey {
+        case url
+        case proxyUrl = "proxy_url"
+        case width
+        case height
+    }
+
+    var imageURL: URL? {
+        guard let url, let parsed = URL(string: url) else { return nil }
+        let scheme = parsed.scheme?.lowercased() ?? ""
+        guard scheme == "http" || scheme == "https" else { return nil }
+        return parsed
+    }
+}
+
+struct DiscordEmbedProvider: Codable, Hashable {
+    let name: String?
+    let url: String?
+}
+
+struct DiscordEmbed: Codable, Hashable {
+    let title: String?
+    let type: String?
+    let description: String?
+    let url: String?
+    let color: Int?
+    let provider: DiscordEmbedProvider?
+    let thumbnail: DiscordEmbedMedia?
+    let image: DiscordEmbedMedia?
+
+    var linkURL: URL? {
+        guard let url, let parsed = URL(string: url) else { return nil }
+        let scheme = parsed.scheme?.lowercased() ?? ""
+        guard scheme == "http" || scheme == "https" else { return nil }
+        return parsed
+    }
+
+    var siteName: String? {
+        if let name = provider?.name?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+           !name.isEmpty {
+            return name
+        }
+        guard let host = linkURL?.host, !host.isEmpty else { return nil }
+        if host.lowercased().hasPrefix("www.") {
+            return String(host.dropFirst(4))
+        }
+        return host
+    }
+
+    var accentColor: UInt32? {
+        guard let color, color > 0, color <= 0xFFFFFF else { return nil }
+        return UInt32(color)
+    }
+
+    var hasContent: Bool {
+        let trimmedTitle = title?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let trimmedDescription = description?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !trimmedTitle.isEmpty || !trimmedDescription.isEmpty {
+            return true
+        }
+        if siteName != nil || linkURL != nil {
+            return true
+        }
+        return image?.imageURL != nil || thumbnail?.imageURL != nil
+    }
+}
+
 struct DiscordMessage: Codable, Identifiable, Hashable {
     let id: String
     let channelId: String
@@ -506,6 +582,7 @@ struct DiscordMessage: Codable, Identifiable, Hashable {
     let author: DiscordUser
     var reactions: [DiscordReaction]?
     let attachments: [DiscordAttachment]?
+    var embeds: [DiscordEmbed]?
     let messageReference: DiscordMessageReference?
     let referencedMessage: DiscordMessagePreview?
     var pinned: Bool?
@@ -518,6 +595,7 @@ struct DiscordMessage: Codable, Identifiable, Hashable {
         case author
         case reactions
         case attachments
+        case embeds
         case messageReference = "message_reference"
         case referencedMessage = "referenced_message"
         case pinned
@@ -570,6 +648,7 @@ struct DiscordMessagePatch: Codable {
     let author: DiscordUser?
     let reactions: [DiscordReaction]?
     let attachments: [DiscordAttachment]?
+    let embeds: [DiscordEmbed]?
     let messageReference: DiscordMessageReference?
     let referencedMessage: DiscordMessagePreview?
     let pinned: Bool?
@@ -582,6 +661,7 @@ struct DiscordMessagePatch: Codable {
         case author
         case reactions
         case attachments
+        case embeds
         case messageReference = "message_reference"
         case referencedMessage = "referenced_message"
         case pinned
@@ -598,6 +678,7 @@ extension DiscordMessage {
             author: patch.author ?? author,
             reactions: patch.reactions ?? reactions,
             attachments: patch.attachments ?? attachments,
+            embeds: patch.embeds ?? embeds,
             messageReference: patch.messageReference ?? messageReference,
             referencedMessage: patch.referencedMessage ?? referencedMessage,
             pinned: patch.pinned ?? pinned

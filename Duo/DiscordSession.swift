@@ -2305,6 +2305,9 @@ final class DiscordSession: ObservableObject {
             if updated.pinned == nil {
                 updated.pinned = current[index].pinned
             }
+            if updated.embeds == nil {
+                updated.embeds = current[index].embeds
+            }
 
             current[index] = updated
             messagesByChannel[channelID] = current
@@ -2322,6 +2325,9 @@ final class DiscordSession: ObservableObject {
             }
             if updated.pinned == nil {
                 updated.pinned = preview.pinned
+            }
+            if updated.embeds == nil {
+                updated.embeds = preview.embeds
             }
             dmPreviews[channelID] = updated
         }

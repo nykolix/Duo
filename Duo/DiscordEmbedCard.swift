@@ -1,0 +1,196 @@
+import SwiftUI
+
+/// A compact card for a Discord embed or link preview under a message.
+struct DiscordEmbedCard: View {
+    let embed: DiscordEmbed
+    let onOpenLink: (URL) -> Void
+
+    private var accentColor: Color {
+        if let value = embed.accentColor {
+            return Color(hex: value)
+        }
+        return DiscordTheme.subtle
+    }
+
+    private var title: String? {
+        let trimmed = embed.title?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    private var descriptionText: String? {
+        let trimmed = embed.description?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    private var thumbnailURL: URL? {
+        embed.thumbnail?.imageURL
+    }
+
+    private var imageURL: URL? {
+        embed.image?.imageURL
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Rectangle()
+                .fill(accentColor)
+                .frame(width: 4)
+
+            VStack(alignment: .leading, spacing: 6) {
+                if let siteName = embed.siteName {
+                    siteNameView(siteName)
+                }
+
+                if let title {
+                    titleView(title)
+                }
+
+                if descriptionText != nil || thumbnailURL != nil {
+                    HStack(alignment: .top, spacing: 10) {
+                        if let descriptionText {
+                            DiscordMessageText(
+                                content: descriptionText,
+                                onOpenLink: onOpenLink,
+                                fontSize: 14,
+                                textColor: DiscordTheme.muted
+                            )
+                        }
+
+                        if let thumbnailURL {
+                            mediaView(
+                                url: thumbnailURL,
+                                width: 64,
+                                height: 64,
+                                fullWidth: false
+                            )
+                        }
+                    }
+                }
+
+                if let imageURL {
+                    mediaView(
+                        url: imageURL,
+                        width: 260,
+                        height: 170,
+                        fullWidth: true
+                    )
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .background(DiscordTheme.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(DiscordTheme.divider, lineWidth: 1)
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder
+    private func siteNameView(_ siteName: String) -> some View {
+        if let url = embed.linkURL {
+            Button {
+                onOpenLink(url)
+            } label: {
+                Text(siteName)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(DiscordTheme.muted)
+                    .lineLimit(1)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Open \(siteName)")
+        } else {
+            Text(siteName)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(DiscordTheme.muted)
+                .lineLimit(1)
+        }
+    }
+
+    @ViewBuilder
+    private func titleView(_ title: String) -> some View {
+        if let url = embed.linkURL {
+            Button {
+                onOpenLink(url)
+            } label: {
+                Text(title)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(DiscordTheme.text)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Open \(title)")
+        } else {
+            Text(title)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(DiscordTheme.text)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    @ViewBuilder
+    private func mediaView(
+        url: URL,
+        width: CGFloat,
+        height: CGFloat,
+        fullWidth: Bool
+    ) -> some View {
+        let content = AsyncImage(url: url) { phase in
+            switch phase {
+            case .success(let image):
+                if fullWidth {
+                    image
+                        .resizable()
+                        .scaledToFit()
+                        .frame(maxWidth: width, maxHeight: height, alignment: .leading)
+                } else {
+                    image
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: width, height: height)
+                        .clipped()
+                }
+            case .empty:
+                ZStack {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(DiscordTheme.input)
+
+                    ProgressView()
+                        .tint(DiscordTheme.accent)
+                }
+                .frame(width: width, height: height)
+            case .failure:
+                ZStack {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(DiscordTheme.input)
+
+                    Image(systemName: "photo")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(DiscordTheme.subtle)
+                }
+                .frame(width: width, height: height)
+            @unknown default:
+                EmptyView()
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+
+        if let linkURL = embed.linkURL {
+            Button {
+                onOpenLink(linkURL)
+            } label: {
+                content
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(fullWidth ? "Open image link" : "Open thumbnail link")
+        } else {
+            content
+        }
+    }
+}
