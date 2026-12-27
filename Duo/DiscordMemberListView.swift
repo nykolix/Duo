@@ -12,16 +12,43 @@ struct DiscordMemberListView: View {
     @State private var isLoading = true
     @State private var errorMessage: String?
     @State private var selectedMember: DiscordGuildMember?
+    @State private var selectedRoleID: String?
 
     private var searchQuery: String {
         query.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    private var selectableRoles: [DiscordRole] {
+        roles.values
+            .filter { $0.id != guildID }
+            .sorted { lhs, rhs in
+                let lhsPosition = lhs.position ?? 0
+                let rhsPosition = rhs.position ?? 0
+                if lhsPosition != rhsPosition {
+                    return lhsPosition > rhsPosition
+                }
+                return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+            }
+    }
+
+    private var selectedRoleName: String? {
+        guard let selectedRoleID else { return nil }
+        return roles[selectedRoleID]?.name
+    }
+
     private var filteredMembers: [DiscordGuildMember] {
-        guard !searchQuery.isEmpty else { return members }
+        var result = members
+
+        if let selectedRoleID {
+            result = result.filter { member in
+                (member.roles ?? []).contains(selectedRoleID)
+            }
+        }
+
+        guard !searchQuery.isEmpty else { return result }
 
         let text = searchQuery
-        return members.filter { member in
+        return result.filter { member in
             member.displayName.range(
                 of: text,
                 options: [.caseInsensitive, .diacriticInsensitive]
@@ -32,12 +59,30 @@ struct DiscordMemberListView: View {
         }
     }
 
+    private var emptyResultsMessage: String {
+        if let selectedRoleID {
+            let name = roles[selectedRoleID]?.name ?? "that role"
+            if !searchQuery.isEmpty {
+                return "No members with “\(name)” match “\(searchQuery)”."
+            }
+            return "No members have the role “\(name)”."
+        }
+        return "No members match “\(searchQuery)”."
+    }
+
     var body: some View {
         NavigationStack {
             ZStack {
                 DiscordTheme.sidebar.ignoresSafeArea()
 
-                content
+                VStack(spacing: 0) {
+                    if !selectableRoles.isEmpty {
+                        roleFilterBar
+                    }
+
+                    content
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             }
             .navigationTitle("Members")
             .navigationBarTitleDisplayMode(.inline)
@@ -106,11 +151,11 @@ struct DiscordMemberListView: View {
                 .foregroundStyle(DiscordTheme.muted)
         } else if filteredMembers.isEmpty {
             VStack(spacing: 8) {
-                Image(systemName: "magnifyingglass")
+                Image(systemName: selectedRoleID != nil ? "person.2" : "magnifyingglass")
                     .font(.title3)
                     .foregroundStyle(DiscordTheme.subtle)
 
-                Text("No members match “\(searchQuery)”.")
+                Text(emptyResultsMessage)
                     .font(.subheadline)
                     .foregroundStyle(DiscordTheme.muted)
                     .multilineTextAlignment(.center)
@@ -137,6 +182,75 @@ struct DiscordMemberListView: View {
             .scrollContentBackground(.hidden)
             .background(DiscordTheme.sidebar)
         }
+    }
+
+    private var roleFilterBar: some View {
+        HStack(spacing: 8) {
+            Menu {
+                Button {
+                    selectedRoleID = nil
+                } label: {
+                    Label(
+                        "All Members",
+                        systemImage: selectedRoleID == nil ? "checkmark" : "person.2"
+                    )
+                }
+
+                Divider()
+
+                ForEach(selectableRoles) { role in
+                    Button {
+                        selectedRoleID = role.id
+                    } label: {
+                        Label(
+                            role.name,
+                            systemImage: selectedRoleID == role.id ? "checkmark" : "circle"
+                        )
+                    }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "line.3.horizontal.decrease.circle")
+                        .font(.system(size: 14, weight: .semibold))
+
+                    Text(selectedRoleName ?? "All Roles")
+                        .font(.system(size: 14, weight: .semibold))
+                        .lineLimit(1)
+
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 10, weight: .bold))
+                }
+                .foregroundStyle(DiscordTheme.text)
+                .padding(.horizontal, 12)
+                .frame(height: 36)
+                .background(
+                    DiscordTheme.surface,
+                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                )
+                .overlay {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .stroke(DiscordTheme.divider, lineWidth: 1)
+                }
+            }
+            .accessibilityLabel("Filter by role")
+            .accessibilityValue(selectedRoleName ?? "All roles")
+
+            if selectedRoleID != nil {
+                Button {
+                    selectedRoleID = nil
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 18))
+                        .foregroundStyle(DiscordTheme.subtle)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear role filter")
+            }
+
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
     }
 
     private func roles(for member: DiscordGuildMember) -> [DiscordRole] {
