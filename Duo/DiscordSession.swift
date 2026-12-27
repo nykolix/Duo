@@ -180,7 +180,7 @@ final class DiscordSession: ObservableObject {
         mutedGuildIDs = DiscordUnreadStore.shared.mutedGuilds()
     }
 
-    func restoreIfNeeded(connectGateway: Bool = true) async {
+    func restoreIfNeeded() async {
         guard !hasRestored else { return }
         hasRestored = true
 
@@ -190,10 +190,10 @@ final class DiscordSession: ObservableObject {
             return
         }
 
-        _ = await connect(token: token, connectGateway: connectGateway)
+        _ = await connect(token: token)
     }
 
-    func connect(token: String, connectGateway: Bool = true) async -> Bool {
+    func connect(token: String) async -> Bool {
         let trimmed = DiscordConfig.normalizedToken(token)
         guard !trimmed.isEmpty else {
             errorMessage = "Paste a Discord user token."
@@ -292,11 +292,9 @@ final class DiscordSession: ObservableObject {
         loadDMPreviewsSoon()
         await refreshPresenceStatus()
 
-        if connectGateway {
-            Task { @MainActor [weak self] in
-                await Task.yield()
-                self?.startLiveGatewayIfNeeded()
-            }
+        Task { @MainActor [weak self] in
+            await Task.yield()
+            self?.startLiveGatewayIfNeeded()
         }
 
         return true
