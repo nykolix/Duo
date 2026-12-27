@@ -1001,7 +1001,7 @@ private struct DiscordGuildSidebarView: View {
                             emptyLabel(trimmedQuery.isEmpty ? "Search channels" : "No channels found.")
                         } else {
                             ForEach(searchResults) { entry in
-                                channelRow(entry)
+                                channelRow(entry, showsThreads: false)
                             }
                         }
                     } else if session.guildSections.isEmpty {
@@ -1400,71 +1400,86 @@ private struct DiscordGuildSidebarView: View {
     }
 
     @ViewBuilder
-    private func channelRow(_ entry: DiscordChannelEntry) -> some View {
+    private func channelRow(
+        _ entry: DiscordChannelEntry,
+        showsThreads: Bool = true
+    ) -> some View {
         if entry.isText {
-            NavigationLink(value: entry.conversation) {
-                DiscordChannelRowContent(
-                    entry: entry,
-                    unread: session.unreadCount(for: entry.conversation.id),
-                    hasUnreadMention: session.hasUnreadMention(
-                        for: entry.conversation.id
-                    ),
-                    isMuted: session.isChannelMuted(entry.conversation.id)
-                )
-            }
-            .buttonStyle(.plain)
-            .contextMenu {
-                Button {
-                    session.markConversationAsRead(entry.conversation)
-                } label: {
-                    Label("Mark as Read", systemImage: "checkmark.circle")
-                }
-
-                Button {
-                    pinnedStore.toggle(entry.conversation.id)
-                } label: {
-                    Label(
-                        pinnedStore.isPinned(entry.conversation.id)
-                            ? "Unpin"
-                            : "Pin to Top",
-                        systemImage: pinnedStore.isPinned(entry.conversation.id)
-                            ? "pin.slash"
-                            : "pin"
+            VStack(alignment: .leading, spacing: 0) {
+                NavigationLink(value: entry.conversation) {
+                    DiscordChannelRowContent(
+                        entry: entry,
+                        unread: session.unreadCount(for: entry.conversation.id),
+                        hasUnreadMention: session.hasUnreadMention(
+                            for: entry.conversation.id
+                        ),
+                        isMuted: session.isChannelMuted(entry.conversation.id)
                     )
                 }
+                .buttonStyle(.plain)
+                .contextMenu {
+                    Button {
+                        session.markConversationAsRead(entry.conversation)
+                    } label: {
+                        Label("Mark as Read", systemImage: "checkmark.circle")
+                    }
 
-                Button {
-                    session.setChannelMuted(
-                        !session.isChannelMuted(entry.conversation.id),
-                        for: entry.conversation.id
-                    )
-                } label: {
-                    Label(
-                        session.isChannelMuted(entry.conversation.id)
-                            ? "Unmute Channel"
-                            : "Mute Channel",
-                        systemImage: session.isChannelMuted(entry.conversation.id)
-                            ? "bell.fill"
-                            : "bell.slash.fill"
-                    )
+                    Button {
+                        pinnedStore.toggle(entry.conversation.id)
+                    } label: {
+                        Label(
+                            pinnedStore.isPinned(entry.conversation.id)
+                                ? "Unpin"
+                                : "Pin to Top",
+                            systemImage: pinnedStore.isPinned(entry.conversation.id)
+                                ? "pin.slash"
+                                : "pin"
+                        )
+                    }
+
+                    Button {
+                        session.setChannelMuted(
+                            !session.isChannelMuted(entry.conversation.id),
+                            for: entry.conversation.id
+                        )
+                    } label: {
+                        Label(
+                            session.isChannelMuted(entry.conversation.id)
+                                ? "Unmute Channel"
+                                : "Mute Channel",
+                            systemImage: session.isChannelMuted(entry.conversation.id)
+                                ? "bell.fill"
+                                : "bell.slash.fill"
+                        )
+                    }
+
+                    Button {
+                        session.muteChannel(entry.conversation.id, for: 60 * 60)
+                    } label: {
+                        Label("Mute for 1 Hour", systemImage: "clock")
+                    }
+
+                    Button {
+                        session.muteChannel(entry.conversation.id, for: 8 * 60 * 60)
+                    } label: {
+                        Label("Mute for 8 Hours", systemImage: "clock")
+                    }
+
+                    Button {
+                        session.muteChannel(entry.conversation.id, for: 24 * 60 * 60)
+                    } label: {
+                        Label("Mute for 24 Hours", systemImage: "clock")
+                    }
                 }
 
-                Button {
-                    session.muteChannel(entry.conversation.id, for: 60 * 60)
-                } label: {
-                    Label("Mute for 1 Hour", systemImage: "clock")
-                }
+                if showsThreads {
+                    let threads = session.activeThreadsByParent[
+                        entry.conversation.id
+                    ] ?? []
 
-                Button {
-                    session.muteChannel(entry.conversation.id, for: 8 * 60 * 60)
-                } label: {
-                    Label("Mute for 8 Hours", systemImage: "clock")
-                }
-
-                Button {
-                    session.muteChannel(entry.conversation.id, for: 24 * 60 * 60)
-                } label: {
-                    Label("Mute for 24 Hours", systemImage: "clock")
+                    ForEach(threads) { thread in
+                        threadRow(thread)
+                    }
                 }
             }
         } else {
@@ -1507,6 +1522,45 @@ private struct DiscordGuildSidebarView: View {
                 }
             }
         }
+    }
+
+    private func threadRow(_ thread: DiscordChannel) -> some View {
+        let conversation = DiscordConversation(
+            thread: thread,
+            fallbackGuildID: guild.id
+        )
+        let trimmedName = thread.name?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let name = trimmedName.isEmpty ? "Thread" : trimmedName
+        let replyCount = thread.messageCount ?? 0
+        let replyLabel = replyCount == 1 ? "1 reply" : "\(replyCount) replies"
+
+        return NavigationLink(value: conversation) {
+            HStack(spacing: 6) {
+                Image(systemName: DiscordConversation.threadSymbol)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(DiscordTheme.subtle)
+                    .frame(width: 18)
+
+                Text(name)
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(DiscordTheme.text.opacity(0.88))
+                    .lineLimit(1)
+
+                Spacer(minLength: 0)
+
+                Text("\(replyCount)")
+                    .font(.system(size: 12, weight: .medium).monospacedDigit())
+                    .foregroundStyle(DiscordTheme.subtle)
+                    .lineLimit(1)
+            }
+            .padding(.leading, 22)
+            .padding(.trailing, 10)
+            .padding(.vertical, 5)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(name), \(replyLabel)")
     }
 }
 

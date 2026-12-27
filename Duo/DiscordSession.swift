@@ -102,6 +102,7 @@ final class DiscordSession: ObservableObject {
     @Published private(set) var guilds: [DiscordGuild] = []
     @Published private(set) var dmConversations: [DiscordConversation] = []
     @Published private(set) var guildSections: [DiscordChannelSection] = []
+    @Published private(set) var activeThreadsByParent: [String: [DiscordChannel]] = [:]
     @Published private(set) var selectedGuildID: String?
     @Published private(set) var messagesByChannel: [String: [DiscordMessage]] = [:]
     @Published private(set) var loadingMessageIDs: Set<String> = []
@@ -435,6 +436,7 @@ final class DiscordSession: ObservableObject {
             }
         self.selectedGuildID = nil
         self.guildSections = []
+        self.activeThreadsByParent = [:]
         self.loadedGuildSectionsCache = [:]
         self.messagesByChannel = [:]
         self.loadingMessageIDs = []
@@ -571,6 +573,7 @@ final class DiscordSession: ObservableObject {
         guilds = []
         dmConversations = []
         guildSections = []
+        activeThreadsByParent = [:]
         loadedGuildSectionsCache = [:]
         selectedGuildID = nil
         messagesByChannel = [:]
@@ -669,6 +672,7 @@ final class DiscordSession: ObservableObject {
         guard id != selectedGuildID else { return }
         selectedGuildID = id
         guildSections = id.flatMap { loadedGuildSectionsCache[$0] } ?? []
+        activeThreadsByParent = [:]
         channelError = nil
         isLoadingChannels = false
         messagesLoadedAt = [:]
@@ -687,7 +691,11 @@ final class DiscordSession: ObservableObject {
         }
 
         do {
-            let channels = try await client.guildChannels(guildID: id)
+            async let channelsRequest = client.guildChannels(guildID: id)
+            async let threadsRequest = client.activeGuildThreads(guildID: id)
+
+            let channels = try await channelsRequest
+            let threads = try? await threadsRequest
             guard selectedGuildID == id, generation == connectGeneration else {
                 return
             }
@@ -705,6 +713,7 @@ final class DiscordSession: ObservableObject {
 
             guildSections = Self.makeSections(from: channels)
             loadedGuildSectionsCache[id] = guildSections
+            activeThreadsByParent = Self.threadsByParent(threads ?? [])
             refreshUnreadSnapshot()
         } catch is CancellationError {
             return
@@ -1517,12 +1526,36 @@ final class DiscordSession: ObservableObject {
             throw DiscordSessionError.notConnected
         }
 
-        return threads
-            .filter { $0.parentId == parentChannelID }
-            .sorted { lhs, rhs in
+        let grouped = Self.threadsByParent(threads)
+        if selectedGuildID == guildID {
+            activeThreadsByParent = grouped
+        }
+        return grouped[parentChannelID] ?? []
+    }
+
+    private static func threadsByParent(
+        _ threads: [DiscordChannel]
+    ) -> [String: [DiscordChannel]] {
+        var grouped: [String: [DiscordChannel]] = [:]
+
+        for thread in threads {
+            guard let parentID = thread.parentId, !parentID.isEmpty else {
+                continue
+            }
+            if thread.threadMetadata?.archived == true {
+                continue
+            }
+            grouped[parentID, default: []].append(thread)
+        }
+
+        for parentID in Array(grouped.keys) {
+            grouped[parentID] = grouped[parentID]?.sorted { lhs, rhs in
                 DiscordSnowflake.sortKey(lhs.lastMessageId ?? lhs.id) >
                     DiscordSnowflake.sortKey(rhs.lastMessageId ?? rhs.id)
             }
+        }
+
+        return grouped
     }
 
     /// The presence last shared by the Gateway for a user, when known.
