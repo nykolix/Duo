@@ -83,6 +83,11 @@ enum DiscordPresenceStatus: String, CaseIterable, Identifiable {
     }
 }
 
+struct DiscordUserPresence: Equatable {
+    let status: DiscordPresenceStatus
+    let statusText: String?
+}
+
 struct DiscordPresenceActivity: Equatable {
     let name: String
     let details: String?
@@ -601,6 +606,7 @@ struct DiscordConversation: Identifiable, Hashable {
     let guildID: String?
     let lastMessageID: String?
     let primaryTag: String?
+    let recipientID: String?
 
     init?(dm: DiscordDMChannel) {
         guard dm.type == 1 || dm.type == 3 else { return nil }
@@ -618,6 +624,7 @@ struct DiscordConversation: Identifiable, Hashable {
             self.avatarURL = recipient?.avatarURL
             self.symbol = nil
             self.primaryTag = recipient?.primaryGuild?.displayTag
+            self.recipientID = recipient?.id
         } else {
             let groupName = dm.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let names = recipients.map(\.displayName).joined(separator: ", ")
@@ -633,6 +640,7 @@ struct DiscordConversation: Identifiable, Hashable {
             }
             self.symbol = "person.2.fill"
             self.primaryTag = nil
+            self.recipientID = nil
         }
     }
 
@@ -646,6 +654,7 @@ struct DiscordConversation: Identifiable, Hashable {
         self.guildID = channel.guildId
         self.lastMessageID = channel.lastMessageId
         self.primaryTag = nil
+        self.recipientID = nil
     }
 
     static let threadSymbol = "arrow.triangle.branch"
@@ -662,6 +671,7 @@ struct DiscordConversation: Identifiable, Hashable {
         self.guildID = thread.guildId ?? fallbackGuildID
         self.lastMessageID = thread.lastMessageId
         self.primaryTag = nil
+        self.recipientID = nil
     }
 
     var isThread: Bool {
@@ -678,6 +688,7 @@ struct DiscordConversation: Identifiable, Hashable {
         self.guildID = guildID
         self.lastMessageID = nil
         self.primaryTag = nil
+        self.recipientID = nil
     }
 
     init(id: String, title: String, kind: Kind, guildID: String?) {
@@ -694,6 +705,7 @@ struct DiscordConversation: Identifiable, Hashable {
         self.guildID = guildID
         self.lastMessageID = nil
         self.primaryTag = nil
+        self.recipientID = nil
     }
 
     init(directMessageID: String, recipient: DiscordUser) {
@@ -706,6 +718,7 @@ struct DiscordConversation: Identifiable, Hashable {
         self.guildID = nil
         self.lastMessageID = nil
         self.primaryTag = recipient.primaryGuild?.displayTag
+        self.recipientID = recipient.id
     }
 }
 

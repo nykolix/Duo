@@ -21,6 +21,7 @@ final class DiscordGatewayClient {
     private var connectStartedAt: Date?
     private var lastReceiveAt = Date()
     private var connectionPhase = "none"
+    private var presenceSubscriptions: [String: Set<String>] = [:]
 
     private(set) var isReady = false
     var onMessageCreate: ((DiscordMessage) -> Void)?
@@ -33,6 +34,7 @@ final class DiscordGatewayClient {
     var onGuildCreate: (([String: Any]) -> Void)?
     var onReady: (() -> Void)?
     var onReadyData: (([String: Any]) -> Void)?
+    var onReadySupplemental: (([String: Any]) -> Void)?
     var onAuthToken: ((String) -> Void)?
     var onTokenRejected: (() -> Void)?
     var onConnectionStateChange: ((Bool) -> Void)?
@@ -282,9 +284,15 @@ final class DiscordGatewayClient {
             connectionTimeoutTask = nil
             connectionPhase = "ready"
             setReady(true)
+            resendPresenceSubscriptions()
             onStatusChange?("Ready")
             onReadyData?(ready)
             onReady?()
+
+        case "READY_SUPPLEMENTAL":
+            if let data = data as? [String: Any] {
+                onReadySupplemental?(data)
+            }
 
         case "RESUMED":
             reconnectAttempt = 0
@@ -504,6 +512,54 @@ final class DiscordGatewayClient {
     @discardableResult
     func updatePresence(activity: [String: Any]?, status: String) -> Bool {
         updatePresence(activities: activity.map { [$0] } ?? [], status: status)
+    }
+
+    /// Asks Discord to send presence and activity updates for specific
+    /// members of a guild, merging them with the ones already subscribed to.
+    func subscribeToPresence(guildID: String, userIDs: [String]) {
+        guard !guildID.isEmpty else { return }
+
+        var members = presenceSubscriptions[guildID] ?? []
+        for id in userIDs where !id.isEmpty {
+            if members.count >= 4_096, !members.contains(id) { continue }
+            members.insert(id)
+        }
+
+        guard !members.isEmpty ||
+            presenceSubscriptions[guildID] != nil else {
+            return
+        }
+        presenceSubscriptions[guildID] = members
+
+        guard socket != nil, isReady else { return }
+        sendPresenceSubscription(guildID: guildID, members: Array(members))
+    }
+
+    private func resendPresenceSubscriptions() {
+        for (guildID, members) in presenceSubscriptions where !members.isEmpty {
+            sendPresenceSubscription(guildID: guildID, members: Array(members))
+        }
+    }
+
+    private func sendPresenceSubscription(
+        guildID: String,
+        members: [String]
+    ) {
+        let payload: [String: Any] = [
+            "op": 14,
+            "d": [
+                "guild_id": guildID,
+                "typing": true,
+                "activities": true,
+                "threads": true,
+                "members": members,
+                "channels": [String: Any]()
+            ]
+        ]
+
+        Task { [weak self] in
+            await self?.sendPayload(payload)
+        }
     }
 
     @discardableResult

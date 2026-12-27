@@ -79,6 +79,10 @@ struct DiscordMemberProfileSheet: View {
         return joinedDate.formatted(.dateTime.year().month(.wide).day())
     }
 
+    private var presence: DiscordUserPresence? {
+        session.presence(for: displayUser.id)
+    }
+
     private var badges: [DiscordProfileBadge] {
         var result: [DiscordProfileBadge] = []
         let flags = displayUser.publicFlags ?? 0
@@ -242,6 +246,12 @@ struct DiscordMemberProfileSheet: View {
             )
         }
         .task {
+            if let guildID {
+                session.subscribeToPresence(
+                    guildID: guildID,
+                    userIDs: [user.id]
+                )
+            }
             await loadProfile()
         }
         .task {
@@ -274,7 +284,8 @@ struct DiscordMemberProfileSheet: View {
             DiscordAvatar(
                 url: displayUser.avatarURL,
                 name: displayName,
-                size: 84
+                size: 84,
+                status: presence?.status ?? .offline
             )
         }
         .buttonStyle(.plain)
@@ -293,7 +304,7 @@ struct DiscordMemberProfileSheet: View {
                         )
 
                     avatarButton
-                        .overlay {
+                        .background {
                             Circle()
                                 .stroke(DiscordTheme.sidebar, lineWidth: 4)
                         }
@@ -314,6 +325,28 @@ struct DiscordMemberProfileSheet: View {
                 .font(.system(size: 14))
                 .foregroundStyle(DiscordTheme.muted)
                 .lineLimit(1)
+
+            if let statusText = presence?.statusText, !statusText.isEmpty {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill((presence?.status ?? .offline).color)
+                        .frame(width: 8, height: 8)
+
+                    Text(statusText)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(DiscordTheme.text)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(
+                    DiscordTheme.surface,
+                    in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                )
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(statusText)
+            }
 
             if let tag = displayUser.primaryGuild?.displayTag {
                 DiscordTagBadge(tag: tag)

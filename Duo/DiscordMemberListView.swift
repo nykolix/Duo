@@ -169,7 +169,8 @@ struct DiscordMemberListView: View {
                     } label: {
                         DiscordMemberListRow(
                             member: member,
-                            roles: roles(for: member)
+                            roles: roles(for: member),
+                            presence: session.presence(for: member.user.id)
                         )
                         .contentShape(Rectangle())
                     }
@@ -308,6 +309,10 @@ struct DiscordMemberListView: View {
                 lhs.displayName.localizedCaseInsensitiveCompare(rhs.displayName)
                     == .orderedAscending
             }
+            session.subscribeToPresence(
+                guildID: guildID,
+                userIDs: members.map(\.user.id)
+            )
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -319,13 +324,15 @@ struct DiscordMemberListView: View {
 private struct DiscordMemberListRow: View {
     let member: DiscordGuildMember
     let roles: [DiscordRole]
+    let presence: DiscordUserPresence?
 
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
             DiscordAvatar(
                 url: member.user.avatarURL,
                 name: member.displayName,
-                size: 38
+                size: 38,
+                status: presence?.status ?? .offline
             )
 
             VStack(alignment: .leading, spacing: 3) {
@@ -338,6 +345,13 @@ private struct DiscordMemberListRow: View {
                     .font(.system(size: 12))
                     .foregroundStyle(DiscordTheme.subtle)
                     .lineLimit(1)
+
+                if let statusText = presence?.statusText, !statusText.isEmpty {
+                    Text(statusText)
+                        .font(.system(size: 12))
+                        .foregroundStyle(DiscordTheme.muted)
+                        .lineLimit(1)
+                }
 
                 if !roles.isEmpty {
                     HStack(spacing: 4) {

@@ -722,6 +722,18 @@ private struct DiscordDMRow: View {
         return DiscordTimestamp.relativeShort(preview.timestamp)
     }
 
+    private var presence: DiscordUserPresence? {
+        session.presence(for: conversation)
+    }
+
+    private var avatarStatus: DiscordPresenceStatus? {
+        guard conversation.kind == .directMessage,
+              conversation.recipientID != nil else {
+            return nil
+        }
+        return presence?.status ?? .offline
+    }
+
     var body: some View {
         HStack(spacing: 10) {
             HStack(spacing: 4) {
@@ -740,7 +752,8 @@ private struct DiscordDMRow: View {
             DiscordAvatar(
                 url: conversation.avatarURL,
                 name: conversation.title,
-                size: 40
+                size: 40,
+                status: avatarStatus
             )
 
             VStack(alignment: .leading, spacing: 2) {
@@ -772,6 +785,13 @@ private struct DiscordDMRow: View {
                                     : DiscordTheme.subtle
                             )
                     }
+                }
+
+                if let statusText = presence?.statusText, !statusText.isEmpty {
+                    Text(statusText)
+                        .font(.system(size: 13))
+                        .foregroundStyle(DiscordTheme.muted)
+                        .lineLimit(1)
                 }
 
                 if !previewText.isEmpty {
@@ -1577,6 +1597,11 @@ struct DiscordAvatar: View {
     let url: URL?
     let name: String
     let size: CGFloat
+    var status: DiscordPresenceStatus? = nil
+
+    private var statusDotSize: CGFloat {
+        min(max(10, size * 0.3), 26)
+    }
 
     var body: some View {
         ZStack {
@@ -1597,6 +1622,20 @@ struct DiscordAvatar: View {
         .frame(width: size, height: size)
         .clipShape(Circle())
         .background(Circle().fill(DiscordTheme.input))
+        .overlay(alignment: .bottomTrailing) {
+            if let status {
+                ZStack {
+                    Circle()
+                        .fill(DiscordTheme.sidebar)
+
+                    Circle()
+                        .fill(status.color)
+                        .padding(max(1.5, statusDotSize * 0.14))
+                }
+                .frame(width: statusDotSize, height: statusDotSize)
+                .accessibilityLabel(status.label)
+            }
+        }
     }
 
     private var fallback: some View {
@@ -2702,7 +2741,7 @@ private struct DiscordProfileActivityCard: View {
     }
 }
 
-private extension DiscordPresenceStatus {
+extension DiscordPresenceStatus {
     var color: Color {
         switch self {
         case .online:

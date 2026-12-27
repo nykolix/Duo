@@ -78,5 +78,6 @@ extension DiscordConversation {
         self.guildID = route.guildID
         self.lastMessageID = route.messageID
         self.primaryTag = nil
+        self.recipientID = nil
     }
 }

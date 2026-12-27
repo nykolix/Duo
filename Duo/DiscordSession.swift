@@ -130,6 +130,7 @@ final class DiscordSession: ObservableObject {
     @Published private(set) var presenceStatus: DiscordPresenceStatus = .online
     @Published private(set) var platformIndicator: DiscordPlatformIndicator = DiscordPlatformIndicator.current
     @Published private(set) var presenceActivity: DiscordPresenceActivity?
+    @Published private(set) var presences: [String: DiscordUserPresence] = [:]
     @Published private(set) var customStatus: DiscordCustomStatus? = DiscordCustomStatusStore.load()
     @Published private(set) var gatewayReady = false
     @Published private(set) var gatewayStatus = "Not started"
@@ -376,6 +377,7 @@ final class DiscordSession: ObservableObject {
         self.hasChosenStatus = false
         self.gatewayReady = false
         self.presenceActivity = nil
+        self.presences = [:]
         self.readActionError = nil
         self.clearAllTyping()
         self.voiceStates = [:]
@@ -475,6 +477,7 @@ final class DiscordSession: ObservableObject {
         hasChosenStatus = false
         gatewayReady = false
         presenceActivity = nil
+        presences = [:]
         readActionError = nil
         clearAllTyping()
         voiceStates = [:]
@@ -1321,6 +1324,26 @@ final class DiscordSession: ObservableObject {
             }
     }
 
+    /// The presence last shared by the Gateway for a user, when known.
+    func presence(for userID: String?) -> DiscordUserPresence? {
+        guard let userID, !userID.isEmpty else { return nil }
+        return presences[userID]
+    }
+
+    /// The presence of the other person in a direct message.
+    func presence(for conversation: DiscordConversation) -> DiscordUserPresence? {
+        guard conversation.kind == .directMessage,
+              let recipientID = conversation.recipientID else {
+            return nil
+        }
+        return presences[recipientID]
+    }
+
+    /// Asks the Gateway to send presence updates for members of a guild.
+    func subscribeToPresence(guildID: String, userIDs: [String]) {
+        liveGateway?.subscribeToPresence(guildID: guildID, userIDs: userIDs)
+    }
+
     /// Starts a thread on a message and returns the conversation for it.
     func createThread(
         from message: DiscordMessage,
@@ -1466,12 +1489,16 @@ final class DiscordSession: ObservableObject {
         }
         gateway.onGuildCreate = { [weak self] guild in
             self?.seedVoiceStates(fromGuild: guild)
+            self?.scanPresences(fromGuild: guild)
         }
         gateway.onReady = {
             DiscordSpotifyPresence.shared.gatewayDidBecomeReady()
         }
         gateway.onReadyData = { [weak self] ready in
             self?.handleGatewayReady(ready)
+        }
+        gateway.onReadySupplemental = { [weak self] supplemental in
+            self?.scanPresences(in: supplemental)
         }
         gateway.onAuthToken = { [weak self] freshToken in
             self?.applyRotatedToken(freshToken)
@@ -1578,6 +1605,7 @@ final class DiscordSession: ObservableObject {
     func setPresenceStatus(_ status: DiscordPresenceStatus) {
         hasChosenStatus = true
         presenceStatus = status
+        syncOwnPresence(with: status)
         liveGateway?.initialPresenceStatus = status.gatewayValue
         DiscordSpotifyPresence.shared.setPreferredStatus(status.gatewayValue)
 
@@ -1638,6 +1666,7 @@ final class DiscordSession: ObservableObject {
 
     private func handleGatewayReady(_ ready: [String: Any]) {
         scanDiscordPresence(in: ready, ownUserID: user?.id)
+        scanPresences(in: ready)
         seedVoiceStates(fromReady: ready)
 
         guard !hasChosenStatus else { return }
@@ -1663,23 +1692,197 @@ final class DiscordSession: ObservableObject {
     private func applyPresenceStatus(_ resolved: DiscordPresenceStatus) {
         guard resolved != presenceStatus else { return }
         presenceStatus = resolved
+        syncOwnPresence(with: resolved)
         liveGateway?.initialPresenceStatus = resolved.gatewayValue
         DiscordSpotifyPresence.shared.setPreferredStatus(resolved.gatewayValue)
     }
 
-    private func handleGatewayPresence(_ presence: [String: Any]) {
-        guard let ownUserID = user?.id else { return }
+    private func syncOwnPresence(with status: DiscordPresenceStatus) {
+        guard let id = user?.id else { return }
+        let existingText = presences[id]?.statusText
+        let updated = DiscordUserPresence(
+            status: status,
+            statusText: status == .offline ? nil : existingText
+        )
+        if presences[id] != updated {
+            presences[id] = updated
+        }
+    }
 
+    private func handleGatewayPresence(_ presence: [String: Any]) {
+        let userID = Self.presenceUserID(from: presence)
+        if let userID {
+            applyPresence(userID: userID, from: presence)
+        }
+
+        guard let ownUserID = user?.id, userID == ownUserID else { return }
+        applySpotifyActivity(from: presence)
+    }
+
+    private static func presenceUserID(from presence: [String: Any]) -> String? {
         if let userObject = presence["user"] as? [String: Any],
-           let userID = userObject["id"] as? String,
-           userID == ownUserID {
-            applySpotifyActivity(from: presence)
+           let id = userObject["id"] as? String,
+           !id.isEmpty {
+            return id
+        }
+        if let id = presence["user_id"] as? String, !id.isEmpty {
+            return id
+        }
+        return nil
+    }
+
+    private func applyPresence(userID: String, from presence: [String: Any]) {
+        guard presence["status"] != nil || presence["activities"] != nil else {
             return
         }
 
-        if let userID = presence["user_id"] as? String,
-           userID == ownUserID {
-            applySpotifyActivity(from: presence)
+        let existing = presences[userID]
+        let status: DiscordPresenceStatus
+        if let rawStatus = (presence["status"] as? String)?.lowercased() {
+            status = Self.presenceStatus(from: rawStatus) ?? existing?.status ?? .offline
+        } else {
+            status = existing?.status ?? .offline
+        }
+
+        let statusText = status == .offline
+            ? nil
+            : Self.presenceStatusText(from: presence)
+        let updated = DiscordUserPresence(status: status, statusText: statusText)
+        if presences[userID] != updated {
+            presences[userID] = updated
+        }
+    }
+
+    private static func presenceStatus(from value: String) -> DiscordPresenceStatus? {
+        switch value {
+        case "online":
+            return .online
+        case "idle":
+            return .idle
+        case "dnd":
+            return .dnd
+        case "offline", "invisible":
+            return .offline
+        default:
+            return nil
+        }
+    }
+
+    private static func presenceStatusText(from presence: [String: Any]) -> String? {
+        guard let activities = presence["activities"] as? [[String: Any]] else {
+            return nil
+        }
+        return presenceStatusText(in: activities)
+    }
+
+    private static func presenceStatusText(in activities: [[String: Any]]) -> String? {
+        var customText: String?
+        var activityText: String?
+
+        for activity in activities {
+            let name = (activity["name"] as? String)?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let type = (activity["type"] as? NSNumber)?.intValue
+                ?? (activity["type"] as? Int)
+                ?? -1
+
+            if type == 4 || name.lowercased() == "custom status" {
+                if customText == nil {
+                    customText = customStatusText(from: activity)
+                }
+                continue
+            }
+
+            guard activityText == nil, !name.isEmpty else { continue }
+            let details = (activity["details"] as? String)?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            activityText = formattedActivity(name: name, type: type, details: details)
+        }
+
+        if let customText, !customText.isEmpty { return customText }
+        return activityText
+    }
+
+    private static func customStatusText(from activity: [String: Any]) -> String? {
+        let state = (activity["state"] as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        var emojiText: String?
+        if let emoji = activity["emoji"] as? [String: Any],
+           let name = emoji["name"] as? String,
+           !name.isEmpty {
+            let id = emoji["id"] as? String
+            if id?.isEmpty ?? true {
+                emojiText = name
+            }
+        }
+
+        if let emojiText {
+            return state.isEmpty ? emojiText : "\(emojiText) \(state)"
+        }
+        return state.isEmpty ? nil : state
+    }
+
+    private static func formattedActivity(
+        name: String,
+        type: Int,
+        details: String?
+    ) -> String {
+        switch type {
+        case 0:
+            return "Playing \(name)"
+        case 1:
+            return "Streaming \(name)"
+        case 2:
+            if name.lowercased() == "spotify", let details, !details.isEmpty {
+                return "Listening to \(details)"
+            }
+            return "Listening to \(name)"
+        case 3:
+            return "Watching \(name)"
+        case 5:
+            return "Competing in \(name)"
+        default:
+            return name
+        }
+    }
+
+    private func scanPresences(fromGuild guild: [String: Any]) {
+        if let presences = guild["presences"] as? [Any] {
+            applyPresences(from: presences)
+        }
+    }
+
+    private func scanPresences(in container: [String: Any]) {
+        if let presences = container["presences"] as? [Any] {
+            applyPresences(from: presences)
+        }
+        if let friends = container["friends"] as? [Any] {
+            applyPresences(from: friends)
+        }
+        if let guilds = container["guilds"] as? [Any] {
+            applyPresences(from: guilds)
+            for case let guild as [String: Any] in guilds {
+                scanPresences(in: guild)
+            }
+        } else if let guilds = container["guilds"] as? [String: Any] {
+            applyPresences(from: Array(guilds.values))
+            for value in guilds.values {
+                if let guild = value as? [String: Any] {
+                    scanPresences(in: guild)
+                } else if let list = value as? [Any] {
+                    applyPresences(from: list)
+                }
+            }
+        }
+        if let merged = container["merged_presences"] as? [String: Any] {
+            scanPresences(in: merged)
+        }
+    }
+
+    private func applyPresences(from entries: [Any]) {
+        for case let entry as [String: Any] in entries {
+            guard let userID = Self.presenceUserID(from: entry) else { continue }
+            applyPresence(userID: userID, from: entry)
         }
     }
 
