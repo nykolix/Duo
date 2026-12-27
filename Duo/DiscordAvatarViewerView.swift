@@ -1,4 +1,6 @@
+import Photos
 import SwiftUI
+import UIKit
 
 /// Full-screen viewer for a profile avatar, with zoom and pan gestures.
 struct DiscordAvatarViewerView: View {
@@ -10,6 +12,11 @@ struct DiscordAvatarViewerView: View {
     @State private var lastScale: CGFloat = 1
     @State private var offset: CGSize = .zero
     @State private var lastOffset: CGSize = .zero
+    @State private var isSaving = false
+    @State private var saveNotice: String?
+    @State private var saveNoticeToken = UUID()
+    @State private var saveError: String?
+    @State private var saveErrorToken = UUID()
 
     private var url: URL? {
         DiscordCDN.avatarURL(for: user, size: 1024)
@@ -100,10 +107,51 @@ struct DiscordAvatarViewerView: View {
                         .lineLimit(1)
 
                     Spacer(minLength: 0)
+
+                    Button {
+                        saveAvatar()
+                    } label: {
+                        Group {
+                            if isSaving {
+                                ProgressView()
+                                    .tint(.white)
+                            } else {
+                                Image(systemName: "square.and.arrow.down")
+                                    .font(.system(size: 15, weight: .bold))
+                                    .foregroundStyle(.white)
+                            }
+                        }
+                        .frame(width: 38, height: 38)
+                        .background(
+                            Color.black.opacity(0.45),
+                            in: Circle()
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isSaving)
+                    .accessibilityLabel("Save avatar")
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
                 .background(Color.black.opacity(0.45))
+
+                if let saveNotice {
+                    noticePill(
+                        saveNotice,
+                        systemImage: "checkmark.circle.fill",
+                        tint: .green
+                    )
+                    .padding(.top, 10)
+                    .accessibilityLabel(saveNotice)
+                } else if let saveError {
+                    noticePill(
+                        saveError,
+                        systemImage: "exclamationmark.triangle.fill",
+                        tint: .red
+                    )
+                    .padding(.top, 10)
+                    .accessibilityLabel(saveError)
+                }
 
                 Spacer(minLength: 0)
             }
@@ -147,6 +195,122 @@ struct DiscordAvatarViewerView: View {
                 .font(.system(size: 64))
                 .foregroundStyle(.white.opacity(0.7))
                 .frame(width: side, height: side)
+        }
+    }
+
+    private func noticePill(
+        _ text: String,
+        systemImage: String,
+        tint: Color
+    ) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: systemImage)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(tint)
+
+            Text(text)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.white)
+                .lineLimit(2)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(Color.black.opacity(0.6), in: Capsule())
+    }
+
+    private func saveAvatar() {
+        guard !isSaving else { return }
+
+        isSaving = true
+        saveNotice = nil
+        saveError = nil
+
+        Task { @MainActor in
+            guard let url else {
+                isSaving = false
+                showSaveError("Couldn’t save this avatar.")
+                return
+            }
+
+            let allowed = await photoLibraryAddAccess()
+            guard allowed else {
+                isSaving = false
+                showSaveError("Allow Photos access in Settings to save avatars.")
+                return
+            }
+
+            do {
+                let (data, response) = try await URLSession.shared.data(from: url)
+                if let http = response as? HTTPURLResponse,
+                   !(200..<300).contains(http.statusCode) {
+                    throw URLError(.badServerResponse)
+                }
+                guard let image = UIImage(data: data) else {
+                    throw URLError(.cannotDecodeContentData)
+                }
+
+                try await writeToPhotoLibrary(image)
+                isSaving = false
+                showSaveNotice("Avatar saved")
+            } catch {
+                isSaving = false
+                showSaveError("Couldn’t save this avatar.")
+            }
+        }
+    }
+
+    private func photoLibraryAddAccess() async -> Bool {
+        let status = PHPhotoLibrary.authorizationStatus(for: .addOnly)
+        if status == .authorized || status == .limited { return true }
+        if status == .denied || status == .restricted { return false }
+
+        return await withCheckedContinuation { continuation in
+            PHPhotoLibrary.requestAuthorization(for: .addOnly) { newStatus in
+                continuation.resume(
+                    returning: newStatus == .authorized || newStatus == .limited
+                )
+            }
+        }
+    }
+
+    private func writeToPhotoLibrary(_ image: UIImage) async throws {
+        try await withCheckedThrowingContinuation {
+            (continuation: CheckedContinuation<Void, Error>) in
+            PHPhotoLibrary.shared().performChanges({
+                PHAssetChangeRequest.creationRequestForAsset(from: image)
+            }, completionHandler: { success, error in
+                if success {
+                    continuation.resume()
+                } else {
+                    continuation.resume(throwing: error ?? URLError(.cannotWriteToFile))
+                }
+            })
+        }
+    }
+
+    private func showSaveNotice(_ text: String) {
+        let token = UUID()
+        saveNoticeToken = token
+        saveError = nil
+        saveNotice = text
+
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            guard saveNoticeToken == token else { return }
+            saveNotice = nil
+        }
+    }
+
+    private func showSaveError(_ text: String) {
+        let token = UUID()
+        saveErrorToken = token
+        saveNotice = nil
+        saveError = text
+
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            guard saveErrorToken == token else { return }
+            saveError = nil
         }
     }
 
