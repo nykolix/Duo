@@ -884,6 +884,26 @@ final class DiscordSession: ObservableObject {
         }
     }
 
+    /// Loads the members who reacted to a message with one emoji.
+    func reactionUsers(
+        channelID: String,
+        messageID: String,
+        emoji: String
+    ) async throws -> [DiscordUser] {
+        guard let client else {
+            throw DiscordSessionError.notConnected
+        }
+
+        let trimmed = emoji.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+
+        return try await client.reactionUsers(
+            channelID: channelID,
+            messageID: messageID,
+            emoji: trimmed
+        )
+    }
+
     func toggleReaction(
         _ emoji: String,
         on message: DiscordMessage,

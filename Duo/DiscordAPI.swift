@@ -355,6 +355,19 @@ final class DiscordAPIClient: @unchecked Sendable {
         )
     }
 
+    func reactionUsers(
+        channelID: String,
+        messageID: String,
+        emoji: String,
+        limit: Int = 100
+    ) async throws -> [DiscordUser] {
+        let encodedEmoji = try encodeEmoji(emoji)
+        return try await request(
+            "channels/\(channelID)/messages/\(messageID)/reactions/\(encodedEmoji)",
+            query: [URLQueryItem(name: "limit", value: String(min(max(limit, 1), 100)))]
+        )
+    }
+
     func joinInvite(code: String) async throws -> DiscordInviteCode {
         try await request(
             "invites/\(code)",

@@ -33,6 +33,7 @@ struct DiscordChatView: View {
     @State private var jumpErrorToken = UUID()
     @State private var photoViewerTarget: DiscordPhotoViewerTarget?
     @State private var profileTarget: DiscordProfileTarget?
+    @State private var reactionUsersTarget: DiscordReactionUsersTarget?
     @State private var pinConfirmation: String?
     @State private var pinConfirmationToken = UUID()
     @State private var hasScrolledToNewMessages = false
@@ -241,6 +242,14 @@ struct DiscordChatView: View {
                 session: session,
                 guildID: target.guildID,
                 user: target.user
+            )
+        }
+        .sheet(item: $reactionUsersTarget) { target in
+            DiscordReactionUsersSheet(
+                session: session,
+                channelID: conversation.id,
+                messageID: target.messageID,
+                reaction: target.reaction
             )
         }
         .fullScreenCover(item: $photoViewerTarget) { target in
@@ -524,14 +533,11 @@ struct DiscordChatView: View {
                                         )
                                     }
                                 },
-                                onToggleReaction: { emoji in
-                                    Task { @MainActor in
-                                        _ = await session.toggleReaction(
-                                            emoji,
-                                            on: item.message,
-                                            in: conversation
-                                        )
-                                    }
+                                onOpenReactions: { reaction in
+                                    reactionUsersTarget = DiscordReactionUsersTarget(
+                                        messageID: item.message.id,
+                                        reaction: reaction
+                                    )
                                 },
                                 onAddReaction: {
                                     emojiTarget = .reaction(item.message)
@@ -1650,7 +1656,7 @@ private struct DiscordMessageRow: View {
     let onJumpToReply: () -> Void
     let onEdit: () -> Void
     let onDelete: () -> Void
-    let onToggleReaction: (String) -> Void
+    let onOpenReactions: (DiscordReaction) -> Void
     let onAddReaction: () -> Void
 
     var body: some View {
@@ -1914,7 +1920,7 @@ private struct DiscordMessageRow: View {
         HStack(spacing: 5) {
             ForEach(reactions) { reaction in
                 Button {
-                    onToggleReaction(reaction.emoji.apiValue)
+                    onOpenReactions(reaction)
                 } label: {
                     HStack(spacing: 4) {
                         reactionEmoji(reaction.emoji)
@@ -1945,6 +1951,7 @@ private struct DiscordMessageRow: View {
                 .accessibilityLabel(
                     "\(reaction.emoji.display), \(reaction.count) reactions"
                 )
+                .accessibilityHint("Shows who reacted")
             }
 
             Button {
