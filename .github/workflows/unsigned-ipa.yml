@@ -98,21 +98,26 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -e
-          ASSET="$RUNNER_TEMP/Uno-unsigned.ipa"
-          NAMED_ASSET="$RUNNER_TEMP/Uno.ipa"
+          ASSET="$RUNNER_TEMP/Uno.ipa"
           cp "$RUNNER_TEMP/Duo-unsigned.ipa" "$ASSET"
-          cp "$RUNNER_TEMP/Duo-unsigned.ipa" "$NAMED_ASSET"
           TAG="unsigned-ipa"
+          NOTES="Unsigned IPA built from $GITHUB_SHA for free Apple ID sideloading. Download Uno.ipa and import it with iloader or SideStore."
 
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$ASSET" "$NAMED_ASSET" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release upload "$TAG" "$ASSET" --repo "$GITHUB_REPOSITORY" --clobber
+            if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -qx "Uno-unsigned.ipa"; then
+              gh release delete-asset "$TAG" "Uno-unsigned.ipa" --repo "$GITHUB_REPOSITORY" --yes
+            fi
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "Uno unsigned IPA" \
+              --notes "$NOTES"
           else
-            gh release create "$TAG" "$ASSET" "$NAMED_ASSET" \
+            gh release create "$TAG" "$ASSET" \
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
               --title "Uno unsigned IPA" \
-              --notes "Unsigned IPA built from $GITHUB_SHA for free Apple ID sideloading. Download Uno.ipa and open it in ZeeSigner." \
+              --notes "$NOTES" \
               --latest
           fi
 
-          echo "Download: https://github.com/$GITHUB_REPOSITORY/releases/latest"
+          echo "Download: https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/Uno.ipa"
