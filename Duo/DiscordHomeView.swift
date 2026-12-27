@@ -771,6 +771,10 @@ private struct DiscordDMRow: View {
         return DiscordTimestamp.relativeShort(preview.timestamp)
     }
 
+    private var isTyping: Bool {
+        !session.typingUsers(for: conversation.id).isEmpty
+    }
+
     private var presence: DiscordUserPresence? {
         session.presence(for: conversation)
     }
@@ -843,7 +847,16 @@ private struct DiscordDMRow: View {
                         .lineLimit(1)
                 }
 
-                if !previewText.isEmpty {
+                if isTyping {
+                    Text("typing…")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(
+                            unread > 0
+                                ? DiscordTheme.text.opacity(0.85)
+                                : DiscordTheme.muted
+                        )
+                        .lineLimit(1)
+                } else if !previewText.isEmpty {
                     Text(previewText)
                         .font(.system(size: 15))
                         .foregroundStyle(
@@ -1413,7 +1426,10 @@ private struct DiscordGuildSidebarView: View {
                         hasUnreadMention: session.hasUnreadMention(
                             for: entry.conversation.id
                         ),
-                        isMuted: session.isChannelMuted(entry.conversation.id)
+                        isMuted: session.isChannelMuted(entry.conversation.id),
+                        isTyping: !session.typingUsers(
+                            for: entry.conversation.id
+                        ).isEmpty
                     )
                 }
                 .buttonStyle(.plain)
@@ -1488,7 +1504,8 @@ private struct DiscordGuildSidebarView: View {
                     entry: entry,
                     unread: 0,
                     hasUnreadMention: false,
-                    isMuted: session.isChannelMuted(entry.conversation.id)
+                    isMuted: session.isChannelMuted(entry.conversation.id),
+                    isTyping: false
                 )
 
                 let members = entry.isVoice
@@ -1569,6 +1586,7 @@ private struct DiscordChannelRowContent: View {
     let unread: Int
     let hasUnreadMention: Bool
     let isMuted: Bool
+    let isTyping: Bool
 
     var body: some View {
         HStack(spacing: 6) {
@@ -1581,14 +1599,23 @@ private struct DiscordChannelRowContent: View {
                 )
                 .frame(width: 22)
 
-            Text(entry.conversation.title)
-                .font(.system(size: 16, weight: unread > 0 ? .semibold : .medium))
-                .foregroundStyle(
-                    entry.isVoice
-                        ? DiscordTheme.subtle
-                        : (unread > 0 ? DiscordTheme.text : DiscordTheme.text.opacity(0.88))
-                )
-                .lineLimit(1)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(entry.conversation.title)
+                    .font(.system(size: 16, weight: unread > 0 ? .semibold : .medium))
+                    .foregroundStyle(
+                        entry.isVoice
+                            ? DiscordTheme.subtle
+                            : (unread > 0 ? DiscordTheme.text : DiscordTheme.text.opacity(0.88))
+                    )
+                    .lineLimit(1)
+
+                if isTyping, entry.isText {
+                    Text("typing…")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(DiscordTheme.muted)
+                        .lineLimit(1)
+                }
+            }
 
             Spacer(minLength: 0)
 
