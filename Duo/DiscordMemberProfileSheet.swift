@@ -317,7 +317,9 @@ struct DiscordMemberProfileSheet: View {
 
             Text(displayName)
                 .font(.system(size: 22, weight: .bold))
-                .foregroundStyle(DiscordTheme.text)
+                .foregroundStyle(
+                    DiscordRoleColor.color(for: memberRoles) ?? DiscordTheme.text
+                )
                 .lineLimit(1)
                 .multilineTextAlignment(.center)
 

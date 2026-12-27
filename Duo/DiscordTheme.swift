@@ -12,6 +12,20 @@ extension Color {
     }
 }
 
+enum DiscordRoleColor {
+    /// The colour of a member's highest-positioned role that has a colour,
+    /// or nil when none of their roles is coloured.
+    static func color(for roles: [DiscordRole]) -> Color? {
+        let coloured = roles.filter { ($0.color ?? 0) > 0 }
+        guard let role = coloured.max(by: {
+            ($0.position ?? 0) < ($1.position ?? 0)
+        }), let value = role.color, value > 0 else {
+            return nil
+        }
+        return Color(hex: UInt32(min(value, 0xFFFFFF)))
+    }
+}
+
 struct DiscordPaletteColors {
     let rail: Color
     let sidebar: Color

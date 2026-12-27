@@ -48,6 +48,8 @@ struct DiscordChatView: View {
     @State private var pinConfirmationToken = UUID()
     @State private var channelTopic: String?
     @State private var mentionMembers: [DiscordGuildMember] = []
+    @State private var guildRolesByID: [String: DiscordRole] = [:]
+    @State private var roleColorsByUserID: [String: Color] = [:]
     @State private var hasScrolledToNewMessages = false
     @FocusState private var composerFocused: Bool
     @FocusState private var searchFocused: Bool
@@ -413,10 +415,27 @@ struct DiscordChatView: View {
         guard conversation.kind == .textChannel,
               let guildID = conversation.guildID else {
             mentionMembers = []
+            guildRolesByID = [:]
+            roleColorsByUserID = [:]
             return
         }
 
-        mentionMembers = await session.loadMembersForMentions(guildID: guildID)
+        async let membersRequest = session.loadMembersForMentions(guildID: guildID)
+        async let rolesRequest = session.guildRoles(guildID: guildID)
+        mentionMembers = await membersRequest
+        let loadedRoles = (try? await rolesRequest) ?? []
+        guildRolesByID = Dictionary(
+            uniqueKeysWithValues: loadedRoles.map { ($0.id, $0) }
+        )
+
+        var colors: [String: Color] = [:]
+        for member in mentionMembers {
+            let roles = (member.roles ?? []).compactMap { guildRolesByID[$0] }
+            if let color = DiscordRoleColor.color(for: roles) {
+                colors[member.user.id] = color
+            }
+        }
+        roleColorsByUserID = colors
     }
 
     /// The "@query" being typed at the end of the composer, if any.
@@ -719,6 +738,9 @@ struct DiscordChatView: View {
                                     highlightedMessageID == item.message.id,
                                 isMentioned: item.isMentioned,
                                 isOwnMessage: item.message.author.id == session.user?.id,
+                                authorColor: roleColorsByUserID[item.message.author.id],
+                                replyAuthorColor: item.message.referencedMessage
+                                    .flatMap { roleColorsByUserID[$0.author.id] },
                                 onOpenProfile: {
                                     profileTarget = DiscordProfileTarget(
                                         user: item.message.author,
@@ -1567,7 +1589,9 @@ struct DiscordChatView: View {
                     Text("Replying to ")
                         .foregroundStyle(DiscordTheme.muted) +
                     Text(target.author.displayName)
-                        .foregroundStyle(DiscordTheme.text)
+                        .foregroundStyle(
+                            roleColorsByUserID[target.author.id] ?? DiscordTheme.text
+                        )
                 )
                 .font(.system(size: 13, weight: .semibold))
                 .lineLimit(1)
@@ -2286,6 +2310,8 @@ private struct DiscordMessageRow: View {
     let isHighlighted: Bool
     let isMentioned: Bool
     let isOwnMessage: Bool
+    let authorColor: Color?
+    let replyAuthorColor: Color?
     let onOpenProfile: () -> Void
     let onOpenPhoto: (DiscordAttachment) -> Void
     let isPinned: Bool
@@ -2351,7 +2377,7 @@ private struct DiscordMessageRow: View {
                         Button(action: onOpenProfile) {
                             Text(message.author.displayName)
                                 .font(.system(size: 16, weight: .semibold))
-                                .foregroundStyle(DiscordTheme.text)
+                                .foregroundStyle(authorColor ?? DiscordTheme.text)
                                 .lineLimit(1)
                         }
                         .buttonStyle(.plain)
@@ -2549,7 +2575,7 @@ private struct DiscordMessageRow: View {
 
             Text(reply.author.displayName)
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(DiscordTheme.muted)
+                .foregroundStyle(replyAuthorColor ?? DiscordTheme.muted)
                 .lineLimit(1)
 
             let preview = reply.previewText

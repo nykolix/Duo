@@ -338,7 +338,9 @@ private struct DiscordMemberListRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(member.displayName)
                     .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(DiscordTheme.text)
+                    .foregroundStyle(
+                        DiscordRoleColor.color(for: roles) ?? DiscordTheme.text
+                    )
                     .lineLimit(1)
 
                 Text("@\(member.user.username)")
@@ -441,7 +443,9 @@ private struct DiscordMemberDetailView: View {
                     VStack(spacing: 4) {
                         Text(member.displayName)
                             .font(.system(size: 22, weight: .bold))
-                            .foregroundStyle(DiscordTheme.text)
+                            .foregroundStyle(
+                                DiscordRoleColor.color(for: roles) ?? DiscordTheme.text
+                            )
                             .lineLimit(1)
 
                         Text("@\(member.user.username)")
