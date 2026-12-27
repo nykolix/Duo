@@ -194,6 +194,7 @@ struct DiscordChatView: View {
             }
         }
         .task {
+            await handlePendingJumpIfNeeded()
             await session.loadMessages(for: conversation)
         }
         .onAppear {
@@ -1416,8 +1417,30 @@ struct DiscordChatView: View {
         }
     }
 
+    /// Scrolls to a message requested from outside the chat, such as a server
+    /// search result, loading it first if needed.
+    private func handlePendingJumpIfNeeded() async {
+        guard let request = session.takePendingMessageJump(for: conversation.id) else {
+            return
+        }
+
+        if !messages.contains(where: { $0.id == request.messageID }) {
+            let loaded = await session.loadMessage(
+                id: request.messageID,
+                in: conversation
+            )
+            guard loaded else {
+                showJumpError("Couldn’t load that message.")
+                return
+            }
+        }
+
+        jump(to: request.messageID)
+    }
+
     private func jump(to messageID: String) {
         showJumpToPresent = false
+        hasScrolledToNewMessages = true
         pendingJumpMessageID = messageID
         highlightMessage(messageID)
     }

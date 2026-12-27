@@ -48,6 +48,24 @@ struct DiscordNewMessagesMarker: Equatable {
     let unreadCount: Int
 }
 
+/// A server search hit with the channel it belongs to.
+struct DiscordGuildSearchResult: Identifiable, Equatable {
+    let message: DiscordMessage
+    let channelID: String
+    let channelName: String
+
+    var id: String {
+        message.id
+    }
+}
+
+/// A message the chat screen should scroll to and briefly highlight once it
+/// opens.
+struct DiscordMessageJumpRequest: Equatable {
+    let channelID: String
+    let messageID: String
+}
+
 enum DiscordSessionError: LocalizedError {
     case notConnected
     case invalidInvite
@@ -104,6 +122,7 @@ final class DiscordSession: ObservableObject {
     private var hasRestored = false
     private var messagesLoadedAt: [String: Date] = [:]
     private var pendingUnreadCounts: [String: Int] = [:]
+    private var pendingMessageJump: DiscordMessageJumpRequest?
     private var channelGuildCache: [String: String] = [:]
     private var connectGeneration = 0
     @Published private(set) var presenceStatus: DiscordPresenceStatus = .online
@@ -292,6 +311,7 @@ final class DiscordSession: ObservableObject {
         self.dmPreviews = [:]
         self.newMessagesMarkers = [:]
         self.pendingUnreadCounts = [:]
+        self.pendingMessageJump = nil
         self.channelError = nil
         self.errorMessage = nil
         self.presenceStatus = .online
@@ -382,6 +402,7 @@ final class DiscordSession: ObservableObject {
         dmPreviews = [:]
         newMessagesMarkers = [:]
         pendingUnreadCounts = [:]
+        pendingMessageJump = nil
         isLoadingChannels = false
         channelError = nil
         errorMessage = nil
@@ -2285,6 +2306,106 @@ final class DiscordSession: ObservableObject {
 
         messagesByChannel[channelID] = current
         messagesLoadedAt[channelID] = Date()
+    }
+
+    /// Searches the selected server's messages through Discord and resolves
+    /// each hit's channel name for display.
+    func searchGuildMessages(
+        guildID: String,
+        query: String
+    ) async throws -> [DiscordGuildSearchResult] {
+        guard let client else {
+            throw DiscordSessionError.notConnected
+        }
+
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+
+        let generation = connectGeneration
+        let found = try await client.searchGuildMessages(
+            guildID: guildID,
+            content: trimmed
+        )
+        guard generation == connectGeneration, self.client != nil else {
+            throw DiscordSessionError.notConnected
+        }
+        guard !found.isEmpty else { return [] }
+
+        var channelNames: [String: String] = [:]
+        if selectedGuildID == guildID {
+            for section in guildSections {
+                for entry in section.channels {
+                    channelNames[entry.conversation.id] = entry.conversation.title
+                }
+            }
+        }
+
+        if found.contains(where: { channelNames[$0.channelId] == nil }),
+           let channels = try? await client.guildChannels(guildID: guildID) {
+            for channel in channels {
+                if let name = channel.name, !name.isEmpty {
+                    channelNames[channel.id] = name
+                }
+            }
+        }
+
+        return found.map { message in
+            DiscordGuildSearchResult(
+                message: message,
+                channelID: message.channelId,
+                channelName: channelNames[message.channelId] ?? "channel"
+            )
+        }
+    }
+
+    /// Resolves the conversation for a server search result, loading the
+    /// guild's channels when needed.
+    func conversationForSearchResult(
+        _ result: DiscordGuildSearchResult,
+        guildID: String
+    ) async -> DiscordConversation? {
+        if selectedGuildID == guildID,
+           let existing = guildConversations.first(where: { $0.id == result.channelID }) {
+            return existing
+        }
+
+        if selectedGuildID != guildID {
+            selectGuild(guildID)
+        }
+        await loadGuildChannels(id: guildID)
+        if let existing = guildConversations.first(where: { $0.id == result.channelID }) {
+            return existing
+        }
+
+        guard let client else { return nil }
+
+        if let channels = try? await client.guildChannels(guildID: guildID),
+           let channel = channels.first(where: { $0.id == result.channelID }) {
+            return DiscordConversation(channel: channel)
+        }
+
+        return DiscordConversation(
+            id: result.channelID,
+            title: result.channelName,
+            guildID: guildID
+        )
+    }
+
+    /// Asks the chat screen to scroll to a message and briefly highlight it
+    /// the next time that conversation opens.
+    func requestMessageJump(channelID: String, messageID: String) {
+        pendingMessageJump = DiscordMessageJumpRequest(
+            channelID: channelID,
+            messageID: messageID
+        )
+    }
+
+    func takePendingMessageJump(for channelID: String) -> DiscordMessageJumpRequest? {
+        guard let request = pendingMessageJump, request.channelID == channelID else {
+            return nil
+        }
+        pendingMessageJump = nil
+        return request
     }
 
     /// Fetches a single message by ID and adds it to the loaded history so the

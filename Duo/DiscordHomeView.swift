@@ -742,6 +742,7 @@ private struct DiscordGuildSidebarView: View {
     @State private var collapsed: Set<String> = []
     @State private var showInviteSheet = false
     @State private var showEventsSheet = false
+    @State private var showMessageSearch = false
     @FocusState private var searchFocused: Bool
 
     private var trimmedQuery: String {
@@ -844,6 +845,13 @@ private struct DiscordGuildSidebarView: View {
         }
         .sheet(isPresented: $showEventsSheet) {
             DiscordEventsSheet(session: session, guild: guild)
+        }
+        .sheet(isPresented: $showMessageSearch) {
+            DiscordServerSearchView(
+                session: session,
+                guild: guild,
+                onOpenConversation: openConversation
+            )
         }
     }
 
@@ -969,6 +977,21 @@ private struct DiscordGuildSidebarView: View {
                     )
                 }
                 .buttonStyle(.plain)
+
+                Button {
+                    showMessageSearch = true
+                } label: {
+                    Image(systemName: "text.magnifyingglass")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(DiscordTheme.text)
+                        .frame(width: 40, height: 40)
+                        .background(
+                            DiscordTheme.surface,
+                            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        )
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Search messages")
 
                 Button {
                     showInviteSheet = true

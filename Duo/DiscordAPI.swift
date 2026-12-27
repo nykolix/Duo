@@ -146,6 +146,51 @@ final class DiscordAPIClient: @unchecked Sendable {
         try await request("channels/\(channelID)/pins")
     }
 
+    /// Searches a server's messages through Discord. Discord groups results in
+    /// nested arrays for context, so each group's lead message is unwrapped.
+    func searchGuildMessages(
+        guildID: String,
+        content: String,
+        limit: Int = 25
+    ) async throws -> [DiscordMessage] {
+        let data = try await perform(
+            "guilds/\(guildID)/messages/search",
+            query: [
+                URLQueryItem(name: "content", value: content),
+                URLQueryItem(name: "limit", value: String(min(max(limit, 1), 25)))
+            ]
+        )
+
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw DiscordAPIError.invalidResponse
+        }
+
+        let entries = root["messages"] as? [Any] ?? []
+        let decoder = JSONDecoder()
+        var seen = Set<String>()
+        var messages: [DiscordMessage] = []
+
+        for entry in entries {
+            let candidate: Any
+            if let group = entry as? [Any] {
+                guard let first = group.first else { continue }
+                candidate = first
+            } else {
+                candidate = entry
+            }
+
+            guard JSONSerialization.isValidJSONObject(candidate),
+                  let messageData = try? JSONSerialization.data(withJSONObject: candidate),
+                  let message = try? decoder.decode(DiscordMessage.self, from: messageData),
+                  seen.insert(message.id).inserted else {
+                continue
+            }
+            messages.append(message)
+        }
+
+        return messages
+    }
+
     func message(channelID: String, messageID: String) async throws -> DiscordMessage {
         try await request("channels/\(channelID)/messages/\(messageID)")
     }
