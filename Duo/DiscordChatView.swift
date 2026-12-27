@@ -180,10 +180,15 @@ struct DiscordChatView: View {
         .onAppear {
             session.setActiveChannel(conversation)
             session.startLiveGatewayIfNeeded()
+            draft = DiscordDraftStore.shared.draft(for: conversation.id)
         }
         .onDisappear {
             voiceRecorder.cancel()
             session.clearActiveChannel(conversation.id)
+        }
+        .onChange(of: editingTarget) { previous, current in
+            guard previous != nil, current == nil else { return }
+            persistDraft(draft)
         }
         .sheet(item: $emojiTarget) { target in
             DiscordEmojiPickerView(
@@ -946,6 +951,9 @@ struct DiscordChatView: View {
             .onChange(of: draft) { _, newValue in
                 handleDraftChange(newValue)
             }
+            .onChange(of: draft) { _, newValue in
+                persistDraft(newValue)
+            }
 
             if editingTarget == nil {
                 Button {
@@ -1179,6 +1187,14 @@ struct DiscordChatView: View {
 
         draft = body
         send()
+    }
+
+    /// Saves the unsent text for this chat. While a message is being edited the
+    /// composer holds that message's text instead, so the saved draft is left
+    /// alone until editing ends.
+    private func persistDraft(_ text: String) {
+        guard editingTarget == nil else { return }
+        DiscordDraftStore.shared.setDraft(text, for: conversation.id)
     }
 
     private func send() {
