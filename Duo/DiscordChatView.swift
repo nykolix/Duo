@@ -39,6 +39,7 @@ struct DiscordChatView: View {
     @State private var jumpErrorToken = UUID()
     @State private var photoViewerTarget: DiscordPhotoViewerTarget?
     @State private var linkBrowserTarget: DiscordLinkTarget?
+    @State private var revealedSpoilers: Set<String> = []
     @State private var profileTarget: DiscordProfileTarget?
     @State private var reactionUsersTarget: DiscordReactionUsersTarget?
     @State private var pinConfirmation: String?
@@ -248,6 +249,7 @@ struct DiscordChatView: View {
             session.setActiveChannel(conversation)
             session.startLiveGatewayIfNeeded()
             draft = DiscordDraftStore.shared.draft(for: conversation.id)
+            revealedSpoilers = []
         }
         .onDisappear {
             voiceRecorder.cancel()
@@ -812,6 +814,10 @@ struct DiscordChatView: View {
                                 },
                                 onOpenLink: { url in
                                     linkBrowserTarget = DiscordLinkTarget(url: url)
+                                },
+                                revealedSpoilers: revealedSpoilers,
+                                onRevealSpoiler: { key in
+                                    revealedSpoilers = revealedSpoilers.union([key])
                                 }
                             )
                             .id(item.message.id)
@@ -2013,6 +2019,8 @@ private struct DiscordMessageRow: View {
     let onAddReaction: () -> Void
     let onCopyLink: () -> Void
     let onOpenLink: (URL) -> Void
+    let revealedSpoilers: Set<String>
+    let onRevealSpoiler: (String) -> Void
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -2085,7 +2093,10 @@ private struct DiscordMessageRow: View {
                 if !message.content.isEmpty {
                     DiscordMessageText(
                         content: message.content,
-                        onOpenLink: onOpenLink
+                        onOpenLink: onOpenLink,
+                        spoilerScope: message.id,
+                        revealedSpoilers: revealedSpoilers,
+                        onRevealSpoiler: onRevealSpoiler
                     )
                 }
 
@@ -2105,9 +2116,12 @@ private struct DiscordMessageRow: View {
                             ForEach(
                                 Array(visibleEmbeds.enumerated()),
                                 id: \.offset
-                            ) { _, embed in
+                            ) { index, embed in
                                 DiscordEmbedCard(
                                     embed: embed,
+                                    spoilerScope: "\(message.id)-embed-\(index)",
+                                    revealedSpoilers: revealedSpoilers,
+                                    onRevealSpoiler: onRevealSpoiler,
                                     onOpenLink: onOpenLink
                                 )
                             }
@@ -2278,42 +2292,96 @@ private struct DiscordMessageRow: View {
     @ViewBuilder
     private func attachmentView(_ attachment: DiscordAttachment) -> some View {
         if let url = attachment.imageURL {
-            Button {
-                onOpenPhoto(attachment)
-            } label: {
-                AsyncImage(url: url) { phase in
-                    switch phase {
-                    case .success(let image):
-                        image
-                            .resizable()
-                            .scaledToFit()
-                            .frame(maxWidth: 300, maxHeight: 340, alignment: .leading)
-                            .clipShape(
+            if attachment.isSpoiler,
+               !revealedSpoilers.contains(attachmentSpoilerKey(attachment)) {
+                Button {
+                    onRevealSpoiler(attachmentSpoilerKey(attachment))
+                } label: {
+                    spoilerImageCover(attachment)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Reveal spoiler image")
+            } else {
+                Button {
+                    onOpenPhoto(attachment)
+                } label: {
+                    AsyncImage(url: url) { phase in
+                        switch phase {
+                        case .success(let image):
+                            image
+                                .resizable()
+                                .scaledToFit()
+                                .frame(maxWidth: 300, maxHeight: 340, alignment: .leading)
+                                .clipShape(
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                )
+                        case .empty:
+                            ZStack {
                                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            )
-                    case .empty:
-                        ZStack {
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .fill(DiscordTheme.surface)
+                                    .fill(DiscordTheme.surface)
 
-                            ProgressView()
-                                .tint(DiscordTheme.accent)
+                                ProgressView()
+                                    .tint(DiscordTheme.accent)
+                            }
+                            .frame(width: 210, height: 150)
+                        case .failure:
+                            attachmentFallback(attachment)
+                        @unknown default:
+                            attachmentFallback(attachment)
                         }
-                        .frame(width: 210, height: 150)
-                    case .failure:
-                        attachmentFallback(attachment)
-                    @unknown default:
-                        attachmentFallback(attachment)
                     }
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Open photo \(attachment.filename)")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Open photo \(attachment.filename)")
         } else if attachment.isAudio, let url = URL(string: attachment.url) {
             DiscordVoiceAttachmentView(attachment: attachment, url: url)
         } else {
             attachmentFallback(attachment)
         }
+    }
+
+    private func attachmentSpoilerKey(_ attachment: DiscordAttachment) -> String {
+        "\(message.id)-attachment-\(attachment.id)"
+    }
+
+    private func spoilerImageCover(_ attachment: DiscordAttachment) -> some View {
+        let size = spoilerImageCoverSize(attachment)
+
+        return ZStack {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(DiscordTheme.selected)
+
+            VStack(spacing: 5) {
+                Image(systemName: "eye.slash.fill")
+                    .font(.system(size: 18, weight: .semibold))
+
+                Text("SPOILER")
+                    .font(.system(size: 11, weight: .bold))
+            }
+            .foregroundStyle(DiscordTheme.muted)
+        }
+        .frame(width: size.width, height: size.height)
+    }
+
+    private func spoilerImageCoverSize(_ attachment: DiscordAttachment) -> CGSize {
+        guard let width = attachment.width,
+              let height = attachment.height,
+              width > 0,
+              height > 0 else {
+            return CGSize(width: 210, height: 150)
+        }
+
+        let maxWidth: CGFloat = 300
+        let maxHeight: CGFloat = 340
+        let ratio = min(
+            maxWidth / CGFloat(width),
+            maxHeight / CGFloat(height)
+        )
+        return CGSize(
+            width: max(120, CGFloat(width) * ratio),
+            height: max(90, CGFloat(height) * ratio)
+        )
     }
 
     private func attachmentFallback(_ attachment: DiscordAttachment) -> some View {
@@ -2415,12 +2483,20 @@ struct DiscordMessageText: View {
     let onOpenLink: (URL) -> Void
     var fontSize: CGFloat = 16
     var textColor: Color = DiscordTheme.text
+    var spoilerScope: String = ""
+    var revealedSpoilers: Set<String> = []
+    var onRevealSpoiler: ((String) -> Void)? = nil
+
+    private static let spoilerPattern = try! NSRegularExpression(
+        pattern: "\\|\\|(.+?)\\|\\|",
+        options: [.dotMatchesLineSeparators]
+    )
 
     var body: some View {
         let processed = Self.process(content)
 
         Group {
-            if let attributed = Self.attributedString(for: processed) {
+            if let attributed = attributedString(for: processed) {
                 Text(attributed)
             } else {
                 Text(processed)
@@ -2434,6 +2510,12 @@ struct DiscordMessageText: View {
         .fixedSize(horizontal: false, vertical: true)
         .environment(\.openURL, OpenURLAction { url in
             let scheme = url.scheme?.lowercased() ?? ""
+            if scheme == "uno-spoiler" {
+                if let key = url.pathComponents.last, !key.isEmpty, key != "/" {
+                    onRevealSpoiler?(key)
+                }
+                return .handled
+            }
             if scheme == "http" || scheme == "https" {
                 onOpenLink(url)
                 return .handled
@@ -2442,22 +2524,94 @@ struct DiscordMessageText: View {
         })
     }
 
-    private static func process(_ content: String) -> String {
-        content.discordSanitizedText
+    private func attributedString(for processed: String) -> AttributedString? {
+        let fullRange = NSRange(processed.startIndex..., in: processed)
+        let matches = Self.spoilerPattern.matches(
+            in: processed,
+            options: [],
+            range: fullRange
+        )
+
+        if matches.isEmpty {
+            return Self.attributedSegment(for: processed)
+        }
+
+        var result = AttributedString()
+        var cursor = processed.startIndex
+
+        for (index, match) in matches.enumerated() {
+            guard let matchRange = Range(match.range, in: processed),
+                  let innerRange = Range(match.range(at: 1), in: processed) else {
+                continue
+            }
+
+            if cursor < matchRange.lowerBound {
+                let segment = String(processed[cursor..<matchRange.lowerBound])
+                if let attributed = Self.attributedSegment(for: segment) {
+                    result += attributed
+                }
+            }
+
+            let inner = String(processed[innerRange])
+            let key = "\(spoilerScope)-spoiler-\(index)"
+            let isRevealed = revealedSpoilers.contains(key) || onRevealSpoiler == nil
+
+            if isRevealed {
+                if let attributed = Self.attributedSegment(for: inner) {
+                    result += attributed
+                } else {
+                    result += AttributedString(inner)
+                }
+            } else {
+                let masked = String(inner.map { character in
+                    character == "\n" ? "\n" : "\u{00A0}"
+                })
+                var hidden = AttributedString(masked)
+                if !hidden.characters.isEmpty {
+                    let range = hidden.startIndex..<hidden.endIndex
+                    hidden[range].backgroundColor = DiscordTheme.selected
+                    hidden[range].foregroundColor = DiscordTheme.selected
+                    if let url = URL(string: "uno-spoiler://reveal/\(key)") {
+                        hidden[range].link = url
+                    }
+                }
+                result += hidden
+            }
+
+            cursor = matchRange.upperBound
+        }
+
+        if cursor < processed.endIndex {
+            let segment = String(processed[cursor...])
+            if let attributed = Self.attributedSegment(for: segment) {
+                result += attributed
+            }
+        }
+
+        return result
     }
 
-    private static func attributedString(for processed: String) -> AttributedString? {
-        guard var attributed = try? AttributedString(
-            markdown: processed,
+    private static func attributedSegment(for segment: String) -> AttributedString? {
+        guard !segment.isEmpty else { return AttributedString() }
+
+        var attributed: AttributedString
+        if let markdown = try? AttributedString(
+            markdown: segment,
             options: AttributedString.MarkdownParsingOptions(
                 interpretedSyntax: .inlineOnlyPreservingWhitespace
             )
-        ) else {
-            return nil
+        ) {
+            attributed = markdown
+        } else {
+            attributed = AttributedString(segment)
         }
 
         linkifyBareURLs(in: &attributed)
         return attributed
+    }
+
+    private static func process(_ content: String) -> String {
+        content.discordSanitizedText
     }
 
     private static func linkifyBareURLs(in attributed: inout AttributedString) {

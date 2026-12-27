@@ -423,6 +423,7 @@ struct DiscordAttachment: Codable, Hashable, Identifiable {
     let proxyUrl: String?
     let height: Int?
     let width: Int?
+    let spoiler: Bool?
 
     private enum CodingKeys: String, CodingKey {
         case id
@@ -433,6 +434,11 @@ struct DiscordAttachment: Codable, Hashable, Identifiable {
         case proxyUrl = "proxy_url"
         case height
         case width
+        case spoiler
+    }
+
+    var isSpoiler: Bool {
+        spoiler == true || filename.uppercased().hasPrefix("SPOILER_")
     }
 
     var isImage: Bool {

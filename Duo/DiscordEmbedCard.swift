@@ -3,6 +3,9 @@ import SwiftUI
 /// A compact card for a Discord embed or link preview under a message.
 struct DiscordEmbedCard: View {
     let embed: DiscordEmbed
+    let spoilerScope: String
+    let revealedSpoilers: Set<String>
+    let onRevealSpoiler: (String) -> Void
     let onOpenLink: (URL) -> Void
 
     private var accentColor: Color {
@@ -54,7 +57,10 @@ struct DiscordEmbedCard: View {
                                 content: descriptionText,
                                 onOpenLink: onOpenLink,
                                 fontSize: 14,
-                                textColor: DiscordTheme.muted
+                                textColor: DiscordTheme.muted,
+                                spoilerScope: spoilerScope,
+                                revealedSpoilers: revealedSpoilers,
+                                onRevealSpoiler: onRevealSpoiler
                             )
                         }
 
