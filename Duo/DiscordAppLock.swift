@@ -2,6 +2,55 @@ import LocalAuthentication
 import SwiftUI
 import UIKit
 
+/// How long Uno can stay in the background before the app lock is shown.
+enum DiscordAutoLockDelay: Int, CaseIterable, Identifiable {
+    case immediately = 0
+    case oneMinute = 1
+    case fiveMinutes = 5
+    case fifteenMinutes = 15
+
+    var id: Int {
+        rawValue
+    }
+
+    var seconds: TimeInterval {
+        TimeInterval(rawValue * 60)
+    }
+
+    var title: String {
+        switch self {
+        case .immediately:
+            return "Immediately"
+        case .oneMinute:
+            return "After 1 minute"
+        case .fiveMinutes:
+            return "After 5 minutes"
+        case .fifteenMinutes:
+            return "After 15 minutes"
+        }
+    }
+
+    var shortTitle: String {
+        switch self {
+        case .immediately:
+            return "Immediately"
+        case .oneMinute:
+            return "1 min"
+        case .fiveMinutes:
+            return "5 min"
+        case .fifteenMinutes:
+            return "15 min"
+        }
+    }
+
+    static func current(
+        from defaults: UserDefaults = .standard
+    ) -> DiscordAutoLockDelay {
+        let raw = defaults.integer(forKey: DiscordConfig.appAutoLockMinutesKey)
+        return DiscordAutoLockDelay(rawValue: raw) ?? .immediately
+    }
+}
+
 /// Owns the app lock setting, authentication and the lock screen overlay.
 @MainActor
 final class DiscordAppLockController: ObservableObject {
@@ -13,6 +62,7 @@ final class DiscordAppLockController: ObservableObject {
     private var overlayWindow: UIWindow?
     private weak var previousKeyWindow: UIWindow?
     private var hasAutoPrompted = false
+    private var backgroundedAt: Date?
     private lazy var biometricKind: LABiometryType = {
         let context = LAContext()
         var error: NSError?
@@ -57,15 +107,54 @@ final class DiscordAppLockController: ObservableObject {
         )
     }
 
-    /// Locks the app when it leaves the foreground, if the setting is on.
+    /// Locks the app when it leaves the foreground, immediately or once the
+    /// chosen time away has passed when it comes back.
     func applicationDidEnterBackground() {
-        guard isEnabled else { return }
+        guard isEnabled else {
+            backgroundedAt = nil
+            return
+        }
+
+        backgroundedAt = Date()
+
+        if isLocked {
+            hasAutoPrompted = false
+            presentOverlay()
+            return
+        }
+
+        let delay = DiscordAutoLockDelay.current().seconds
+        guard delay <= 0 else { return }
+
         hasAutoPrompted = false
         errorMessage = nil
-        if !isLocked {
-            isLocked = true
-        }
+        isLocked = true
         presentOverlay()
+    }
+
+    func applicationDidBecomeActive() {
+        if isLocked {
+            syncOverlay()
+            authenticateIfNeeded()
+            return
+        }
+
+        guard isEnabled, let leftAt = backgroundedAt else {
+            backgroundedAt = nil
+            return
+        }
+        backgroundedAt = nil
+
+        let delay = DiscordAutoLockDelay.current().seconds
+        guard delay <= 0 || Date().timeIntervalSince(leftAt) >= delay else {
+            return
+        }
+
+        hasAutoPrompted = false
+        errorMessage = nil
+        isLocked = true
+        syncOverlay()
+        authenticateIfNeeded()
     }
 
     func syncOverlay() {

@@ -2057,6 +2057,11 @@ private struct DiscordAccountSheet: View {
     @State private var accountSwitchError: String?
     @AppStorage("UnoRobloxUsername") private var robloxUsername = ""
     @AppStorage(DiscordConfig.appLockEnabledKey) private var faceIDLockEnabled = false
+    @AppStorage(DiscordConfig.appAutoLockMinutesKey) private var autoLockMinutes = 0
+
+    private var selectedAutoLock: DiscordAutoLockDelay {
+        DiscordAutoLockDelay(rawValue: autoLockMinutes) ?? .immediately
+    }
 
     private var orderedSavedAccounts: [DiscordSavedAccount] {
         savedAccounts.accounts.sorted { lhs, rhs in
@@ -2231,37 +2236,92 @@ private struct DiscordAccountSheet: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("Custom Status")
 
-                    HStack(spacing: 12) {
-                        Image(systemName: "faceid")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(DiscordTheme.accent)
-                            .frame(width: 36, height: 36)
-                            .background(
-                                DiscordTheme.selected,
-                                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            )
+                    VStack(spacing: 10) {
+                        HStack(spacing: 12) {
+                            Image(systemName: "faceid")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(DiscordTheme.accent)
+                                .frame(width: 36, height: 36)
+                                .background(
+                                    DiscordTheme.selected,
+                                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                )
 
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Face ID Lock")
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(DiscordTheme.text)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Face ID Lock")
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(DiscordTheme.text)
 
-                            Text(
-                                faceIDLockEnabled
-                                    ? "Locks Uno on launch and when you return from the background."
-                                    : "Require Face ID or your passcode to open Uno."
-                            )
-                            .font(.system(size: 12))
-                            .foregroundStyle(DiscordTheme.muted)
-                            .fixedSize(horizontal: false, vertical: true)
+                                Text(
+                                    faceIDLockEnabled
+                                        ? "Locks Uno on launch and when you return from the background."
+                                        : "Require Face ID or your passcode to open Uno."
+                                )
+                                .font(.system(size: 12))
+                                .foregroundStyle(DiscordTheme.muted)
+                                .fixedSize(horizontal: false, vertical: true)
+                            }
+
+                            Spacer(minLength: 8)
+
+                            Toggle("", isOn: $faceIDLockEnabled)
+                                .labelsHidden()
+                                .tint(DiscordTheme.accent)
+                                .accessibilityLabel("Face ID Lock")
                         }
 
-                        Spacer(minLength: 8)
+                        if faceIDLockEnabled {
+                            Rectangle()
+                                .fill(DiscordTheme.divider)
+                                .frame(height: 1)
 
-                        Toggle("", isOn: $faceIDLockEnabled)
-                            .labelsHidden()
-                            .tint(DiscordTheme.accent)
-                            .accessibilityLabel("Face ID Lock")
+                            HStack(spacing: 10) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Auto-Lock")
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundStyle(DiscordTheme.text)
+
+                                    Text("Lock when you return after this much time away.")
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(DiscordTheme.muted)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+
+                                Spacer(minLength: 8)
+
+                                Menu {
+                                    ForEach(DiscordAutoLockDelay.allCases) { delay in
+                                        Button {
+                                            autoLockMinutes = delay.rawValue
+                                        } label: {
+                                            if selectedAutoLock == delay {
+                                                Label(delay.title, systemImage: "checkmark")
+                                            } else {
+                                                Text(delay.title)
+                                            }
+                                        }
+                                    }
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        Text(selectedAutoLock.shortTitle)
+                                            .font(.system(size: 14, weight: .semibold))
+                                            .foregroundStyle(DiscordTheme.accent)
+
+                                        Image(systemName: "chevron.up.chevron.down")
+                                            .font(.system(size: 10, weight: .bold))
+                                            .foregroundStyle(DiscordTheme.subtle)
+                                    }
+                                    .padding(.horizontal, 10)
+                                    .frame(height: 32)
+                                    .background(
+                                        DiscordTheme.selected,
+                                        in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    )
+                                }
+                                .accessibilityLabel("Auto-Lock")
+                                .accessibilityValue(selectedAutoLock.title)
+                            }
+                        }
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)

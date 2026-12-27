@@ -62,8 +62,7 @@ struct DiscordRootView: View {
                 session.cancelOfflineGracePeriod()
                 session.refreshUnreadSnapshot()
                 session.startLiveGatewayIfNeeded()
-                appLock.syncOverlay()
-                appLock.authenticateIfNeeded()
+                appLock.applicationDidBecomeActive()
             case .background:
                 session.setApplicationActive(false)
                 session.beginOfflineGracePeriod()
