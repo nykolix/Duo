@@ -100,6 +100,7 @@ final class DiscordSession: ObservableObject {
     @Published private(set) var presenceStatus: DiscordPresenceStatus = .online
     @Published private(set) var platformIndicator: DiscordPlatformIndicator = DiscordPlatformIndicator.current
     @Published private(set) var presenceActivity: DiscordPresenceActivity?
+    @Published private(set) var customStatus: DiscordCustomStatus? = DiscordCustomStatusStore.load()
     @Published private(set) var gatewayReady = false
     @Published private(set) var gatewayStatus = "Not started"
     @Published private(set) var gatewayLastClose = ""
@@ -1259,6 +1260,18 @@ final class DiscordSession: ObservableObject {
                 _ = try? await client.updateUserStatus(gatewayValue)
             }
         }
+    }
+
+    /// Saves a custom status on the device and sends it with the Gateway
+    /// presence. Returns false when the presence update couldn't be sent.
+    @discardableResult
+    func setCustomStatus(_ status: DiscordCustomStatus?) -> Bool {
+        let normalized = status?.normalized()
+        customStatus = normalized
+        DiscordCustomStatusStore.save(normalized)
+        return DiscordSpotifyPresence.shared.setCustomStatus(
+            normalized?.activityPayload
+        )
     }
 
     /// Discord closed the Gateway with 4004 for a token that did not change:

@@ -17,6 +17,7 @@ final class DiscordSpotifyPresence {
     private var isFrozen = false
     private var pollGeneration = 0
     private var robloxOverride: (payload: [String: Any], displayed: DiscordPresenceActivity?)?
+    private var customStatusActivity: [String: Any]?
 
     var onActivityChange: ((DiscordPresenceActivity?) -> Void)?
 
@@ -34,6 +35,31 @@ final class DiscordSpotifyPresence {
         pushPresence()
     }
 
+    /// The activity list sent with every presence update: the custom status
+    /// first, then whatever Spotify or Roblox activity is showing.
+    private func activities(main: [String: Any]?) -> [[String: Any]] {
+        var list: [[String: Any]] = []
+        if let customStatusActivity {
+            list.append(customStatusActivity)
+        }
+        if let main {
+            list.append(main)
+        }
+        return list
+    }
+
+    /// Sends a new custom status right away. Returns false when the Gateway
+    /// isn't ready to take the update.
+    @discardableResult
+    func setCustomStatus(_ activity: [String: Any]?) -> Bool {
+        customStatusActivity = activity
+        guard let gateway, gateway.isReady else { return false }
+        return gateway.updatePresence(
+            activities: activities(main: currentActivityPayload),
+            status: preferredStatus
+        )
+    }
+
     func start(gateway: DiscordGatewayClient) {
         if self.gateway === gateway, timer != nil {
             return
@@ -44,6 +70,7 @@ final class DiscordSpotifyPresence {
 
         stop()
         self.gateway = gateway
+        customStatusActivity = DiscordCustomStatusStore.load()?.activityPayload
         lastSignature = nil
         lastDiscordSignature = nil
 
@@ -92,14 +119,10 @@ final class DiscordSpotifyPresence {
 
     func gatewayDidBecomeReady() {
         if isFrozen {
-            if let currentActivityPayload {
-                gateway?.updatePresence(
-                    activity: currentActivityPayload,
-                    status: preferredStatus
-                )
-            } else {
-                gateway?.updatePresence(activity: nil, status: preferredStatus)
-            }
+            gateway?.updatePresence(
+                activities: activities(main: currentActivityPayload),
+                status: preferredStatus
+            )
             onActivityChange?(displayedActivity)
             return
         }
@@ -109,9 +132,10 @@ final class DiscordSpotifyPresence {
             pushPresence()
             return
         }
-        if currentActivityPayload == nil {
-            gateway?.updatePresence(activity: nil, status: preferredStatus)
-        }
+        gateway?.updatePresence(
+            activities: activities(main: currentActivityPayload),
+            status: preferredStatus
+        )
         poll()
     }
 
@@ -297,7 +321,10 @@ final class DiscordSpotifyPresence {
         currentActivityPayload = activity
 
         guard let gateway, gateway.isReady else { return }
-        if gateway.updatePresence(activity: activity, status: preferredStatus) {
+        if gateway.updatePresence(
+            activities: activities(main: activity),
+            status: preferredStatus
+        ) {
             lastSignature = signature
         }
     }
@@ -370,7 +397,10 @@ final class DiscordSpotifyPresence {
             setDisplayedActivity(displayed)
 
             if let gateway, gateway.isReady {
-                gateway.updatePresence(activity: payload, status: preferredStatus)
+                gateway.updatePresence(
+                    activities: activities(main: payload),
+                    status: preferredStatus
+                )
             }
             return
         }
@@ -382,7 +412,10 @@ final class DiscordSpotifyPresence {
         setDisplayedActivity(nil)
 
         if let gateway, gateway.isReady {
-            gateway.updatePresence(activity: nil, status: preferredStatus)
+            gateway.updatePresence(
+                activities: activities(main: nil),
+                status: preferredStatus
+            )
         }
         poll()
     }
@@ -398,7 +431,10 @@ final class DiscordSpotifyPresence {
         setDisplayedActivity(nil)
 
         if let gateway, gateway.isReady {
-            gateway.updatePresence(activity: nil, status: preferredStatus)
+            gateway.updatePresence(
+                activities: activities(main: nil),
+                status: preferredStatus
+            )
         }
     }
 
@@ -410,7 +446,10 @@ final class DiscordSpotifyPresence {
 
     private func pushPresence() {
         guard let gateway, gateway.isReady else { return }
-        gateway.updatePresence(activity: currentActivityPayload, status: preferredStatus)
+        gateway.updatePresence(
+            activities: activities(main: currentActivityPayload),
+            status: preferredStatus
+        )
     }
 
     private func isSpotify(_ snapshot: DiscordNowPlayingSnapshot) -> Bool {

@@ -1736,6 +1736,7 @@ private struct DiscordAccountSheet: View {
     @State private var confirmLogout = false
     @State private var showThemePicker = false
     @State private var showPlatformPicker = false
+    @State private var showCustomStatusSheet = false
     @AppStorage("UnoRobloxUsername") private var robloxUsername = ""
 
     private var graceClock: String {
@@ -1764,6 +1765,16 @@ private struct DiscordAccountSheet: View {
             return theme.palette.title
         }
         return "\(theme.palette.title) · \(theme.accent.title)"
+    }
+
+    private var customStatusSummary: String {
+        guard let status = session.customStatus else {
+            return "No custom status set"
+        }
+        if status.trimmedText.isEmpty {
+            return "Emoji only"
+        }
+        return status.trimmedText
     }
 
     private var buildLabel: String {
@@ -1842,6 +1853,50 @@ private struct DiscordAccountSheet: View {
                         .buttonStyle(.plain)
                     }
                     .frame(maxWidth: .infinity)
+
+                    Button {
+                        showCustomStatusSheet = true
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "face.smiling")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(DiscordTheme.accent)
+                                .frame(width: 36, height: 36)
+                                .background(
+                                    DiscordTheme.selected,
+                                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                )
+
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Custom Status")
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(DiscordTheme.text)
+
+                                Text(customStatusSummary)
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(DiscordTheme.muted)
+                                    .lineLimit(1)
+                            }
+
+                            Spacer()
+
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(DiscordTheme.subtle)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(
+                            DiscordTheme.surface,
+                            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        )
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .stroke(Color.white.opacity(0.04), lineWidth: 1)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Custom Status")
 
                     if let activity = session.presenceActivity,
                        let title = activity.details,
@@ -2175,6 +2230,9 @@ private struct DiscordAccountSheet: View {
             }
             .sheet(isPresented: $showPlatformPicker) {
                 DiscordPlatformPickerView(session: session)
+            }
+            .sheet(isPresented: $showCustomStatusSheet) {
+                DiscordCustomStatusSheet(session: session)
             }
         }
         .presentationDetents([.medium, .large])

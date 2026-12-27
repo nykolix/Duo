@@ -472,13 +472,18 @@ final class DiscordGatewayClient {
 
     @discardableResult
     func updatePresence(activity: [String: Any]?, status: String) -> Bool {
+        updatePresence(activities: activity.map { [$0] } ?? [], status: status)
+    }
+
+    @discardableResult
+    func updatePresence(activities: [[String: Any]], status: String) -> Bool {
         guard socket != nil, isReady else { return false }
 
         let payload: [String: Any] = [
             "op": 3,
             "d": [
                 "since": 0,
-                "activities": activity.map { [$0] } ?? [],
+                "activities": activities,
                 "status": status,
                 "afk": false
             ]
