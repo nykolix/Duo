@@ -180,6 +180,22 @@ final class DiscordSession: ObservableObject {
         selectedGuildID == nil ? dmConversations : guildConversations
     }
 
+    /// Text channels from a server whose channel list Uno has already loaded.
+    func loadedTextChannels(guildID: String) -> [DiscordConversation] {
+        let sections: [DiscordChannelSection]
+        if selectedGuildID == guildID {
+            sections = guildSections
+        } else if let cached = loadedGuildSectionsCache[guildID] {
+            sections = cached
+        } else {
+            return []
+        }
+
+        return sections.flatMap { section in
+            section.channels.filter(\.isText).map(\.conversation)
+        }
+    }
+
     /// Text channels from every server whose channel list Uno has loaded, for
     /// forwarding destinations.
     func loadedForwardChannels() -> [DiscordForwardChannel] {

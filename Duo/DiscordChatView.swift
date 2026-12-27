@@ -455,29 +455,53 @@ struct DiscordChatView: View {
         roleColorsByUserID = colors
     }
 
-    /// The "@query" being typed at the end of the composer, if any.
-    private var activeMention: (range: Range<String.Index>, query: String)? {
+    /// The "@query" or "#query" being typed at the end of the composer, if any.
+    private var activeToken: (
+        prefix: Character,
+        range: Range<String.Index>,
+        query: String
+    )? {
         guard conversation.kind == .textChannel, conversation.guildID != nil else {
             return nil
         }
 
         let text = draft
-        guard let atIndex = text.lastIndex(of: "@") else { return nil }
+        guard let prefixIndex = text.lastIndex(where: {
+            $0 == "@" || $0 == "#"
+        }) else {
+            return nil
+        }
+        let prefix = text[prefixIndex]
 
-        if atIndex > text.startIndex {
-            let before = text[text.index(before: atIndex)]
+        if prefixIndex > text.startIndex {
+            let before = text[text.index(before: prefixIndex)]
             if before.isLetter || before.isNumber || before == "_" {
+                return nil
+            }
+            if prefix == "#", !before.isWhitespace {
                 return nil
             }
         }
 
-        let queryStart = text.index(after: atIndex)
+        let queryStart = text.index(after: prefixIndex)
         let queryText = text[queryStart...]
-        guard !queryText.contains(where: { $0.isWhitespace || $0 == "@" }) else {
+        guard !queryText.contains(where: {
+            $0.isWhitespace || $0 == "@" || $0 == "#"
+        }) else {
             return nil
         }
 
-        return (atIndex..<text.endIndex, String(queryText))
+        return (prefix, prefixIndex..<text.endIndex, String(queryText))
+    }
+
+    private var activeMention: (range: Range<String.Index>, query: String)? {
+        guard let token = activeToken, token.prefix == "@" else { return nil }
+        return (token.range, token.query)
+    }
+
+    private var activeChannelToken: (range: Range<String.Index>, query: String)? {
+        guard let token = activeToken, token.prefix == "#" else { return nil }
+        return (token.range, token.query)
     }
 
     private var mentionSuggestions: [DiscordGuildMember] {
@@ -524,6 +548,83 @@ struct DiscordChatView: View {
         updated.replaceSubrange(mention.range, with: "<@\(member.user.id)> ")
         draft = updated
         composerFocused = true
+    }
+
+    private var channelSuggestions: [DiscordConversation] {
+        guard let channel = activeChannelToken,
+              let guildID = conversation.guildID else {
+            return []
+        }
+
+        let channels = session.loadedTextChannels(guildID: guildID)
+        guard !channels.isEmpty else { return [] }
+
+        let query = channel.query
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+
+        if query.isEmpty {
+            return Array(channels.prefix(8))
+        }
+
+        let matches = channels.filter {
+            $0.title.lowercased().contains(query)
+        }
+        let sorted = matches.sorted { lhs, rhs in
+            let lhsPrefix = lhs.title.lowercased().hasPrefix(query)
+            let rhsPrefix = rhs.title.lowercased().hasPrefix(query)
+            if lhsPrefix != rhsPrefix {
+                return lhsPrefix
+            }
+            return lhs.title.localizedCaseInsensitiveCompare(rhs.title)
+                == .orderedAscending
+        }
+
+        return Array(sorted.prefix(8))
+    }
+
+    private func selectChannel(_ channel: DiscordConversation) {
+        guard let token = activeChannelToken else { return }
+
+        var updated = draft
+        updated.replaceSubrange(token.range, with: "<#\(channel.id)> ")
+        draft = updated
+        composerFocused = true
+    }
+
+    private func channelSuggestionsRow(_ channels: [DiscordConversation]) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(channels) { channel in
+                    Button {
+                        selectChannel(channel)
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "number")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(DiscordTheme.subtle)
+
+                            Text(channel.title)
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(DiscordTheme.text)
+                                .lineLimit(1)
+                        }
+                        .padding(.horizontal, 10)
+                        .frame(height: 34)
+                        .background(
+                            DiscordTheme.surface,
+                            in: Capsule()
+                        )
+                        .overlay {
+                            Capsule()
+                                .stroke(DiscordTheme.divider, lineWidth: 1)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Mention #\(channel.title)")
+                }
+            }
+        }
     }
 
     private func mentionSuggestionsRow(_ members: [DiscordGuildMember]) -> some View {
@@ -1206,11 +1307,14 @@ struct DiscordChatView: View {
                 .padding(.horizontal, 12)
             }
 
-            if !isUploadingVoice,
-               !voiceRecorder.isRecording,
-               !mentionSuggestions.isEmpty {
-                mentionSuggestionsRow(mentionSuggestions)
-                    .padding(.horizontal, 12)
+            if !isUploadingVoice, !voiceRecorder.isRecording {
+                if !channelSuggestions.isEmpty {
+                    channelSuggestionsRow(channelSuggestions)
+                        .padding(.horizontal, 12)
+                } else if !mentionSuggestions.isEmpty {
+                    mentionSuggestionsRow(mentionSuggestions)
+                        .padding(.horizontal, 12)
+                }
             }
 
             if isUploadingVoice {
