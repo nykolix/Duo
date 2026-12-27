@@ -155,6 +155,10 @@ final class DiscordAPIClient: @unchecked Sendable {
         try await request("guilds/\(guildID)/channels")
     }
 
+    func channel(channelID: String) async throws -> DiscordChannel {
+        try await request("channels/\(channelID)")
+    }
+
     /// Loads a server's boost tier and boost count.
     func guildBoostInfo(guildID: String) async throws -> DiscordGuildBoostInfo {
         let escaped = try encodePathComponent(guildID)

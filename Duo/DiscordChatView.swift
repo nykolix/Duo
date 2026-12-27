@@ -36,6 +36,7 @@ struct DiscordChatView: View {
     @State private var reactionUsersTarget: DiscordReactionUsersTarget?
     @State private var pinConfirmation: String?
     @State private var pinConfirmationToken = UUID()
+    @State private var channelTopic: String?
     @State private var hasScrolledToNewMessages = false
     @FocusState private var composerFocused: Bool
     @FocusState private var searchFocused: Bool
@@ -136,6 +137,10 @@ struct DiscordChatView: View {
             DiscordTheme.chat.ignoresSafeArea()
 
             VStack(spacing: 0) {
+                if let channelTopic {
+                    channelTopicBanner(channelTopic)
+                }
+
                 if isSearching {
                     searchBar
                 }
@@ -201,6 +206,9 @@ struct DiscordChatView: View {
         .task {
             await handlePendingJumpIfNeeded()
             await session.loadMessages(for: conversation)
+        }
+        .task {
+            await loadChannelTopic()
         }
         .onAppear {
             session.setActiveChannel(conversation)
@@ -273,6 +281,52 @@ struct DiscordChatView: View {
             Task { @MainActor in
                 await loadPhoto(item, token: token)
             }
+        }
+    }
+
+    private func channelTopicBanner(_ topic: String) -> some View {
+        let singleLine = topic
+            .replacingOccurrences(of: "\n", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+
+        return HStack(spacing: 6) {
+            Image(systemName: "info.circle")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(DiscordTheme.subtle)
+
+            Text(singleLine)
+                .font(.system(size: 12))
+                .foregroundStyle(DiscordTheme.muted)
+                .lineLimit(1)
+                .truncationMode(.tail)
+
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(DiscordTheme.sidebar)
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(DiscordTheme.divider)
+                .frame(height: 1)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Channel topic: \(singleLine)")
+    }
+
+    @MainActor
+    private func loadChannelTopic() async {
+        guard conversation.kind == .textChannel else {
+            channelTopic = nil
+            return
+        }
+
+        channelTopic = nil
+        do {
+            channelTopic = try await session.channelTopic(channelID: conversation.id)
+        } catch {
+            channelTopic = nil
         }
     }
 

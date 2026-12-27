@@ -306,6 +306,7 @@ struct DiscordChannel: Codable, Identifiable, Hashable {
     let id: String
     let type: Int
     let name: String?
+    let topic: String?
     let guildId: String?
     let parentId: String?
     let position: Int?
@@ -315,6 +316,7 @@ struct DiscordChannel: Codable, Identifiable, Hashable {
         case id
         case type
         case name
+        case topic
         case guildId = "guild_id"
         case parentId = "parent_id"
         case position

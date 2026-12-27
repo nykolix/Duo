@@ -1233,6 +1233,18 @@ final class DiscordSession: ObservableObject {
         )
     }
 
+    /// Loads the topic of a text channel, or nil when it has none.
+    func channelTopic(channelID: String) async throws -> String? {
+        guard let client else {
+            throw DiscordSessionError.notConnected
+        }
+
+        let channel = try await client.channel(channelID: channelID)
+        let topic = channel.topic?.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let topic, !topic.isEmpty else { return nil }
+        return topic
+    }
+
     func guildMember(
         guildID: String,
         userID: String
