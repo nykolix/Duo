@@ -3057,6 +3057,94 @@ final class DiscordSession: ObservableObject {
         }
     }
 
+    /// Resolves the channel a Discord message link points at so the chat can
+    /// open it. Returns nil when Uno cannot open that server or channel.
+    func conversationForDiscordLink(
+        guildID: String,
+        channelID: String
+    ) async -> DiscordConversation? {
+        if guildID == "@me" {
+            return await resolveDMConversation(channelID: channelID)
+        }
+
+        guard let client,
+              guilds.contains(where: { $0.id == guildID }) else {
+            return nil
+        }
+
+        if let cached = loadedGuildSectionsCache[guildID],
+           let entry = cached
+               .flatMap(\.channels)
+               .first(where: { $0.conversation.id == channelID }) {
+            if selectedGuildID != guildID {
+                selectGuild(guildID)
+            }
+            return entry.conversation
+        }
+
+        if selectedGuildID == guildID, guildSections.isEmpty {
+            await loadGuildChannels(id: guildID)
+            if let entry = guildSections
+                .flatMap(\.channels)
+                .first(where: { $0.conversation.id == channelID }) {
+                return entry.conversation
+            }
+        }
+
+        let generation = connectGeneration
+        guard let channel = try? await client.channel(channelID: channelID) else {
+            return nil
+        }
+        guard generation == connectGeneration, self.client != nil else {
+            return nil
+        }
+        if let channelGuildID = channel.guildId, channelGuildID != guildID {
+            return nil
+        }
+        guard channel.type != 4 else { return nil }
+
+        let conversation: DiscordConversation
+        if channel.type == 10 || channel.type == 11 || channel.type == 12 {
+            conversation = DiscordConversation(
+                thread: channel,
+                fallbackGuildID: guildID
+            )
+        } else {
+            conversation = DiscordConversation(channel: channel)
+        }
+
+        if selectedGuildID != guildID {
+            selectGuild(guildID)
+            await loadGuildChannels(id: guildID)
+        }
+
+        return conversation
+    }
+
+    private func resolveDMConversation(
+        channelID: String
+    ) async -> DiscordConversation? {
+        if let existing = dmConversations.first(where: { $0.id == channelID }) {
+            return existing
+        }
+
+        guard let client else { return nil }
+        let generation = connectGeneration
+        guard let channels = try? await client.dmChannels() else { return nil }
+        guard generation == connectGeneration, self.client != nil else {
+            return nil
+        }
+        guard let channel = channels.first(where: { $0.id == channelID }),
+              let conversation = DiscordConversation(dm: channel) else {
+            return nil
+        }
+
+        if !dmConversations.contains(where: { $0.id == conversation.id }) {
+            dmConversations.insert(conversation, at: 0)
+        }
+        return conversation
+    }
+
     /// Resolves the conversation for a server search result, loading the
     /// guild's channels when needed.
     func conversationForSearchResult(

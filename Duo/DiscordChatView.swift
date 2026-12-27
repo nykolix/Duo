@@ -6,7 +6,7 @@ struct DiscordChatView: View {
     @ObservedObject var session: DiscordSession
     @ObservedObject private var theme = DiscordThemeManager.shared
     let conversation: DiscordConversation
-    let onOpenThread: (DiscordConversation) -> Void
+    let onOpenConversation: (DiscordConversation) -> Void
 
     @State private var draft = ""
     @State private var draftSelection: TextSelection?
@@ -290,7 +290,7 @@ struct DiscordChatView: View {
                     session: session,
                     guildID: guildID,
                     channelID: conversation.id,
-                    onOpenThread: onOpenThread
+                    onOpenThread: onOpenConversation
                 )
             }
         }
@@ -823,7 +823,7 @@ struct DiscordChatView: View {
                                     forwardTarget = item.message
                                 },
                                 onOpenLink: { url in
-                                    linkBrowserTarget = DiscordLinkTarget(url: url)
+                                    openLink(url)
                                 },
                                 revealedSpoilers: revealedSpoilers,
                                 onRevealSpoiler: { key in
@@ -1842,6 +1842,58 @@ struct DiscordChatView: View {
         }
     }
 
+    /// Opens a link from a message. Discord message links open the channel in
+    /// Uno and jump to the message; anything else uses the in-app browser.
+    private func openLink(_ url: URL) {
+        guard let link = DiscordMessageLink(url) else {
+            linkBrowserTarget = DiscordLinkTarget(url: url)
+            return
+        }
+
+        Task { @MainActor in
+            guard let target = await session.conversationForDiscordLink(
+                guildID: link.guildID,
+                channelID: link.channelID
+            ) else {
+                linkBrowserTarget = DiscordLinkTarget(url: url)
+                return
+            }
+
+            if target.id == conversation.id {
+                jumpToMessage(id: link.messageID)
+            } else {
+                session.requestMessageJump(
+                    channelID: target.id,
+                    messageID: link.messageID
+                )
+                onOpenConversation(target)
+            }
+        }
+    }
+
+    private func jumpToMessage(id messageID: String) {
+        if isSearching {
+            closeSearch()
+        }
+
+        if messages.contains(where: { $0.id == messageID }) {
+            jump(to: messageID)
+            return
+        }
+
+        Task { @MainActor in
+            let loaded = await session.loadMessage(
+                id: messageID,
+                in: conversation
+            )
+            guard loaded else {
+                showJumpError("Couldn’t load that message.")
+                return
+            }
+            jump(to: messageID)
+        }
+    }
+
     /// Scrolls the chat to the message a reply points at, loading it first
     /// when it is not part of the loaded history yet.
     private func jumpToReply(of message: DiscordMessage) {
@@ -1974,7 +2026,7 @@ struct DiscordChatView: View {
                     in: conversation,
                     name: name
                 )
-                onOpenThread(thread)
+                onOpenConversation(thread)
             } catch {
                 showJumpError("Couldn’t start the thread.")
             }
@@ -2031,6 +2083,50 @@ private enum EmojiPickerTarget: Identifiable {
             return true
         }
         return false
+    }
+}
+
+private struct DiscordMessageLink {
+    let guildID: String
+    let channelID: String
+    let messageID: String
+
+    private static let discordHosts: Set<String> = [
+        "discord.com",
+        "www.discord.com",
+        "ptb.discord.com",
+        "canary.discord.com",
+        "discordapp.com",
+        "www.discordapp.com"
+    ]
+
+    init?(_ url: URL) {
+        let scheme = url.scheme?.lowercased() ?? ""
+        guard scheme == "http" || scheme == "https",
+              let host = url.host?.lowercased(),
+              Self.discordHosts.contains(host) else {
+            return nil
+        }
+
+        let components = url.pathComponents.filter { $0 != "/" }
+        guard components.count >= 4,
+              components[0].lowercased() == "channels" else {
+            return nil
+        }
+
+        let guild = components[1]
+        let channel = components[2]
+        let message = components[3]
+
+        guard (guild == "@me" || UInt64(guild) != nil),
+              UInt64(channel) != nil,
+              UInt64(message) != nil else {
+            return nil
+        }
+
+        self.guildID = guild
+        self.channelID = channel
+        self.messageID = message
     }
 }
 

@@ -83,8 +83,8 @@ struct DiscordHomeView: View {
                 DiscordChatView(
                     session: session,
                     conversation: conversation,
-                    onOpenThread: { thread in
-                        path.append(thread)
+                    onOpenConversation: { target in
+                        path.append(target)
                     }
                 )
             }
