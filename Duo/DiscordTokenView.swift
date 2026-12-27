@@ -3,8 +3,11 @@ import UIKit
 
 struct DiscordTokenView: View {
     @ObservedObject var session: DiscordSession
+    @ObservedObject private var savedAccounts = DiscordSavedAccountsStore.shared
     @State private var token = ""
     @State private var isConnecting = false
+    @State private var signingInAccountID: String?
+    @State private var savedAccountError: String?
     @State private var showQRLogin = false
     @State private var showWebLogin = false
     @State private var showTokenSource = false
@@ -29,6 +32,15 @@ struct DiscordTokenView: View {
 
     private var normalizedMFACode: String {
         mfaCode.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var orderedSavedAccounts: [DiscordSavedAccount] {
+        savedAccounts.accounts.sorted { lhs, rhs in
+            if lhs.savedAt != rhs.savedAt { return lhs.savedAt > rhs.savedAt }
+            return lhs.user.displayName.localizedCaseInsensitiveCompare(
+                rhs.user.displayName
+            ) == .orderedAscending
+        }
     }
 
     var body: some View {
@@ -60,6 +72,10 @@ struct DiscordTokenView: View {
                             .font(.subheadline)
                             .foregroundStyle(DiscordTheme.muted)
                             .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    if !orderedSavedAccounts.isEmpty {
+                        savedAccountsSection
                     }
 
                     Button {
@@ -305,7 +321,11 @@ struct DiscordTokenView: View {
                     .buttonStyle(.borderedProminent)
                     .tint(DiscordTheme.accent)
                     .controlSize(.large)
-                    .disabled(isConnecting || normalizedInput.isEmpty)
+                    .disabled(
+                        isConnecting ||
+                            signingInAccountID != nil ||
+                            normalizedInput.isEmpty
+                    )
 
                     HStack(spacing: 10) {
                         Rectangle()
@@ -466,6 +486,7 @@ struct DiscordTokenView: View {
                         .controlSize(.large)
                         .disabled(
                             isPasswordLoggingIn ||
+                                signingInAccountID != nil ||
                                 normalizedEmail.isEmpty ||
                                 password.isEmpty
                         )
@@ -521,6 +542,116 @@ struct DiscordTokenView: View {
         }
         .sheet(isPresented: $showTokenSource) {
             DiscordPlatformPickerView(session: session)
+        }
+    }
+
+    private var savedAccountsSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("SAVED ACCOUNTS")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(DiscordTheme.muted)
+
+            VStack(spacing: 8) {
+                ForEach(orderedSavedAccounts) { account in
+                    savedAccountRow(account)
+                }
+            }
+
+            if let savedAccountError {
+                HStack(alignment: .top, spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(DiscordTheme.danger)
+
+                    Text(savedAccountError)
+                        .font(.footnote)
+                        .foregroundStyle(DiscordTheme.danger)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityLabel(savedAccountError)
+            }
+        }
+    }
+
+    private func savedAccountRow(_ account: DiscordSavedAccount) -> some View {
+        let isSigningIn = signingInAccountID == account.id
+        let isBusy = signingInAccountID != nil ||
+            isConnecting ||
+            isPasswordLoggingIn ||
+            isSendingSMSCode
+
+        return Button {
+            signIn(to: account)
+        } label: {
+            HStack(spacing: 12) {
+                DiscordAvatar(
+                    url: account.user.avatarURL,
+                    name: account.user.displayName,
+                    size: 40
+                )
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(account.user.displayName)
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(DiscordTheme.text)
+                        .lineLimit(1)
+
+                    Text("@\(account.user.username)")
+                        .font(.system(size: 13))
+                        .foregroundStyle(DiscordTheme.muted)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 0)
+
+                if isSigningIn {
+                    ProgressView()
+                        .tint(DiscordTheme.accent)
+                } else {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(DiscordTheme.subtle)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(
+                DiscordTheme.surface,
+                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(DiscordTheme.divider, lineWidth: 1)
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .disabled(isBusy)
+        .accessibilityLabel(
+            "Sign in as \(account.user.displayName), @\(account.user.username)"
+        )
+    }
+
+    private func signIn(to account: DiscordSavedAccount) {
+        guard signingInAccountID == nil,
+              !isConnecting,
+              !isPasswordLoggingIn else {
+            return
+        }
+
+        signingInAccountID = account.id
+        savedAccountError = nil
+        session.errorMessage = nil
+
+        Task { @MainActor in
+            let connected = await session.switchAccount(to: account)
+            signingInAccountID = nil
+
+            if !connected {
+                savedAccountError = session.errorMessage
+                    ?? "Couldn’t sign in with that account."
+                session.errorMessage = nil
+            }
         }
     }
 
