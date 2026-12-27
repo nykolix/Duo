@@ -16,9 +16,45 @@ struct DiscordServerSearchView: View {
     @State private var openingResultID: String?
     @State private var searchToken = UUID()
     @State private var debounceTask: Task<Void, Never>?
+    @State private var channelFilter: DiscordSearchChannelFilter?
+    @State private var authorFilter: DiscordSearchAuthorFilter?
+    @State private var showChannelPicker = false
+    @State private var showAuthorPicker = false
 
     private var trimmedQuery: String {
         query.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var hasActiveFilters: Bool {
+        channelFilter != nil || authorFilter != nil
+    }
+
+    private var hasSearchCriteria: Bool {
+        !trimmedQuery.isEmpty || hasActiveFilters
+    }
+
+    private var emptyStateMessage: String {
+        let hasQuery = !trimmedQuery.isEmpty
+
+        if let channelFilter, let authorFilter {
+            if hasQuery {
+                return "No messages from \(authorFilter.displayName) in #\(channelFilter.name) match “\(trimmedQuery)”."
+            }
+            return "No messages from \(authorFilter.displayName) in #\(channelFilter.name)."
+        }
+        if let channelFilter {
+            if hasQuery {
+                return "No messages in #\(channelFilter.name) match “\(trimmedQuery)”."
+            }
+            return "No messages in #\(channelFilter.name)."
+        }
+        if let authorFilter {
+            if hasQuery {
+                return "No messages from \(authorFilter.displayName) match “\(trimmedQuery)”."
+            }
+            return "No messages from \(authorFilter.displayName)."
+        }
+        return "No messages in \(guild.name) match “\(trimmedQuery)”."
     }
 
     var body: some View {
@@ -26,7 +62,12 @@ struct DiscordServerSearchView: View {
             ZStack {
                 DiscordTheme.sidebar.ignoresSafeArea()
 
-                content
+                VStack(spacing: 0) {
+                    filterBar
+
+                    content
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             }
             .navigationTitle("Search")
             .navigationBarTitleDisplayMode(.inline)
@@ -49,7 +90,7 @@ struct DiscordServerSearchView: View {
             )
             .onSubmit(of: .search) {
                 debounceTask?.cancel()
-                guard !trimmedQuery.isEmpty else { return }
+                guard hasSearchCriteria else { return }
                 let current = query
                 Task { @MainActor in
                     await search(current)
@@ -58,13 +99,131 @@ struct DiscordServerSearchView: View {
             .onChange(of: query) { _, newValue in
                 scheduleSearch(for: newValue)
             }
+            .onChange(of: channelFilter) { _, _ in
+                filtersDidChange()
+            }
+            .onChange(of: authorFilter) { _, _ in
+                filtersDidChange()
+            }
         }
         .preferredColorScheme(DiscordTheme.preferredColorScheme)
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .presentationBackground(DiscordTheme.sidebar)
+        .sheet(isPresented: $showChannelPicker) {
+            DiscordSearchChannelPickerSheet(
+                session: session,
+                guild: guild,
+                selectedChannelID: channelFilter?.id
+            ) { filter in
+                showChannelPicker = false
+                channelFilter = filter
+            }
+        }
+        .sheet(isPresented: $showAuthorPicker) {
+            DiscordSearchAuthorPickerSheet(
+                session: session,
+                guild: guild,
+                selectedAuthorID: authorFilter?.id
+            ) { filter in
+                showAuthorPicker = false
+                authorFilter = filter
+            }
+        }
         .onDisappear {
             debounceTask?.cancel()
+        }
+    }
+
+    private var filterBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                filterChip(
+                    icon: "number",
+                    title: channelFilter.map { "#\($0.name)" } ?? "Any Channel",
+                    isActive: channelFilter != nil,
+                    accessibilityLabel: "Filter by channel",
+                    action: { showChannelPicker = true },
+                    clearAction: channelFilter.map { _ in { channelFilter = nil } }
+                )
+
+                filterChip(
+                    icon: "person.fill",
+                    title: authorFilter?.displayName ?? "Any Author",
+                    isActive: authorFilter != nil,
+                    accessibilityLabel: "Filter by author",
+                    action: { showAuthorPicker = true },
+                    clearAction: authorFilter.map { _ in { authorFilter = nil } }
+                )
+
+                if hasActiveFilters {
+                    Button("Clear") {
+                        channelFilter = nil
+                        authorFilter = nil
+                    }
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(DiscordTheme.accent)
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, 4)
+                    .accessibilityLabel("Clear filters")
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+        }
+    }
+
+    private func filterChip(
+        icon: String,
+        title: String,
+        isActive: Bool,
+        accessibilityLabel: String,
+        action: @escaping () -> Void,
+        clearAction: (() -> Void)?
+    ) -> some View {
+        HStack(spacing: 4) {
+            Button(action: action) {
+                HStack(spacing: 5) {
+                    Image(systemName: icon)
+                        .font(.system(size: 11, weight: .semibold))
+
+                    Text(title)
+                        .font(.system(size: 13, weight: .semibold))
+                        .lineLimit(1)
+
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 9, weight: .bold))
+                }
+                .foregroundStyle(isActive ? DiscordTheme.accent : DiscordTheme.text)
+                .padding(.horizontal, 10)
+                .frame(height: 32)
+                .background(
+                    isActive ? DiscordTheme.accent.opacity(0.18) : DiscordTheme.surface,
+                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                )
+                .overlay {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .stroke(
+                            isActive
+                                ? DiscordTheme.accent.opacity(0.6)
+                                : DiscordTheme.divider,
+                            lineWidth: 1
+                        )
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(accessibilityLabel)
+            .accessibilityValue(isActive ? title : "None")
+
+            if let clearAction {
+                Button(action: clearAction) {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 16))
+                        .foregroundStyle(DiscordTheme.subtle)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear \(accessibilityLabel.lowercased())")
+            }
         }
     }
 
@@ -86,7 +245,7 @@ struct DiscordServerSearchView: View {
                     .foregroundStyle(DiscordTheme.muted)
                     .multilineTextAlignment(.center)
 
-                if !trimmedQuery.isEmpty {
+                if hasSearchCriteria {
                     Button("Retry") {
                         let current = query
                         Task { @MainActor in
@@ -105,7 +264,7 @@ struct DiscordServerSearchView: View {
                     .font(.title3)
                     .foregroundStyle(DiscordTheme.subtle)
 
-                Text("No messages in \(guild.name) match “\(trimmedQuery)”.")
+                Text(emptyStateMessage)
                     .font(.subheadline)
                     .foregroundStyle(DiscordTheme.muted)
                     .multilineTextAlignment(.center)
@@ -152,7 +311,7 @@ struct DiscordServerSearchView: View {
         debounceTask?.cancel()
 
         let trimmed = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
+        guard !trimmed.isEmpty || hasActiveFilters else {
             searchToken = UUID()
             results = []
             errorMessage = nil
@@ -168,19 +327,40 @@ struct DiscordServerSearchView: View {
         }
     }
 
-    @MainActor
-    private func search(_ rawQuery: String) async {
-        let trimmed = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        let token = UUID()
-        searchToken = token
+    private func filtersDidChange() {
+        debounceTask?.cancel()
 
-        guard !trimmed.isEmpty else {
+        guard hasSearchCriteria else {
+            searchToken = UUID()
             results = []
             errorMessage = nil
             isLoading = false
             hasSearched = false
             return
         }
+
+        let current = query
+        Task { @MainActor in
+            await search(current)
+        }
+    }
+
+    @MainActor
+    private func search(_ rawQuery: String) async {
+        let trimmed = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        let token = UUID()
+        searchToken = token
+
+        guard !trimmed.isEmpty || hasActiveFilters else {
+            results = []
+            errorMessage = nil
+            isLoading = false
+            hasSearched = false
+            return
+        }
+
+        let channelID = channelFilter?.id
+        let authorID = authorFilter?.id
 
         isLoading = true
         hasSearched = true
@@ -190,7 +370,9 @@ struct DiscordServerSearchView: View {
         do {
             let found = try await session.searchGuildMessages(
                 guildID: guild.id,
-                query: trimmed
+                query: trimmed,
+                channelID: channelID,
+                authorID: authorID
             )
             guard searchToken == token else { return }
             results = found

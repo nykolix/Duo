@@ -151,14 +151,26 @@ final class DiscordAPIClient: @unchecked Sendable {
     func searchGuildMessages(
         guildID: String,
         content: String,
+        channelID: String? = nil,
+        authorID: String? = nil,
         limit: Int = 25
     ) async throws -> [DiscordMessage] {
+        var query = [URLQueryItem]()
+        let trimmedContent = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedContent.isEmpty {
+            query.append(URLQueryItem(name: "content", value: trimmedContent))
+        }
+        if let channelID, !channelID.isEmpty {
+            query.append(URLQueryItem(name: "channel_id", value: channelID))
+        }
+        if let authorID, !authorID.isEmpty {
+            query.append(URLQueryItem(name: "author_id", value: authorID))
+        }
+        query.append(URLQueryItem(name: "limit", value: String(min(max(limit, 1), 25))))
+
         let data = try await perform(
             "guilds/\(guildID)/messages/search",
-            query: [
-                URLQueryItem(name: "content", value: content),
-                URLQueryItem(name: "limit", value: String(min(max(limit, 1), 25)))
-            ]
+            query: query
         )
 
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {

@@ -2386,22 +2386,31 @@ final class DiscordSession: ObservableObject {
     }
 
     /// Searches the selected server's messages through Discord and resolves
-    /// each hit's channel name for display.
+    /// each hit's channel name for display. Optional channel and author
+    /// filters narrow the search.
     func searchGuildMessages(
         guildID: String,
-        query: String
+        query: String,
+        channelID: String? = nil,
+        authorID: String? = nil
     ) async throws -> [DiscordGuildSearchResult] {
         guard let client else {
             throw DiscordSessionError.notConnected
         }
 
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return [] }
+        let trimmedChannel = channelID?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedAuthor = authorID?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hasChannel = trimmedChannel?.isEmpty == false
+        let hasAuthor = trimmedAuthor?.isEmpty == false
+        guard !trimmed.isEmpty || hasChannel || hasAuthor else { return [] }
 
         let generation = connectGeneration
         let found = try await client.searchGuildMessages(
             guildID: guildID,
-            content: trimmed
+            content: trimmed,
+            channelID: hasChannel ? trimmedChannel : nil,
+            authorID: hasAuthor ? trimmedAuthor : nil
         )
         guard generation == connectGeneration, self.client != nil else {
             throw DiscordSessionError.notConnected
