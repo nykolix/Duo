@@ -98,7 +98,16 @@ struct DiscordHomeView: View {
 
 private struct DiscordServerRailView: View {
     @ObservedObject var session: DiscordSession
+    @ObservedObject private var folders = DiscordServerFolders.shared
     let onAddServer: () -> Void
+
+    @State private var openFolder: DiscordServerFolder?
+    @State private var editorTarget: DiscordFolderEditorTarget?
+
+    private var ungroupedGuilds: [DiscordGuild] {
+        let grouped = folders.groupedGuildIDs
+        return session.guilds.filter { !grouped.contains($0.id) }
+    }
 
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
@@ -126,7 +135,31 @@ private struct DiscordServerRailView: View {
                     .frame(width: 48, height: 48)
                 }
 
-                ForEach(session.guilds) { guild in
+                ForEach(folders.folders) { folder in
+                    DiscordRailButton(
+                        selected: isFolderSelected(folder),
+                        unreadCount: folderUnreadCount(folder),
+                        label: folder.name,
+                        action: { openFolder = folder }
+                    ) {
+                        DiscordFolderRailTile()
+                    }
+                    .contextMenu {
+                        Button {
+                            editorTarget = DiscordFolderEditorTarget(folder: folder)
+                        } label: {
+                            Label("Edit Folder", systemImage: "pencil")
+                        }
+
+                        Button(role: .destructive) {
+                            folders.delete(id: folder.id)
+                        } label: {
+                            Label("Delete Folder", systemImage: "trash")
+                        }
+                    }
+                }
+
+                ForEach(ungroupedGuilds) { guild in
                     DiscordRailButton(
                         selected: session.selectedGuildID == guild.id,
                         unreadCount: session.guildUnreadCount(guild.id),
@@ -159,6 +192,22 @@ private struct DiscordServerRailView: View {
                     }
                 }
 
+                Button {
+                    editorTarget = DiscordFolderEditorTarget(folder: nil)
+                } label: {
+                    Image(systemName: "folder.badge.plus")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(DiscordTheme.muted)
+                        .frame(width: 48, height: 48)
+                        .background(
+                            DiscordTheme.surface,
+                            in: RoundedRectangle(cornerRadius: 15, style: .continuous)
+                        )
+                        .frame(width: 72, height: 52)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("New Folder")
+
                 Button(action: onAddServer) {
                     Image(systemName: "plus")
                         .font(.system(size: 18, weight: .semibold))
@@ -177,6 +226,23 @@ private struct DiscordServerRailView: View {
             .padding(.bottom, 104)
         }
         .background(DiscordTheme.rail)
+        .sheet(item: $openFolder) { folder in
+            DiscordFolderServersSheet(session: session, folderID: folder.id)
+        }
+        .sheet(item: $editorTarget) { target in
+            DiscordFolderEditorSheet(session: session, folder: target.folder)
+        }
+    }
+
+    private func isFolderSelected(_ folder: DiscordServerFolder) -> Bool {
+        guard let selected = session.selectedGuildID else { return false }
+        return folder.guildIDs.contains(selected)
+    }
+
+    private func folderUnreadCount(_ folder: DiscordServerFolder) -> Int {
+        folder.guildIDs.reduce(0) { total, guildID in
+            total + session.guildUnreadCount(guildID)
+        }
     }
 }
 
@@ -234,6 +300,24 @@ private struct DiscordRailButton<Content: View>: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
+    }
+}
+
+private struct DiscordFolderRailTile: View {
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 15, style: .continuous)
+                .fill(DiscordTheme.surface)
+
+            Image(systemName: "folder.fill")
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(DiscordTheme.muted)
+        }
+        .frame(width: 48, height: 48)
+        .overlay {
+            RoundedRectangle(cornerRadius: 15, style: .continuous)
+                .stroke(DiscordTheme.divider, lineWidth: 1)
+        }
     }
 }
 
