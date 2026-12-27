@@ -371,7 +371,7 @@ final class DiscordAPIClient: @unchecked Sendable {
         channelID: String,
         content: String,
         replyToMessageID: String? = nil,
-        attachment: DiscordPendingAttachment? = nil
+        attachments: [DiscordPendingAttachment] = []
     ) async throws -> DiscordMessage {
         var payload: [String: Any] = [:]
 
@@ -388,18 +388,20 @@ final class DiscordAPIClient: @unchecked Sendable {
             ]
         }
 
-        if let attachment {
-            payload["attachments"] = [
+        if !attachments.isEmpty {
+            payload["attachments"] = attachments.enumerated().map {
+                index,
+                attachment -> [String: Any] in
                 [
-                    "id": 0,
+                    "id": index,
                     "filename": attachment.filename
                 ]
-            ]
+            }
 
             let boundary = "UnoBoundary-\(UUID().uuidString)"
             let body = try multipartBody(
                 payload: payload,
-                attachment: attachment,
+                attachments: attachments,
                 boundary: boundary
             )
 
@@ -420,7 +422,7 @@ final class DiscordAPIClient: @unchecked Sendable {
 
     private func multipartBody(
         payload: [String: Any],
-        attachment: DiscordPendingAttachment,
+        attachments: [DiscordPendingAttachment],
         boundary: String
     ) throws -> Data {
         let payloadData: Data
@@ -442,11 +444,16 @@ final class DiscordAPIClient: @unchecked Sendable {
         append("Content-Type: application/json\r\n\r\n")
         body.append(payloadData)
         append("\r\n")
-        append("--\(boundary)\r\n")
-        append("Content-Disposition: form-data; name=\"files[0]\"; filename=\"\(attachment.filename)\"\r\n")
-        append("Content-Type: \(attachment.mimeType)\r\n\r\n")
-        body.append(attachment.data)
-        append("\r\n--\(boundary)--\r\n")
+
+        for (index, attachment) in attachments.enumerated() {
+            append("--\(boundary)\r\n")
+            append("Content-Disposition: form-data; name=\"files[\(index)]\"; filename=\"\(attachment.filename)\"\r\n")
+            append("Content-Type: \(attachment.mimeType)\r\n\r\n")
+            body.append(attachment.data)
+            append("\r\n")
+        }
+
+        append("--\(boundary)--\r\n")
 
         return body
     }

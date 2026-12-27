@@ -16,8 +16,8 @@ struct DiscordChatView: View {
     @StateObject private var voiceRecorder = DiscordVoiceRecorder()
     @State private var isUploadingVoice = false
     @State private var emojiTarget: EmojiPickerTarget?
-    @State private var photoItem: PhotosPickerItem?
-    @State private var pendingPhoto: PendingPhoto?
+    @State private var photoItems: [PhotosPickerItem] = []
+    @State private var pendingPhotos: [PendingPhoto] = []
     @State private var photoError: String?
     @State private var photoLoadID = UUID()
     @State private var isLoadingPhoto = false
@@ -149,11 +149,11 @@ struct DiscordChatView: View {
         if editingTarget != nil {
             return !trimmedDraft.isEmpty
         }
-        return !trimmedDraft.isEmpty || pendingPhoto != nil
+        return !trimmedDraft.isEmpty || !pendingPhotos.isEmpty
     }
 
     private var hasContent: Bool {
-        !trimmedDraft.isEmpty || pendingPhoto != nil
+        !trimmedDraft.isEmpty || !pendingPhotos.isEmpty
     }
 
     var body: some View {
@@ -348,14 +348,14 @@ struct DiscordChatView: View {
         .fullScreenCover(item: $linkBrowserTarget) { target in
             DiscordInAppBrowserView(url: target.url)
         }
-        .onChange(of: photoItem) { _, item in
-            guard item != nil else { return }
+        .onChange(of: photoItems) { _, items in
+            guard !items.isEmpty else { return }
 
             photoLoadID = UUID()
             let token = photoLoadID
 
             Task { @MainActor in
-                await loadPhoto(item, token: token)
+                await loadPhotos(items, token: token)
             }
         }
         .onChange(of: threadNameDraft) { _, value in
@@ -1169,8 +1169,8 @@ struct DiscordChatView: View {
                     .padding(.horizontal, 12)
             }
 
-            if let pendingPhoto {
-                attachmentPreview(pendingPhoto)
+            if !pendingPhotos.isEmpty {
+                photoPreviewRow
                     .padding(.horizontal, 12)
             }
 
@@ -1308,7 +1308,7 @@ struct DiscordChatView: View {
                 "",
                 in: conversation,
                 replyingTo: replyTarget,
-                attachment: attachment
+                attachments: [attachment]
             )
 
             isUploadingVoice = false
@@ -1324,7 +1324,8 @@ struct DiscordChatView: View {
     private var composerBar: some View {
         HStack(alignment: .bottom, spacing: 4) {
             PhotosPicker(
-                selection: $photoItem,
+                selection: $photoItems,
+                maxSelectionCount: 10,
                 matching: .images
             ) {
                 Group {
@@ -1548,50 +1549,47 @@ struct DiscordChatView: View {
         }
     }
 
-    private func attachmentPreview(_ photo: PendingPhoto) -> some View {
-        HStack(spacing: 10) {
-            Image(uiImage: photo.image)
-                .resizable()
-                .scaledToFill()
-                .frame(width: 54, height: 54)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+    private var photoPreviewRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 10) {
+                ForEach(pendingPhotos) { photo in
+                    ZStack(alignment: .topTrailing) {
+                        Image(uiImage: photo.image)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: 84, height: 84)
+                            .clipShape(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            )
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text(photo.filename)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(DiscordTheme.text)
-                    .lineLimit(1)
-
-                Text("Photo ready to upload")
-                    .font(.system(size: 12))
-                    .foregroundStyle(DiscordTheme.muted)
+                        Button {
+                            removePendingPhoto(photo)
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundStyle(.white)
+                                .frame(width: 24, height: 24)
+                                .background(Color.black.opacity(0.65), in: Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .offset(x: 6, y: -6)
+                        .accessibilityLabel("Remove \(photo.filename)")
+                    }
+                    .padding(.top, 6)
+                    .padding(.trailing, 6)
+                }
             }
-
-            Spacer()
-
-            Button {
-                pendingPhoto = nil
-                photoItem = nil
-                photoError = nil
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(DiscordTheme.muted)
-                    .frame(width: 28, height: 28)
-                    .background(DiscordTheme.selected, in: Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Remove photo")
+            .padding(.vertical, 2)
         }
-        .padding(10)
-        .background(
-            DiscordTheme.surface,
-            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(Color.white.opacity(0.04), lineWidth: 1)
-        )
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func removePendingPhoto(_ photo: PendingPhoto) {
+        pendingPhotos.removeAll { $0.id == photo.id }
+        photoItems = []
+        if pendingPhotos.isEmpty {
+            photoError = nil
+        }
     }
 
     private func replyBanner(_ target: DiscordMessage) -> some View {
@@ -1790,8 +1788,8 @@ struct DiscordChatView: View {
             return
         }
 
-        let photo = pendingPhoto
-        let attachment = photo.map {
+        let photos = pendingPhotos
+        let attachments = photos.map {
             DiscordPendingAttachment(
                 data: $0.data,
                 filename: $0.filename,
@@ -1799,12 +1797,12 @@ struct DiscordChatView: View {
             )
         }
 
-        guard (!text.isEmpty || attachment != nil), !isSending else { return }
+        guard (!text.isEmpty || !attachments.isEmpty), !isSending else { return }
 
         isSending = true
         draft = ""
-        pendingPhoto = nil
-        photoItem = nil
+        pendingPhotos = []
+        photoItems = []
         photoError = nil
 
         Task { @MainActor in
@@ -1812,7 +1810,7 @@ struct DiscordChatView: View {
                 text,
                 in: conversation,
                 replyingTo: replyTarget,
-                attachment: attachment
+                attachments: attachments
             )
 
             isSending = false
@@ -1823,16 +1821,16 @@ struct DiscordChatView: View {
                 if draft.isEmpty {
                     draft = text
                 }
-                if pendingPhoto == nil {
-                    pendingPhoto = photo
+                if pendingPhotos.isEmpty {
+                    pendingPhotos = photos
                 }
             }
         }
     }
 
     @MainActor
-    private func loadPhoto(_ item: PhotosPickerItem?, token: UUID) async {
-        guard let item else { return }
+    private func loadPhotos(_ items: [PhotosPickerItem], token: UUID) async {
+        guard !items.isEmpty else { return }
 
         isLoadingPhoto = true
         photoError = nil
@@ -1843,30 +1841,41 @@ struct DiscordChatView: View {
             }
         }
 
-        do {
-            guard let data = try await item.loadTransferable(type: Data.self),
-                  let image = UIImage(data: data),
-                  let jpegData = image.jpegData(compressionQuality: 0.85) else {
-                if photoLoadID == token {
-                    photoItem = nil
-                    photoError = "Couldn’t load that photo."
+        var loaded: [PendingPhoto] = []
+        var failed = false
+
+        for item in items {
+            do {
+                guard let data = try await item.loadTransferable(type: Data.self),
+                      let image = UIImage(data: data),
+                      let jpegData = image.jpegData(compressionQuality: 0.85) else {
+                    failed = true
+                    continue
                 }
-                return
-            }
 
-            guard photoLoadID == token else { return }
-
-            pendingPhoto = PendingPhoto(
-                data: jpegData,
-                image: image,
-                filename: "photo.jpg"
-            )
-            photoItem = nil
-        } catch {
-            if photoLoadID == token {
-                photoItem = nil
-                photoError = "Couldn’t load that photo."
+                loaded.append(
+                    PendingPhoto(
+                        data: jpegData,
+                        image: image,
+                        filename: "photo.jpg"
+                    )
+                )
+            } catch {
+                failed = true
             }
+        }
+
+        guard photoLoadID == token else { return }
+
+        if !loaded.isEmpty {
+            pendingPhotos.append(contentsOf: loaded)
+        }
+        photoItems = []
+
+        if failed {
+            photoError = loaded.isEmpty
+                ? "Couldn’t load that photo."
+                : "Couldn’t load some photos."
         }
     }
 

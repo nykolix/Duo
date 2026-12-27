@@ -945,10 +945,12 @@ final class DiscordSession: ObservableObject {
         _ content: String,
         in conversation: DiscordConversation,
         replyingTo replyTarget: DiscordMessage? = nil,
-        attachment: DiscordPendingAttachment? = nil
+        attachments: [DiscordPendingAttachment] = []
     ) async -> Bool {
         let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard (!trimmed.isEmpty || attachment != nil), let client else { return false }
+        guard (!trimmed.isEmpty || !attachments.isEmpty), let client else {
+            return false
+        }
 
         let channelID = conversation.id
 
@@ -957,7 +959,7 @@ final class DiscordSession: ObservableObject {
                 channelID: channelID,
                 content: trimmed,
                 replyToMessageID: replyTarget?.id,
-                attachment: attachment
+                attachments: attachments
             )
 
             var current = messagesByChannel[channelID] ?? []
@@ -1005,7 +1007,7 @@ final class DiscordSession: ObservableObject {
             }
         }
 
-        var pendingAttachment: DiscordPendingAttachment?
+        var pendingAttachments: [DiscordPendingAttachment] = []
         if let attachment = message.attachments?.first(where: { $0.isImage }),
            let url = attachment.imageURL {
             guard let downloaded = await downloadForwardAttachment(
@@ -1014,18 +1016,18 @@ final class DiscordSession: ObservableObject {
             ) else {
                 return false
             }
-            pendingAttachment = downloaded
+            pendingAttachments.append(downloaded)
         }
 
         guard !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-            pendingAttachment != nil else {
+            !pendingAttachments.isEmpty else {
             return false
         }
 
         return await sendMessage(
             content,
             in: conversation,
-            attachment: pendingAttachment
+            attachments: pendingAttachments
         )
     }
 
