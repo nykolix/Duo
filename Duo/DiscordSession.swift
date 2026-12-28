@@ -1485,6 +1485,33 @@ final class DiscordSession: ObservableObject {
     }
 
     func joinInvite(_ input: String) async throws -> String {
+        let invite = try await joinInviteCode(input)
+        return invite.guild?.name ?? "the server"
+    }
+
+    /// Joins the server behind an invite and returns its first text channel
+    /// so the invite can open it.
+    func joinInviteAndOpen(_ input: String) async throws -> DiscordConversation? {
+        let invite = try await joinInviteCode(input)
+        guard let guildID = invite.guild?.id else { return nil }
+        return loadedTextChannels(guildID: guildID).first
+    }
+
+    /// Loads an invite's server preview without joining it.
+    func resolveInvite(_ code: String) async throws -> DiscordInviteCode {
+        guard let client else {
+            throw DiscordSessionError.notConnected
+        }
+
+        let generation = connectGeneration
+        let invite = try await client.resolveInvite(code: code)
+        guard generation == connectGeneration, self.client != nil else {
+            throw DiscordSessionError.notConnected
+        }
+        return invite
+    }
+
+    private func joinInviteCode(_ input: String) async throws -> DiscordInviteCode {
         guard let code = Self.inviteCode(from: input) else {
             throw DiscordSessionError.invalidInvite
         }
@@ -1502,7 +1529,7 @@ final class DiscordSession: ObservableObject {
             await loadGuildChannels(id: guildID)
         }
 
-        return invite.guild?.name ?? "the server"
+        return invite
     }
 
     private static func inviteCode(from input: String) -> String? {

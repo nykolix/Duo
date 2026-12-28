@@ -42,6 +42,7 @@ struct DiscordChatView: View {
     @State private var jumpErrorToken = UUID()
     @State private var photoViewerTarget: DiscordPhotoViewerTarget?
     @State private var linkBrowserTarget: DiscordLinkTarget?
+    @State private var inviteTarget: DiscordInviteTarget?
     @State private var revealedSpoilers: Set<String> = []
     @State private var profileTarget: DiscordProfileTarget?
     @State private var reactionUsersTarget: DiscordReactionUsersTarget?
@@ -350,6 +351,17 @@ struct DiscordChatView: View {
             DiscordForwardMessageView(session: session) { destination in
                 forward(message, to: destination)
             }
+        }
+        .sheet(item: $inviteTarget) { target in
+            DiscordInviteSheetView(
+                session: session,
+                target: target,
+                onJoined: { conversation in
+                    if let conversation {
+                        onOpenConversation(conversation)
+                    }
+                }
+            )
         }
         .fullScreenCover(item: $photoViewerTarget) { target in
             if let url = target.attachment.imageURL {
@@ -2257,9 +2269,15 @@ struct DiscordChatView: View {
         }
     }
 
-    /// Opens a link from a message. Discord message links open the channel in
-    /// Uno and jump to the message; anything else uses the in-app browser.
+    /// Opens a link from a message. Discord invite links open an invite sheet,
+    /// Discord message links open the channel in Uno and jump to the message,
+    /// and anything else uses the in-app browser.
     private func openLink(_ url: URL) {
+        if let invite = DiscordInviteLink(url) {
+            inviteTarget = DiscordInviteTarget(url: url, code: invite.code)
+            return
+        }
+
         guard let link = DiscordMessageLink(url) else {
             linkBrowserTarget = DiscordLinkTarget(url: url)
             return
