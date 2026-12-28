@@ -4012,8 +4012,8 @@ private struct DiscordAccountSheet: View {
 
                             Text(
                                 instagram.activity == nil
-                                    ? "Choose an activity, or automate Set Instagram Presence in Shortcuts (App → Instagram → Is Opened / Is Closed)."
-                                    : "Showing on Discord. Pick Off here or in Shortcuts when you leave Instagram."
+                                    ? "Choose an activity to show on Discord."
+                                    : "Showing on Discord. Pick Off when you leave Instagram."
                             )
                             .font(.system(size: 11))
                             .foregroundStyle(DiscordTheme.muted)

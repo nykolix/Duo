@@ -1,4 +1,3 @@
-import AppIntents
 import Combine
 import Foundation
 
@@ -220,72 +219,5 @@ final class DiscordInstagramPresence: ObservableObject {
         } catch {
             return nil
         }
-    }
-}
-
-enum InstagramPresenceIntentOption: String, AppEnum {
-    case reels
-    case messages
-    case home
-    case settings
-    case off
-
-    static var typeDisplayRepresentation: TypeDisplayRepresentation {
-        TypeDisplayRepresentation(name: "Instagram Activity")
-    }
-
-    static var caseDisplayRepresentations: [InstagramPresenceIntentOption: DisplayRepresentation] {
-        [
-            .reels: DisplayRepresentation(title: "Watching Reels"),
-            .messages: DisplayRepresentation(title: "Messaging People"),
-            .home: DisplayRepresentation(title: "Home Screen"),
-            .settings: DisplayRepresentation(title: "Settings"),
-            .off: DisplayRepresentation(title: "Off")
-        ]
-    }
-
-    var activity: DiscordInstagramActivity? {
-        switch self {
-        case .reels:
-            return .reels
-        case .messages:
-            return .messages
-        case .home:
-            return .home
-        case .settings:
-            return .settings
-        case .off:
-            return nil
-        }
-    }
-}
-
-/// Lets a Shortcuts automation switch the Instagram activity shown on Discord,
-/// and wakes Uno in the background when needed.
-struct SetInstagramPresenceIntent: AppIntent {
-    static let title: LocalizedStringResource = "Set Instagram Presence"
-    static let description = IntentDescription(
-        "Shows on Discord what you are doing on Instagram (Reels, Messaging, Home Screen or Settings)."
-    )
-    static let openAppWhenRun: Bool = false
-
-    @Parameter(title: "Activity")
-    var activity: InstagramPresenceIntentOption
-
-    init() {}
-
-    init(activity: InstagramPresenceIntentOption) {
-        self.activity = activity
-    }
-
-    func perform() async throws -> some IntentResult {
-        let selected = activity
-        await MainActor.run {
-            DiscordInstagramPresence.shared.set(selected.activity)
-        }
-        if selected.activity != nil {
-            await DiscordWakeBridge.wakeFromShortcut()
-        }
-        return .result()
     }
 }
