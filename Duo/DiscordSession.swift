@@ -1916,6 +1916,37 @@ final class DiscordSession: ObservableObject {
             }
     }
 
+    /// Loads everyone you have blocked from Discord.
+    func loadBlockedUsers() async throws -> [DiscordUser] {
+        guard let client else {
+            throw DiscordSessionError.notConnected
+        }
+
+        let generation = connectGeneration
+        let relationships = try await client.relationships()
+        guard generation == connectGeneration, self.client != nil else {
+            throw DiscordSessionError.notConnected
+        }
+
+        let blocked = relationships.filter { $0.type == 2 }
+        blockedUserIDs = Set(blocked.map(\.id))
+
+        var seen = Set<String>()
+        return blocked
+            .compactMap { relationship -> DiscordUser? in
+                guard let user = relationship.user,
+                      !user.id.isEmpty,
+                      seen.insert(user.id).inserted else {
+                    return nil
+                }
+                return user
+            }
+            .sorted { lhs, rhs in
+                lhs.displayName.localizedCaseInsensitiveCompare(rhs.displayName)
+                    == .orderedAscending
+            }
+    }
+
     func sendFriendRequest(_ username: String) async throws {
         let trimmed = username
             .trimmingCharacters(in: .whitespacesAndNewlines)

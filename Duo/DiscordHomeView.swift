@@ -3122,6 +3122,7 @@ private struct DiscordAccountSheet: View {
     @State private var showThemePicker = false
     @State private var showPlatformPicker = false
     @State private var showCustomStatusSheet = false
+    @State private var showBlockedUsersSheet = false
     @State private var switchingAccountID: String?
     @State private var accountSwitchError: String?
     @AppStorage("UnoRobloxUsername") private var robloxUsername = ""
@@ -3304,6 +3305,50 @@ private struct DiscordAccountSheet: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Custom Status")
+
+                    Button {
+                        showBlockedUsersSheet = true
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "nosign")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(DiscordTheme.accent)
+                                .frame(width: 36, height: 36)
+                                .background(
+                                    DiscordTheme.selected,
+                                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                )
+
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Blocked Users")
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(DiscordTheme.text)
+
+                                Text("Review and unblock people you’ve blocked.")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(DiscordTheme.muted)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+
+                            Spacer()
+
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(DiscordTheme.subtle)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(
+                            DiscordTheme.surface,
+                            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        )
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .stroke(Color.white.opacity(0.04), lineWidth: 1)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Blocked Users")
 
                     VStack(spacing: 10) {
                         HStack(spacing: 12) {
@@ -3743,6 +3788,9 @@ private struct DiscordAccountSheet: View {
             }
             .sheet(isPresented: $showCustomStatusSheet) {
                 DiscordCustomStatusSheet(session: session)
+            }
+            .sheet(isPresented: $showBlockedUsersSheet) {
+                DiscordBlockedUsersSheet(session: session)
             }
         }
         .presentationDetents([.medium, .large])
