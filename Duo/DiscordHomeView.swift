@@ -4677,7 +4677,21 @@ private struct DiscordRobloxPresencePreviewCard: View {
                         Text(state)
                             .font(.system(size: 11))
                             .foregroundStyle(DiscordTheme.muted)
-                            .lineLimit(3)
+                            .lineLimit(2)
+                    }
+
+                    if let serverDetails = preview.serverDetails, !serverDetails.isEmpty {
+                        Text(serverDetails)
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(DiscordTheme.subtle)
+                            .lineLimit(1)
+                    }
+
+                    if let gameStats = preview.gameStats, !gameStats.isEmpty {
+                        Text(gameStats)
+                            .font(.system(size: 10))
+                            .foregroundStyle(DiscordTheme.subtle)
+                            .lineLimit(2)
                     }
 
                     if let startedAt = preview.startedAt {

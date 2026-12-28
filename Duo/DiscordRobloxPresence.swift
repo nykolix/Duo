@@ -9,6 +9,8 @@ struct DiscordRobloxPresencePreview: Equatable {
     let primaryLinkURL: URL?
     let startedAt: Date?
     let isGame: Bool
+    let serverDetails: String?
+    let gameStats: String?
 }
 
 /// Polls Roblox's presence API for the cookie account (or the configured
@@ -47,11 +49,22 @@ final class DiscordRobloxPresence: ObservableObject {
         let rootPlaceID: Int?
         let genre: String?
         let visits: Int?
+        let favoritedCount: Int?
+        let maxPlayers: Int?
+        let ratingPercent: Int?
     }
 
     private struct ServerDetails {
         let playing: Int
         let maxPlayers: Int
+        let fps: Double?
+        let ping: Int?
+    }
+
+    private struct GameProfile {
+        let displayName: String
+        let tagline: String?
+        let roundLength: String?
     }
 
     private struct PresenceContext {
@@ -60,6 +73,8 @@ final class DiscordRobloxPresence: ObservableObject {
         let creatorName: String?
         let genre: String?
         let visits: Int?
+        let favoritedCount: Int?
+        let ratingPercent: Int?
         let totalPlaying: Int?
         let server: ServerDetails?
         let rootPlaceID: Int?
@@ -132,6 +147,7 @@ final class DiscordRobloxPresence: ObservableObject {
     private var currentActivitySignature: String?
     private var currentStartedAt: Date?
     private var gameCache: [Int: (details: GameDetails, fetchedAt: Date)] = [:]
+    private var voteCache: [Int: (rating: Int?, fetchedAt: Date)] = [:]
     private var serverCache: (
         placeID: Int,
         servers: [String: ServerDetails],
@@ -505,6 +521,8 @@ final class DiscordRobloxPresence: ObservableObject {
                 creatorName: nil,
                 genre: nil,
                 visits: nil,
+                favoritedCount: nil,
+                ratingPercent: nil,
                 totalPlaying: nil,
                 server: nil,
                 rootPlaceID: presence.rootPlaceID,
@@ -551,6 +569,8 @@ final class DiscordRobloxPresence: ObservableObject {
             creatorName: game?.creatorName,
             genre: game?.genre,
             visits: game?.visits,
+            favoritedCount: game?.favoritedCount,
+            ratingPercent: game?.ratingPercent,
             totalPlaying: game?.playing,
             server: server,
             rootPlaceID: rootPlaceID,
@@ -832,6 +852,10 @@ final class DiscordRobloxPresence: ObservableObject {
                 ?? (first["genre"] as? String)
             let genre = rawGenre?
                 .trimmingCharacters(in: .whitespacesAndNewlines)
+            let rating = await fetchGameRating(
+                universeID: universeID,
+                cookie: cookie
+            )
             let details = GameDetails(
                 name: first["name"] as? String,
                 creatorName: (first["creator"] as? [String: Any])?["name"] as? String,
@@ -840,13 +864,91 @@ final class DiscordRobloxPresence: ObservableObject {
                 genre: (genre?.isEmpty == false && genre?.caseInsensitiveCompare("All") != .orderedSame)
                     ? genre
                     : nil,
-                visits: first["visits"] as? Int
+                visits: first["visits"] as? Int,
+                favoritedCount: first["favoritedCount"] as? Int,
+                maxPlayers: first["maxPlayers"] as? Int,
+                ratingPercent: rating
             )
             gameCache[universeID] = (details, Date())
             return details
         } catch {
             return gameCache[universeID]?.details
         }
+    }
+
+    /// Loads a game's like percentage from its Roblox votes.
+    private func fetchGameRating(
+        universeID: Int,
+        cookie: String
+    ) async -> Int? {
+        let now = Date()
+        if let cached = voteCache[universeID],
+           now.timeIntervalSince(cached.fetchedAt) < 600 {
+            return cached.rating
+        }
+
+        guard let url = URL(
+            string: "https://games.roblox.com/v1/games/votes?universeIds=\(universeID)"
+        ) else {
+            return nil
+        }
+
+        do {
+            let json = try await requestJSON(
+                url: url,
+                method: "GET",
+                body: nil,
+                cookie: cookie
+            )
+            guard let data = json["data"] as? [[String: Any]],
+                  let first = data.first(where: {
+                      ($0["id"] as? Int) == universeID
+                  }) ?? data.first,
+                  let up = first["upVotes"] as? Int,
+                  let down = first["downVotes"] as? Int,
+                  up + down > 0 else {
+                voteCache[universeID] = (nil, now)
+                return nil
+            }
+            let rating = Int(
+                (Double(up) / Double(up + down) * 100).rounded()
+            )
+            voteCache[universeID] = (rating, now)
+            return rating
+        } catch {
+            return voteCache[universeID]?.rating
+        }
+    }
+
+    private static func gameProfile(
+        universeID: Int?,
+        rootPlaceID: Int?,
+        name: String?
+    ) -> GameProfile? {
+        let compact = (name ?? "")
+            .lowercased()
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .joined()
+
+        if universeID == 3647333358 ||
+            rootPlaceID == 9872472334 ||
+            compact.contains("evade") {
+            return GameProfile(
+                displayName: "Evade",
+                tagline: "3-minute survival rounds",
+                roundLength: "3:00"
+            )
+        }
+        if universeID == 3717264063 ||
+            rootPlaceID == 10118559731 ||
+            compact.contains("nicosnextbots") {
+            return GameProfile(
+                displayName: "Nico's Nextbots",
+                tagline: "Escaping the nextbots",
+                roundLength: nil
+            )
+        }
+        return nil
     }
 
     private func fetchServerDetails(
@@ -885,7 +987,9 @@ final class DiscordRobloxPresence: ObservableObject {
                     }
                     servers[id.lowercased()] = ServerDetails(
                         playing: playing,
-                        maxPlayers: maxPlayers
+                        maxPlayers: maxPlayers,
+                        fps: (server["fps"] as? NSNumber)?.doubleValue,
+                        ping: (server["ping"] as? NSNumber)?.intValue
                     )
                 }
             }
@@ -960,20 +1064,35 @@ final class DiscordRobloxPresence: ObservableObject {
 
         switch presence.type {
         case 2:
+            let rootPlaceID = context.rootPlaceID ?? presence.rootPlaceID
             let rawName = (presence.gameName ?? context.gameName ?? "")
                 .trimmingCharacters(in: .whitespacesAndNewlines)
-            details = Self.clamped(rawName.isEmpty ? "A Roblox game" : rawName, 128)
+            let profile = Self.gameProfile(
+                universeID: presence.universeID,
+                rootPlaceID: rootPlaceID,
+                name: rawName.isEmpty ? context.gameName : rawName
+            )
+            details = Self.clamped(
+                profile?.displayName ?? (rawName.isEmpty ? "A Roblox game" : rawName),
+                128
+            )
 
             var parts: [String] = []
+            if let tagline = profile?.tagline {
+                parts.append(tagline)
+            }
             if let mapName = context.mapName?.trimmingCharacters(
                 in: .whitespacesAndNewlines
             ),
                !mapName.isEmpty,
                mapName.caseInsensitiveCompare(details) != .orderedSame {
-                parts.append("Map: \(Self.clamped(mapName, 60))")
+                parts.append("Map: \(Self.clamped(mapName, 42))")
             }
             if let server = context.server {
                 parts.append("\(server.playing)/\(server.maxPlayers) in server")
+                if let fps = server.fps, fps > 0 {
+                    parts.append("\(Int(fps.rounded())) FPS")
+                }
             } else if let playing = context.totalPlaying, playing > 0 {
                 parts.append("\(Self.compactCount(playing)) playing")
             }
@@ -995,6 +1114,9 @@ final class DiscordRobloxPresence: ObservableObject {
                !genre.isEmpty {
                 parts.append(Self.clamped(genre, 24))
             }
+            if let rating = context.ratingPercent, rating > 0 {
+                parts.append("\(rating)% liked")
+            }
             if let visits = context.visits, visits > 0 {
                 parts.append("\(Self.compactCount(visits)) visits")
             }
@@ -1006,7 +1128,6 @@ final class DiscordRobloxPresence: ObservableObject {
             }
             state = Self.joined(parts, limit: 128)
 
-            let rootPlaceID = context.rootPlaceID ?? presence.rootPlaceID
             let gameURL = rootPlaceID.map { "\(Self.gameBaseURL)\($0)" }
             let joinURL: String? = {
                 guard let rootPlaceID, rootPlaceID > 0,
@@ -1128,6 +1249,49 @@ final class DiscordRobloxPresence: ObservableObject {
         let linkString: String? = presence.type == 2
             ? (stateURL ?? detailsURL)
             : (detailsURL ?? profileURL)
+        let previewProfile: GameProfile? = presence.type == 2
+            ? Self.gameProfile(
+                universeID: presence.universeID,
+                rootPlaceID: context.rootPlaceID ?? presence.rootPlaceID,
+                name: context.gameName ?? presence.gameName
+            )
+            : nil
+        let serverDetails: String? = {
+            guard presence.type == 2, let server = context.server else {
+                return nil
+            }
+            var parts = ["\(server.playing)/\(server.maxPlayers) in server"]
+            if let fps = server.fps, fps > 0 {
+                parts.append("\(Int(fps.rounded())) FPS")
+            }
+            if let ping = server.ping, ping > 0 {
+                parts.append("\(ping) ms")
+            }
+            return parts.joined(separator: " · ")
+        }()
+        let gameStats: String? = {
+            guard presence.type == 2 else { return nil }
+            var parts: [String] = []
+            if let round = previewProfile?.roundLength {
+                parts.append("\(round) rounds")
+            }
+            if let genre = context.genre?.trimmingCharacters(
+                in: .whitespacesAndNewlines
+            ),
+               !genre.isEmpty {
+                parts.append(genre)
+            }
+            if let rating = context.ratingPercent, rating > 0 {
+                parts.append("\(rating)% liked")
+            }
+            if let favorites = context.favoritedCount, favorites > 0 {
+                parts.append("\(Self.compactCount(favorites)) favorites")
+            }
+            if let visits = context.visits, visits > 0 {
+                parts.append("\(Self.compactCount(visits)) visits")
+            }
+            return parts.isEmpty ? nil : parts.joined(separator: " · ")
+        }()
         let newPreview = DiscordRobloxPresencePreview(
             title: details,
             state: state,
@@ -1137,7 +1301,9 @@ final class DiscordRobloxPresence: ObservableObject {
             avatarURL: avatarPreviewURL,
             primaryLinkURL: linkString.flatMap(URL.init(string:)),
             startedAt: startedAt,
-            isGame: presence.type == 2
+            isGame: presence.type == 2,
+            serverDetails: serverDetails,
+            gameStats: gameStats
         )
         if preview != newPreview {
             preview = newPreview
