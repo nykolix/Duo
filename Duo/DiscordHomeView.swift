@@ -4680,6 +4680,20 @@ private struct DiscordRobloxPresencePreviewCard: View {
                             .lineLimit(2)
                     }
 
+                    if let label = preview.roundLabel, !label.isEmpty {
+                        if let endsAt = preview.roundEndsAt {
+                            TimelineView(.periodic(from: Date(), by: 1)) { context in
+                                Text("\(label) \(countdownText(to: endsAt, from: context.date)) left")
+                                    .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                                    .foregroundStyle(DiscordTheme.accent)
+                            }
+                        } else {
+                            Text(label)
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(DiscordTheme.accent)
+                        }
+                    }
+
                     if let serverDetails = preview.serverDetails, !serverDetails.isEmpty {
                         Text(serverDetails)
                             .font(.system(size: 10, weight: .medium))
@@ -4700,6 +4714,25 @@ private struct DiscordRobloxPresencePreviewCard: View {
                                 .font(.system(size: 10, weight: .medium).monospacedDigit())
                                 .foregroundStyle(DiscordTheme.subtle)
                         }
+                    }
+
+                    if roblox.canSyncRound {
+                        Button {
+                            roblox.syncRound()
+                        } label: {
+                            Label(
+                                preview.roundSynced ? "Resync Round" : "Sync Round",
+                                systemImage: "timer"
+                            )
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(DiscordTheme.accent)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(DiscordTheme.surface, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Sync Roblox Round Timer")
+                        .padding(.top, 2)
                     }
                 }
 
@@ -4755,6 +4788,13 @@ private struct DiscordRobloxPresencePreviewCard: View {
         if hours > 0 {
             return String(format: "%d:%02d:%02d", hours, minutes, remaining)
         }
+        return String(format: "%d:%02d", minutes, remaining)
+    }
+
+    private func countdownText(to endsAt: Date, from now: Date) -> String {
+        let seconds = max(0, Int(endsAt.timeIntervalSince(now).rounded(.up)))
+        let minutes = seconds / 60
+        let remaining = seconds % 60
         return String(format: "%d:%02d", minutes, remaining)
     }
 }
