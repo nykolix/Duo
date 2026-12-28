@@ -55,6 +55,40 @@ enum DiscordBackgroundNotifications {
         try? await center.add(request)
     }
 
+    static func scheduleFriendRequests(_ requests: [DiscordUser]) async {
+        guard !requests.isEmpty else { return }
+
+        let center = UNUserNotificationCenter.current()
+        let settings = await center.notificationSettings()
+
+        guard settings.authorizationStatus == .authorized ||
+              settings.authorizationStatus == .provisional ||
+              settings.authorizationStatus == .ephemeral else {
+            return
+        }
+
+        for user in requests {
+            let content = UNMutableNotificationContent()
+            content.title = "Friend Request"
+            content.subtitle = user.displayName
+            content.body = "@\(user.username) sent you a friend request."
+            content.sound = .default
+            content.userInfo = [
+                "kind": "friendRequest",
+                "userID": user.id
+            ]
+
+            let identifier = "friend-request-\(user.id)"
+            let request = UNNotificationRequest(
+                identifier: identifier,
+                content: content,
+                trigger: nil
+            )
+
+            try? await center.add(request)
+        }
+    }
+
     private static func subtitle(
         for conversation: DiscordConversation,
         guildName: String?

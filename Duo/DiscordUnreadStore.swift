@@ -38,6 +38,7 @@ final class DiscordUnreadStore {
     private let channelMuteEndsKey = "discord.unread.channelMuteEnds"
     private let guildMuteEndsKey = "discord.unread.guildMuteEnds"
     private let mentionChannelsKey = "discord.unread.mentions"
+    private let friendRequestBaselineKey = "discord.friendRequests.notified"
 
     private init() {}
 
@@ -479,12 +480,28 @@ final class DiscordUnreadStore {
         UNUserNotificationCenter.current().setBadgeCount(count) { _ in }
     }
 
+    func friendRequestNotificationBaseline() -> Set<String>? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let stored = defaults.stringArray(forKey: friendRequestBaselineKey) else {
+            return nil
+        }
+        return Set(stored)
+    }
+
+    func setFriendRequestNotificationBaseline(_ ids: Set<String>) {
+        lock.lock()
+        defaults.set(ids.sorted(), forKey: friendRequestBaselineKey)
+        lock.unlock()
+    }
+
     func clearUnreadData() {
         lock.lock()
         defaults.removeObject(forKey: baselinesKey)
         defaults.removeObject(forKey: unreadCountsKey)
         defaults.removeObject(forKey: channelGuildsKey)
         defaults.removeObject(forKey: mentionChannelsKey)
+        defaults.removeObject(forKey: friendRequestBaselineKey)
         lock.unlock()
 
         updateBadge()

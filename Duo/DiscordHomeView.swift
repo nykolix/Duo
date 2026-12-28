@@ -14,6 +14,7 @@ struct DiscordHomeView: View {
     @State private var showNotificationsSheet = false
     @State private var showQuickSwitcher = false
     @State private var showSavedMessagesSheet = false
+    @State private var showAddFriend = false
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -31,7 +32,8 @@ struct DiscordHomeView: View {
                         session: session,
                         openConversation: { conversation in
                             path.append(conversation)
-                        }
+                        },
+                        showAddFriend: $showAddFriend
                     )
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(DiscordTheme.sidebar)
@@ -136,6 +138,12 @@ struct DiscordHomeView: View {
                 await openPendingNotificationRoute()
             }
         }
+        .onChange(of: notificationRouter.pendingOpenAddFriend) { _, shouldOpen in
+            guard shouldOpen else { return }
+            Task { @MainActor in
+                await openPendingNotificationRoute()
+            }
+        }
         .sheet(
             isPresented: $showJoinSheet,
             onDismiss: {
@@ -171,10 +179,17 @@ struct DiscordHomeView: View {
                 path.append(conversation)
             }
         }
+        .sheet(isPresented: $showAddFriend) {
+            DiscordAddFriendSheet(session: session)
+        }
     }
 
     @MainActor
     private func openPendingNotificationRoute() async {
+        if notificationRouter.takePendingOpenAddFriend() {
+            showAddFriend = true
+        }
+
         guard let route = notificationRouter.takePendingRoute() else { return }
 
         if let conversation = await session.openConversation(for: route) {
@@ -539,6 +554,7 @@ struct DiscordGuildIconView: View {
 private struct DiscordConversationPanel: View {
     @ObservedObject var session: DiscordSession
     let openConversation: (DiscordConversation) -> Void
+    @Binding var showAddFriend: Bool
 
     var body: some View {
         Group {
@@ -551,7 +567,8 @@ private struct DiscordConversationPanel: View {
             } else {
                 DiscordDirectMessagesSidebarView(
                     session: session,
-                    openConversation: openConversation
+                    openConversation: openConversation,
+                    showAddFriend: $showAddFriend
                 )
             }
         }
@@ -564,10 +581,10 @@ private struct DiscordDirectMessagesSidebarView: View {
     @ObservedObject private var pinnedStore = DiscordPinnedConversationsStore.shared
     @ObservedObject private var draftStore = DiscordDraftStore.shared
     let openConversation: (DiscordConversation) -> Void
+    @Binding var showAddFriend: Bool
 
     @State private var isSearching = false
     @State private var query = ""
-    @State private var showAddFriend = false
     @State private var showFriends = false
     @State private var showNewMessage = false
     @State private var leavingGroup: DiscordConversation?
@@ -681,9 +698,6 @@ private struct DiscordDirectMessagesSidebarView: View {
             DiscordFriendsSheet(session: session) { conversation in
                 openConversation(conversation)
             }
-        }
-        .sheet(isPresented: $showAddFriend) {
-            DiscordAddFriendSheet(session: session)
         }
         .sheet(isPresented: $showNewMessage) {
             DiscordNewMessageSheet(session: session) { conversation in

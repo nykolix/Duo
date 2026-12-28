@@ -20,6 +20,7 @@ final class DiscordNotificationRouter: ObservableObject {
     static let shared = DiscordNotificationRouter()
 
     @Published private(set) var pendingRoute: DiscordNotificationRoute?
+    @Published private(set) var pendingOpenAddFriend = false
 
     private init() {}
 
@@ -31,6 +32,16 @@ final class DiscordNotificationRouter: ObservableObject {
         let route = pendingRoute
         pendingRoute = nil
         return route
+    }
+
+    func openAddFriend() {
+        pendingOpenAddFriend = true
+    }
+
+    func takePendingOpenAddFriend() -> Bool {
+        let value = pendingOpenAddFriend
+        pendingOpenAddFriend = false
+        return value
     }
 }
 

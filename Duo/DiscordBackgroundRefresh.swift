@@ -84,6 +84,14 @@ final class DuoAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationC
             return
         }
 
+        if userInfo["kind"] as? String == "friendRequest" {
+            Task { @MainActor in
+                DiscordNotificationRouter.shared.openAddFriend()
+            }
+            completionHandler()
+            return
+        }
+
         if let channelID = userInfo["channelID"] as? String {
             let guildID = userInfo["guildID"] as? String
             let kindValue = userInfo["kind"] as? String

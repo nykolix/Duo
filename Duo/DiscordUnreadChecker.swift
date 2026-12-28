@@ -49,6 +49,12 @@ enum DiscordUnreadChecker {
         var allChecksSucceeded = true
 
         do {
+            try await checkFriendRequests(client: client)
+        } catch {
+            allChecksSucceeded = false
+        }
+
+        do {
             let dmChannels = try await client.dmChannels()
             await checkDirectMessages(
                 dmChannels,
@@ -72,6 +78,30 @@ enum DiscordUnreadChecker {
 
         store.updateBadge()
         return allChecksSucceeded && !Task.isCancelled
+    }
+
+    private static func checkFriendRequests(client: DiscordAPIClient) async throws {
+        let relationships = try await client.relationships()
+        guard !Task.isCancelled else { return }
+
+        var seen = Set<String>()
+        let incoming = relationships
+            .filter { $0.type == 3 }
+            .compactMap(\.user)
+            .filter { user in
+                !user.id.isEmpty && seen.insert(user.id).inserted
+            }
+
+        let store = DiscordUnreadStore.shared
+        let currentIDs = Set(incoming.map(\.id))
+        let previousIDs = store.friendRequestNotificationBaseline()
+        store.setFriendRequestNotificationBaseline(currentIDs)
+
+        // The first refresh records what is already pending without notifying.
+        guard let previousIDs else { return }
+
+        let newRequests = incoming.filter { !previousIDs.contains($0.id) }
+        await DiscordBackgroundNotifications.scheduleFriendRequests(newRequests)
     }
 
     private static func checkDirectMessages(
