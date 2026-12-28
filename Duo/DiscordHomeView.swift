@@ -1279,6 +1279,7 @@ private struct DiscordGuildSidebarView: View {
     @State private var showCreateChannelSheet = false
     @State private var editingTopicConversation: DiscordConversation?
     @State private var boostInfo: DiscordGuildBoostInfo?
+    @State private var bannerURL: URL?
     @FocusState private var searchFocused: Bool
 
     private var trimmedQuery: String {
@@ -1454,10 +1455,12 @@ private struct DiscordGuildSidebarView: View {
             DiscordEditTopicSheet(session: session, conversation: conversation)
         }
         .task(id: guild.id) {
+            await loadBanner()
             await loadBoostInfo()
         }
         .onChange(of: guild.id) { _, _ in
             boostInfo = nil
+            bannerURL = nil
         }
     }
 
@@ -1549,6 +1552,19 @@ private struct DiscordGuildSidebarView: View {
     }
 
     @MainActor
+    private func loadBanner() async {
+        bannerURL = guild.bannerURL
+
+        do {
+            let loaded = try await session.guildBannerURL(guildID: guild.id)
+            guard !Task.isCancelled else { return }
+            bannerURL = loaded
+        } catch {
+            // Keep the header we already have when Discord doesn't return a banner.
+        }
+    }
+
+    @MainActor
     private func loadBoostInfo() async {
         boostInfo = nil
 
@@ -1563,7 +1579,7 @@ private struct DiscordGuildSidebarView: View {
 
     private var banner: some View {
         ZStack {
-            if let url = guild.bannerURL {
+            if let url = bannerURL {
                 AsyncImage(url: url) { phase in
                     if let image = phase.image {
                         image

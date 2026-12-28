@@ -260,6 +260,12 @@ final class DiscordAPIClient: @unchecked Sendable {
         }
     }
 
+    /// Loads a server's details, including its banner.
+    func guildDetails(guildID: String) async throws -> DiscordGuild {
+        let escaped = try encodePathComponent(guildID)
+        return try await request("guilds/\(escaped)")
+    }
+
     /// Loads a server's boost tier and boost count.
     func guildBoostInfo(guildID: String) async throws -> DiscordGuildBoostInfo {
         let escaped = try encodePathComponent(guildID)

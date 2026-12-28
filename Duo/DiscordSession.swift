@@ -2307,6 +2307,16 @@ final class DiscordSession: ObservableObject {
         return try await client.guildBoostInfo(guildID: guildID)
     }
 
+    /// Loads a server's banner image URL, or nil when it has no banner.
+    func guildBannerURL(guildID: String) async throws -> URL? {
+        guard let client else {
+            throw DiscordSessionError.notConnected
+        }
+
+        let guild = try await client.guildDetails(guildID: guildID)
+        return guild.bannerURL
+    }
+
     func guildMembers(
         guildID: String,
         after: String? = nil
