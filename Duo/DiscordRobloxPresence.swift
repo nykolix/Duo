@@ -1,6 +1,16 @@
 import Combine
 import Foundation
 
+struct DiscordRobloxPresencePreview: Equatable {
+    let title: String
+    let state: String?
+    let iconURL: URL?
+    let avatarURL: URL?
+    let primaryLinkURL: URL?
+    let startedAt: Date?
+    let isGame: Bool
+}
+
 /// Polls Roblox's presence API for the cookie account (or the configured
 /// username) and turns Roblox activity into Discord rich presence while Uno
 /// is connected.
@@ -35,6 +45,8 @@ final class DiscordRobloxPresence: ObservableObject {
         let creatorName: String?
         let playing: Int?
         let rootPlaceID: Int?
+        let genre: String?
+        let visits: Int?
     }
 
     private struct ServerDetails {
@@ -46,6 +58,8 @@ final class DiscordRobloxPresence: ObservableObject {
         let gameName: String?
         let mapName: String?
         let creatorName: String?
+        let genre: String?
+        let visits: Int?
         let totalPlaying: Int?
         let server: ServerDetails?
         let rootPlaceID: Int?
@@ -90,6 +104,7 @@ final class DiscordRobloxPresence: ObservableObject {
 
     private(set) var isActive = false
     @Published private(set) var status = ""
+    @Published private(set) var preview: DiscordRobloxPresencePreview?
     var onActiveChange: ((Bool) -> Void)?
 
     /// Whether a Roblox cookie is available to poll presence with.
@@ -227,6 +242,7 @@ final class DiscordRobloxPresence: ObservableObject {
     }
 
     private func clearDisplayedActivity() {
+        preview = nil
         guard currentActivityIdentity != nil || currentActivitySignature != nil else {
             return
         }
@@ -487,6 +503,8 @@ final class DiscordRobloxPresence: ObservableObject {
                 gameName: nil,
                 mapName: nil,
                 creatorName: nil,
+                genre: nil,
+                visits: nil,
                 totalPlaying: nil,
                 server: nil,
                 rootPlaceID: presence.rootPlaceID,
@@ -531,6 +549,8 @@ final class DiscordRobloxPresence: ObservableObject {
             gameName: game?.name,
             mapName: mapName,
             creatorName: game?.creatorName,
+            genre: game?.genre,
+            visits: game?.visits,
             totalPlaying: game?.playing,
             server: server,
             rootPlaceID: rootPlaceID,
@@ -807,11 +827,20 @@ final class DiscordRobloxPresence: ObservableObject {
                   let first = data.first else {
                 return nil
             }
+            let rawGenre = (first["genre_l2"] as? String)
+                ?? (first["genre_l1"] as? String)
+                ?? (first["genre"] as? String)
+            let genre = rawGenre?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
             let details = GameDetails(
                 name: first["name"] as? String,
                 creatorName: (first["creator"] as? [String: Any])?["name"] as? String,
                 playing: first["playing"] as? Int,
-                rootPlaceID: first["rootPlaceId"] as? Int
+                rootPlaceID: first["rootPlaceId"] as? Int,
+                genre: (genre?.isEmpty == false && genre?.caseInsensitiveCompare("All") != .orderedSame)
+                    ? genre
+                    : nil,
+                visits: first["visits"] as? Int
             )
             gameCache[universeID] = (details, Date())
             return details
@@ -961,6 +990,14 @@ final class DiscordRobloxPresence: ObservableObject {
                         : "\(context.friendsInGame) friends playing"
                 )
             }
+            if let genre = context.genre?
+                .trimmingCharacters(in: .whitespacesAndNewlines),
+               !genre.isEmpty {
+                parts.append(Self.clamped(genre, 24))
+            }
+            if let visits = context.visits, visits > 0 {
+                parts.append("\(Self.compactCount(visits)) visits")
+            }
             if let creator = context.creatorName?.trimmingCharacters(
                 in: .whitespacesAndNewlines
             ),
@@ -998,16 +1035,16 @@ final class DiscordRobloxPresence: ObservableObject {
             detailsURL = "https://create.roblox.com/"
             stateURL = profileURL
             statusDisplayType = 2
-            buttonLabels = ["View Profile"]
-            buttonURLs = [profileURL]
+            buttonLabels = ["Open Creator Hub", "View Profile"]
+            buttonURLs = ["https://create.roblox.com/", profileURL]
             setStatus("\(accountName) is in Roblox Studio")
         default:
             details = "Online on Roblox"
             state = accountName
             detailsURL = profileURL
             stateURL = profileURL
-            buttonLabels = ["View Roblox Profile"]
-            buttonURLs = [profileURL]
+            buttonLabels = ["Open Roblox", "View Profile"]
+            buttonURLs = ["https://www.roblox.com/", profileURL]
             setStatus("\(accountName) is online in Roblox")
         }
 
@@ -1030,6 +1067,16 @@ final class DiscordRobloxPresence: ObservableObject {
         ]
         if let state {
             activity["state"] = state
+        }
+        if presence.type == 2,
+           let server = context.server,
+           let serverID = presence.serverID,
+           !serverID.isEmpty,
+           server.maxPlayers > 0 {
+            activity["party"] = [
+                "id": "roblox:\(serverID)",
+                "size": [server.playing, server.maxPlayers]
+            ]
         }
         if let detailsURL {
             activity["details_url"] = detailsURL
@@ -1073,6 +1120,28 @@ final class DiscordRobloxPresence: ObservableObject {
             startedAt: startedAt,
             endsAt: nil
         )
+        let avatarPreviewURL = thumbnailCache["avatar:\(accountID)"]?.url
+            .flatMap(URL.init(string:))
+        let gameIconPreviewURL = presence.universeID
+            .flatMap { thumbnailCache["game:\($0)"]?.url }
+            .flatMap(URL.init(string:))
+        let linkString: String? = presence.type == 2
+            ? (stateURL ?? detailsURL)
+            : (detailsURL ?? profileURL)
+        let newPreview = DiscordRobloxPresencePreview(
+            title: details,
+            state: state,
+            iconURL: presence.type == 2
+                ? (gameIconPreviewURL ?? avatarPreviewURL)
+                : avatarPreviewURL,
+            avatarURL: avatarPreviewURL,
+            primaryLinkURL: linkString.flatMap(URL.init(string:)),
+            startedAt: startedAt,
+            isGame: presence.type == 2
+        )
+        if preview != newPreview {
+            preview = newPreview
+        }
         DiscordSpotifyPresence.shared.setRobloxActivity(
             payload: activity,
             displayed: displayed

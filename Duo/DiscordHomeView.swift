@@ -4043,6 +4043,8 @@ private struct DiscordAccountSheet: View {
 
                             DiscordRobloxPresenceStatusText()
 
+                            DiscordRobloxPresencePreviewCard()
+
                             Text("If Uno was closed, a Shortcuts automation (App → Roblox → Is Opened → Wake Uno) wakes it in the background.")
                                 .font(.system(size: 11))
                                 .foregroundStyle(DiscordTheme.muted)
@@ -4644,6 +4646,102 @@ private struct DiscordRobloxPresenceStatusText: View {
                 .foregroundStyle(DiscordTheme.muted)
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+}
+
+private struct DiscordRobloxPresencePreviewCard: View {
+    @ObservedObject private var roblox = DiscordRobloxPresence.shared
+
+    var body: some View {
+        if let preview = roblox.preview {
+            HStack(spacing: 10) {
+                AsyncImage(url: preview.iconURL ?? preview.avatarURL) { phase in
+                    if let image = phase.image {
+                        image
+                            .resizable()
+                            .scaledToFill()
+                    } else {
+                        fallbackIcon(preview)
+                    }
+                }
+                .frame(width: 46, height: 46)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(preview.title)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(DiscordTheme.text)
+                        .lineLimit(1)
+
+                    if let state = preview.state, !state.isEmpty {
+                        Text(state)
+                            .font(.system(size: 11))
+                            .foregroundStyle(DiscordTheme.muted)
+                            .lineLimit(3)
+                    }
+
+                    if let startedAt = preview.startedAt {
+                        TimelineView(.periodic(from: startedAt, by: 1)) { context in
+                            Text("Session \(sessionText(from: startedAt, to: context.date))")
+                                .font(.system(size: 10, weight: .medium).monospacedDigit())
+                                .foregroundStyle(DiscordTheme.subtle)
+                        }
+                    }
+                }
+
+                Spacer(minLength: 0)
+
+                if let url = preview.primaryLinkURL {
+                    Button {
+                        UIApplication.shared.open(url)
+                    } label: {
+                        Image(
+                            systemName: preview.isGame
+                                ? "arrow.up.forward.app.fill"
+                                : "person.crop.circle"
+                        )
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(DiscordTheme.accent)
+                        .frame(width: 30, height: 30)
+                        .background(
+                            DiscordTheme.surface,
+                            in: Circle()
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(
+                        preview.isGame ? "Open game on Roblox" : "Open Roblox profile"
+                    )
+                }
+            }
+            .padding(10)
+            .background(
+                DiscordTheme.selected,
+                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+            )
+        }
+    }
+
+    private func fallbackIcon(_ preview: DiscordRobloxPresencePreview) -> some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(DiscordTheme.surface)
+
+            Image(systemName: preview.isGame ? "gamecontroller.fill" : "person.fill")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(DiscordTheme.accent)
+        }
+    }
+
+    private func sessionText(from start: Date, to now: Date) -> String {
+        let seconds = max(0, Int(now.timeIntervalSince(start)))
+        let hours = seconds / 3600
+        let minutes = (seconds % 3600) / 60
+        let remaining = seconds % 60
+        if hours > 0 {
+            return String(format: "%d:%02d:%02d", hours, minutes, remaining)
+        }
+        return String(format: "%d:%02d", minutes, remaining)
     }
 }
 
