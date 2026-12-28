@@ -467,6 +467,7 @@ private struct DiscordConversationPanel: View {
 private struct DiscordDirectMessagesSidebarView: View {
     @ObservedObject var session: DiscordSession
     @ObservedObject private var pinnedStore = DiscordPinnedConversationsStore.shared
+    @ObservedObject private var draftStore = DiscordDraftStore.shared
     let openConversation: (DiscordConversation) -> Void
 
     @State private var isSearching = false
@@ -598,7 +599,8 @@ private struct DiscordDirectMessagesSidebarView: View {
                 hasUnreadMention: session.hasUnreadMention(
                     for: conversation.id
                 ),
-                isMuted: session.isChannelMuted(conversation.id)
+                isMuted: session.isChannelMuted(conversation.id),
+                hasDraft: draftStore.hasDraft(for: conversation.id)
             )
         }
         .buttonStyle(.plain)
@@ -792,6 +794,7 @@ private struct DiscordDMRow: View {
     let unread: Int
     let hasUnreadMention: Bool
     let isMuted: Bool
+    let hasDraft: Bool
 
     private var previewText: String {
         if let preview = session.preview(for: conversation) {
@@ -858,6 +861,13 @@ private struct DiscordDMRow: View {
 
                     if let tag = conversation.primaryTag {
                         DiscordTagBadge(tag: tag)
+                    }
+
+                    if hasDraft {
+                        Image(systemName: "pencil")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(DiscordTheme.subtle)
+                            .accessibilityLabel("Draft")
                     }
 
                     if isMuted {
@@ -934,6 +944,7 @@ struct DiscordTagBadge: View {
 private struct DiscordGuildSidebarView: View {
     @ObservedObject var session: DiscordSession
     @ObservedObject private var pinnedStore = DiscordPinnedConversationsStore.shared
+    @ObservedObject private var draftStore = DiscordDraftStore.shared
     let guild: DiscordGuild
     let openConversation: (DiscordConversation) -> Void
 
@@ -1487,7 +1498,8 @@ private struct DiscordGuildSidebarView: View {
                         isMuted: session.isChannelMuted(entry.conversation.id),
                         isTyping: !session.typingUsers(
                             for: entry.conversation.id
-                        ).isEmpty
+                        ).isEmpty,
+                        hasDraft: draftStore.hasDraft(for: entry.conversation.id)
                     )
                 }
                 .buttonStyle(.plain)
@@ -1585,7 +1597,8 @@ private struct DiscordGuildSidebarView: View {
                     unread: 0,
                     hasUnreadMention: false,
                     isMuted: session.isChannelMuted(entry.conversation.id),
-                    isTyping: false
+                    isTyping: false,
+                    hasDraft: false
                 )
 
                 let members = entry.isVoice
@@ -1667,6 +1680,7 @@ private struct DiscordChannelRowContent: View {
     let hasUnreadMention: Bool
     let isMuted: Bool
     let isTyping: Bool
+    let hasDraft: Bool
 
     var body: some View {
         HStack(spacing: 6) {
@@ -1698,6 +1712,13 @@ private struct DiscordChannelRowContent: View {
             }
 
             Spacer(minLength: 0)
+
+            if hasDraft, entry.isText {
+                Image(systemName: "pencil")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(DiscordTheme.subtle)
+                    .accessibilityLabel("Draft")
+            }
 
             if isMuted {
                 Image(systemName: "bell.slash.fill")

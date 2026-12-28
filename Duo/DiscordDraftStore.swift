@@ -1,8 +1,11 @@
+import Combine
 import Foundation
 
 /// Unsent draft text saved on the device, one per channel or DM.
-final class DiscordDraftStore {
+final class DiscordDraftStore: ObservableObject {
     static let shared = DiscordDraftStore()
+
+    @Published private(set) var revision = 0
 
     private let defaults = UserDefaults.standard
     private let legacyDefaultsKey = "uno.chatDrafts"
@@ -16,6 +19,12 @@ final class DiscordDraftStore {
         guard !channelID.isEmpty else { return "" }
         migrateIfNeeded()
         return defaults.string(forKey: keyPrefix + channelID) ?? ""
+    }
+
+    func hasDraft(for channelID: String) -> Bool {
+        !draft(for: channelID)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .isEmpty
     }
 
     /// Stores the draft, or removes it when the text is empty. Each chat gets
@@ -34,6 +43,7 @@ final class DiscordDraftStore {
             guard defaults.string(forKey: key) != text else { return }
             defaults.set(text, forKey: key)
         }
+        revision &+= 1
     }
 
     /// Moves drafts saved in the old single-dictionary format to their own keys.
