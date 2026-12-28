@@ -179,6 +179,7 @@ final class DiscordSession: ObservableObject {
     private var readActionErrorToken = UUID()
     private var guildActionErrorToken = UUID()
     private var leavingGuildIDs: Set<String> = []
+    private var leavingGroupIDs: Set<String> = []
 
     var effectivePresenceStatus: DiscordPresenceStatus {
         presenceStatus
@@ -687,6 +688,7 @@ final class DiscordSession: ObservableObject {
         guildActionError = nil
         blockedUserIDs = []
         leavingGuildIDs = []
+        leavingGroupIDs = []
         clearAllTyping()
         voiceStates = [:]
         DiscordSpotifyPresence.shared.setPreferredStatus(DiscordPresenceStatus.online.gatewayValue)
@@ -1559,6 +1561,59 @@ final class DiscordSession: ObservableObject {
             } else {
                 selectGuild(nil)
             }
+        }
+
+        refreshUnreadSnapshot()
+    }
+
+    /// Leaves a group DM through Discord and removes it from the DM list.
+    func leaveGroupDM(_ conversation: DiscordConversation) {
+        guard conversation.kind == .groupDM,
+              !conversation.id.isEmpty,
+              leavingGroupIDs.insert(conversation.id).inserted else {
+            return
+        }
+
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let succeeded = await self.performLeaveGroupDM(conversation.id)
+            self.leavingGroupIDs.remove(conversation.id)
+            if !succeeded {
+                self.flashGuildActionError("Couldn’t leave that group.")
+            }
+        }
+    }
+
+    private func performLeaveGroupDM(_ channelID: String) async -> Bool {
+        guard let client else { return false }
+
+        let generation = connectGeneration
+        do {
+            try await client.leaveGroupDM(channelID: channelID)
+        } catch {
+            return false
+        }
+        guard generation == connectGeneration, self.client != nil else {
+            return false
+        }
+
+        removeGroupDMLocally(channelID)
+        return true
+    }
+
+    private func removeGroupDMLocally(_ channelID: String) {
+        dmConversations.removeAll { $0.id == channelID }
+        dmPreviews[channelID] = nil
+        messagesByChannel[channelID] = nil
+        newMessagesMarkers[channelID] = nil
+        pendingUnreadCounts[channelID] = nil
+        clearManualUnread(for: channelID)
+        DiscordUnreadStore.shared.markSeen(channelID: channelID, lastMessageID: nil)
+        clearDeliveredNotifications(for: channelID)
+
+        if activeChannelID == channelID {
+            activeChannelID = nil
+            activeConversation = nil
         }
 
         refreshUnreadSnapshot()

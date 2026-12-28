@@ -543,6 +543,7 @@ private struct DiscordDirectMessagesSidebarView: View {
     @State private var query = ""
     @State private var showAddFriend = false
     @State private var showNewMessage = false
+    @State private var leavingGroup: DiscordConversation?
     @FocusState private var searchFocused: Bool
 
     private var trimmedQuery: String {
@@ -655,6 +656,23 @@ private struct DiscordDirectMessagesSidebarView: View {
                 openConversation(conversation)
             }
         }
+        .confirmationDialog(
+            "Leave Group?",
+            isPresented: Binding(
+                get: { leavingGroup != nil },
+                set: { if !$0 { leavingGroup = nil } }
+            ),
+            titleVisibility: .visible,
+            presenting: leavingGroup
+        ) { conversation in
+            Button("Leave Group", role: .destructive) {
+                session.leaveGroupDM(conversation)
+            }
+
+            Button("Cancel", role: .cancel) {}
+        } message: { conversation in
+            Text("You’ll be removed from \(conversation.title) and won’t see its messages anymore.")
+        }
     }
 
     private func dmRow(_ conversation: DiscordConversation) -> some View {
@@ -743,6 +761,19 @@ private struct DiscordDirectMessagesSidebarView: View {
                 session.muteChannel(conversation.id, for: 24 * 60 * 60)
             } label: {
                 Label("Mute for 24 Hours", systemImage: "clock")
+            }
+
+            if conversation.kind == .groupDM {
+                Divider()
+
+                Button(role: .destructive) {
+                    leavingGroup = conversation
+                } label: {
+                    Label(
+                        "Leave Group",
+                        systemImage: "rectangle.portrait.and.arrow.right"
+                    )
+                }
             }
         }
     }

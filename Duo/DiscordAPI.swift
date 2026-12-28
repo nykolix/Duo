@@ -644,6 +644,13 @@ final class DiscordAPIClient: @unchecked Sendable {
         )
     }
 
+    func leaveGroupDM(channelID: String) async throws {
+        try await requestEmpty(
+            "channels/\(channelID)",
+            method: "DELETE"
+        )
+    }
+
     func userNote(userID: String) async throws -> DiscordUserNote {
         try await request("users/@me/notes/\(userID)")
     }
