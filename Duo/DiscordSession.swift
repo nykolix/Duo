@@ -137,6 +137,7 @@ final class DiscordSession: ObservableObject {
     @Published private(set) var blockedUserIDs: Set<String> = []
     @Published private(set) var friendUserIDs: Set<String> = []
     @Published private(set) var outgoingFriendRequestIDs: Set<String> = []
+    @Published private(set) var incomingFriendRequestIDs: Set<String> = []
 
     private var client: DiscordAPIClient?
     private var liveGateway: DiscordGatewayClient?
@@ -562,6 +563,7 @@ final class DiscordSession: ObservableObject {
         self.blockedUserIDs = []
         self.friendUserIDs = []
         self.outgoingFriendRequestIDs = []
+        self.incomingFriendRequestIDs = []
         self.clearAllTyping()
         self.voiceStates = [:]
 
@@ -710,6 +712,7 @@ final class DiscordSession: ObservableObject {
         blockedUserIDs = []
         friendUserIDs = []
         outgoingFriendRequestIDs = []
+        incomingFriendRequestIDs = []
         leavingGuildIDs = []
         leavingGroupIDs = []
         clearAllTyping()
@@ -2040,6 +2043,7 @@ final class DiscordSession: ObservableObject {
             return false
         }
         friendUserIDs.insert(userID)
+        incomingFriendRequestIDs.remove(userID)
         return true
     }
 
@@ -2056,12 +2060,14 @@ final class DiscordSession: ObservableObject {
         guard generation == connectGeneration, self.client != nil else {
             return false
         }
+        incomingFriendRequestIDs.remove(userID)
         return true
     }
 
     /// Applies a friend request answer handled from a notification action.
     func handleFriendRequestAnswered(userID: String, accepted: Bool) {
         guard !userID.isEmpty else { return }
+        incomingFriendRequestIDs.remove(userID)
         if accepted {
             friendUserIDs.insert(userID)
         } else {
@@ -2095,6 +2101,11 @@ final class DiscordSession: ObservableObject {
         outgoingFriendRequestIDs = Set(
             relationships
                 .filter { $0.type == 4 }
+                .map(\.id)
+        )
+        incomingFriendRequestIDs = Set(
+            relationships
+                .filter { $0.type == 3 }
                 .map(\.id)
         )
     }
@@ -2859,9 +2870,10 @@ final class DiscordSession: ObservableObject {
         var blocked = Set<String>()
         var friends = Set<String>()
         var outgoing = Set<String>()
+        var incoming = Set<String>()
         for entry in entries {
             guard let type = entry["type"] as? Int else { continue }
-            guard type == 1 || type == 2 || type == 4 else { continue }
+            guard type == 1 || type == 2 || type == 3 || type == 4 else { continue }
 
             let userID = (entry["id"] as? String).flatMap { $0.isEmpty ? nil : $0 }
                 ?? (entry["user_id"] as? String).flatMap { $0.isEmpty ? nil : $0 }
@@ -2870,6 +2882,8 @@ final class DiscordSession: ObservableObject {
             switch type {
             case 2:
                 blocked.insert(userID)
+            case 3:
+                incoming.insert(userID)
             case 4:
                 outgoing.insert(userID)
             default:
@@ -2879,6 +2893,7 @@ final class DiscordSession: ObservableObject {
         blockedUserIDs = blocked
         friendUserIDs = friends
         outgoingFriendRequestIDs = outgoing
+        incomingFriendRequestIDs = incoming
     }
 
     private func applyPresenceStatus(_ resolved: DiscordPresenceStatus) {

@@ -128,6 +128,9 @@ struct DiscordHomeView: View {
         .task {
             await openPendingNotificationRoute()
         }
+        .task {
+            await session.loadRelationships()
+        }
         .onChange(of: path) { _, newPath in
             guard let conversation = newPath.last else { return }
             recordRecentConversation(conversation)
@@ -179,7 +182,14 @@ struct DiscordHomeView: View {
                 path.append(conversation)
             }
         }
-        .sheet(isPresented: $showAddFriend) {
+        .sheet(
+            isPresented: $showAddFriend,
+            onDismiss: {
+                Task { @MainActor in
+                    await session.loadRelationships()
+                }
+            }
+        ) {
             DiscordAddFriendSheet(session: session)
         }
     }
@@ -596,6 +606,18 @@ private struct DiscordDirectMessagesSidebarView: View {
         query.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    private var incomingRequestBadgeText: String {
+        let count = session.incomingFriendRequestIDs.count
+        return count > 99 ? "99+" : "\(count)"
+    }
+
+    private var incomingRequestsAccessibilityLabel: String {
+        let count = session.incomingFriendRequestIDs.count
+        guard count > 0 else { return "Add Friends" }
+        let noun = count == 1 ? "friend request" : "friend requests"
+        return "Add Friends, \(count) incoming \(noun)"
+    }
+
     private var displayedConversations: [DiscordConversation] {
         guard !trimmedQuery.isEmpty else { return session.dmConversations }
 
@@ -952,6 +974,16 @@ private struct DiscordDirectMessagesSidebarView: View {
                                 .font(.system(size: 15, weight: .semibold))
                             Text("Add Friends")
                                 .font(.system(size: 15, weight: .semibold))
+
+                            if !session.incomingFriendRequestIDs.isEmpty {
+                                Text(incomingRequestBadgeText)
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 5)
+                                    .frame(minWidth: 18, minHeight: 18)
+                                    .background(DiscordTheme.danger, in: Capsule())
+                                    .accessibilityHidden(true)
+                            }
                         }
                         .foregroundStyle(DiscordTheme.text)
                         .frame(maxWidth: .infinity)
@@ -962,6 +994,7 @@ private struct DiscordDirectMessagesSidebarView: View {
                         )
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(incomingRequestsAccessibilityLabel)
 
                     Button {
                         showNewMessage = true
