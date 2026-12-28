@@ -3361,7 +3361,7 @@ private struct DiscordAccountSheet: View {
         if let app = appPresence.app, let activity = appPresence.activity {
             return "Showing \(activity.title) on Discord. Open \(app.name) to launch it, or pick Off when you leave."
         }
-        return "Choose an app and what you are doing to launch its RPC when you open it."
+        return "Choose an app or game and what you are doing to launch its RPC when you open it."
     }
 
     private var orderedSavedAccounts: [DiscordSavedAccount] {
@@ -4074,7 +4074,7 @@ private struct DiscordAccountSheet: View {
                             )
 
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("App presence")
+                            Text("App & game presence")
                                 .font(.system(size: 15, weight: .semibold))
                                 .foregroundStyle(DiscordTheme.text)
 
@@ -4090,21 +4090,37 @@ private struct DiscordAccountSheet: View {
                                         }
                                     }
 
-                                    ForEach(DiscordAppPresenceCatalog.apps) { app in
-                                        Button {
-                                            appPresence.select(app: app)
-                                        } label: {
-                                            if appPresence.app?.id == app.id {
-                                                Label(app.name, systemImage: "checkmark")
-                                            } else {
-                                                Text(app.name)
+                                    Section("Apps") {
+                                        ForEach(DiscordAppPresenceCatalog.nonGameApps) { app in
+                                            Button {
+                                                appPresence.select(app: app)
+                                            } label: {
+                                                if appPresence.app?.id == app.id {
+                                                    Label(app.name, systemImage: "checkmark")
+                                                } else {
+                                                    Text(app.name)
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Section("Games") {
+                                        ForEach(DiscordAppPresenceCatalog.games) { app in
+                                            Button {
+                                                appPresence.select(app: app)
+                                            } label: {
+                                                if appPresence.app?.id == app.id {
+                                                    Label(app.name, systemImage: "checkmark")
+                                                } else {
+                                                    Text(app.name)
+                                                }
                                             }
                                         }
                                     }
                                 } label: {
                                     appPresencePill(appPresence.app?.name ?? "Off")
                                 }
-                                .accessibilityLabel("App presence app")
+                                .accessibilityLabel("App and game presence")
 
                                 if let app = appPresence.app {
                                     Menu {
@@ -4124,7 +4140,7 @@ private struct DiscordAccountSheet: View {
                                             appPresence.activity?.title ?? "Activity"
                                         )
                                     }
-                                    .accessibilityLabel("App presence activity")
+                                    .accessibilityLabel("App and game presence activity")
                                 }
                             }
 

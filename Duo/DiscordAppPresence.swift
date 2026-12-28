@@ -15,6 +15,25 @@ struct DiscordPresenceApp: Identifiable, Hashable {
     let schemeURL: String
     let webURL: String
     let activities: [DiscordPresenceAppActivity]
+    let isGame: Bool
+
+    init(
+        id: String,
+        name: String,
+        systemImage: String,
+        schemeURL: String,
+        webURL: String,
+        activities: [DiscordPresenceAppActivity],
+        isGame: Bool = false
+    ) {
+        self.id = id
+        self.name = name
+        self.systemImage = systemImage
+        self.schemeURL = schemeURL
+        self.webURL = webURL
+        self.activities = activities
+        self.isGame = isGame
+    }
 }
 
 enum DiscordAppPresenceCatalog {
@@ -159,8 +178,184 @@ enum DiscordAppPresenceCatalog {
                 DiscordPresenceAppActivity(id: "stories", title: "Viewing Stories", link: nil),
                 DiscordPresenceAppActivity(id: "settings", title: "Settings", link: nil)
             ]
+        ),
+        DiscordPresenceApp(
+            id: "minecraft",
+            name: "Minecraft",
+            systemImage: "gamecontroller.fill",
+            schemeURL: "minecraft://",
+            webURL: "https://www.minecraft.net/",
+            activities: [
+                DiscordPresenceAppActivity(id: "world", title: "Playing a World", link: nil),
+                DiscordPresenceAppActivity(id: "mining", title: "Mining", link: nil),
+                DiscordPresenceAppActivity(id: "building", title: "Building", link: nil),
+                DiscordPresenceAppActivity(id: "server", title: "In a Server", link: nil)
+            ],
+            isGame: true
+        ),
+        DiscordPresenceApp(
+            id: "fortnite",
+            name: "Fortnite",
+            systemImage: "gamecontroller.fill",
+            schemeURL: "fortnite://",
+            webURL: "https://www.fortnite.com/mobile",
+            activities: [
+                DiscordPresenceAppActivity(id: "match", title: "In a Match", link: nil),
+                DiscordPresenceAppActivity(id: "lobby", title: "In the Lobby", link: nil),
+                DiscordPresenceAppActivity(id: "shop", title: "Item Shop", link: nil),
+                DiscordPresenceAppActivity(id: "menu", title: "Main Menu", link: nil)
+            ],
+            isGame: true
+        ),
+        DiscordPresenceApp(
+            id: "among-us",
+            name: "Among Us",
+            systemImage: "gamecontroller.fill",
+            schemeURL: "amongus://",
+            webURL: "https://www.innersloth.com/games/among-us/",
+            activities: [
+                DiscordPresenceAppActivity(id: "match", title: "In a Match", link: nil),
+                DiscordPresenceAppActivity(id: "lobby", title: "In the Lobby", link: nil),
+                DiscordPresenceAppActivity(id: "menu", title: "Main Menu", link: nil),
+                DiscordPresenceAppActivity(id: "settings", title: "Settings", link: nil)
+            ],
+            isGame: true
+        ),
+        DiscordPresenceApp(
+            id: "brawl-stars",
+            name: "Brawl Stars",
+            systemImage: "gamecontroller.fill",
+            schemeURL: "brawlstars://",
+            webURL: "https://supercell.com/en/games/brawlstars/",
+            activities: [
+                DiscordPresenceAppActivity(id: "match", title: "In a Match", link: nil),
+                DiscordPresenceAppActivity(id: "lobby", title: "In the Lobby", link: nil),
+                DiscordPresenceAppActivity(id: "brawler", title: "Choosing a Brawler", link: nil),
+                DiscordPresenceAppActivity(id: "menu", title: "Main Menu", link: nil)
+            ],
+            isGame: true
+        ),
+        DiscordPresenceApp(
+            id: "clash-royale",
+            name: "Clash Royale",
+            systemImage: "gamecontroller.fill",
+            schemeURL: "clashroyale://",
+            webURL: "https://supercell.com/en/games/clashroyale/",
+            activities: [
+                DiscordPresenceAppActivity(id: "battle", title: "In a Battle", link: nil),
+                DiscordPresenceAppActivity(id: "lobby", title: "In the Lobby", link: nil),
+                DiscordPresenceAppActivity(id: "chests", title: "Opening Chests", link: nil),
+                DiscordPresenceAppActivity(id: "menu", title: "Main Menu", link: nil)
+            ],
+            isGame: true
+        ),
+        DiscordPresenceApp(
+            id: "clash-of-clans",
+            name: "Clash of Clans",
+            systemImage: "gamecontroller.fill",
+            schemeURL: "clashofclans://",
+            webURL: "https://supercell.com/en/games/clashofclans/",
+            activities: [
+                DiscordPresenceAppActivity(id: "attacking", title: "Attacking", link: nil),
+                DiscordPresenceAppActivity(id: "village", title: "In the Village", link: nil),
+                DiscordPresenceAppActivity(id: "clan", title: "Clan Chat", link: nil),
+                DiscordPresenceAppActivity(id: "menu", title: "Main Menu", link: nil)
+            ],
+            isGame: true
+        ),
+        DiscordPresenceApp(
+            id: "genshin-impact",
+            name: "Genshin Impact",
+            systemImage: "gamecontroller.fill",
+            schemeURL: "yuanshen://",
+            webURL: "https://genshin.hoyoverse.com/",
+            activities: [
+                DiscordPresenceAppActivity(id: "exploring", title: "Exploring", link: nil),
+                DiscordPresenceAppActivity(id: "combat", title: "In Combat", link: nil),
+                DiscordPresenceAppActivity(id: "coop", title: "In Co-Op", link: nil),
+                DiscordPresenceAppActivity(id: "menu", title: "Main Menu", link: nil)
+            ],
+            isGame: true
+        ),
+        DiscordPresenceApp(
+            id: "cod-mobile",
+            name: "Call of Duty: Mobile",
+            systemImage: "gamecontroller.fill",
+            schemeURL: "codmobile://",
+            webURL: "https://www.callofduty.com/mobile",
+            activities: [
+                DiscordPresenceAppActivity(id: "match", title: "In a Match", link: nil),
+                DiscordPresenceAppActivity(id: "lobby", title: "In the Lobby", link: nil),
+                DiscordPresenceAppActivity(id: "loadout", title: "Loadout", link: nil),
+                DiscordPresenceAppActivity(id: "menu", title: "Main Menu", link: nil)
+            ],
+            isGame: true
+        ),
+        DiscordPresenceApp(
+            id: "pubg-mobile",
+            name: "PUBG Mobile",
+            systemImage: "gamecontroller.fill",
+            schemeURL: "pubgmobile://",
+            webURL: "https://www.pubgmobile.com/",
+            activities: [
+                DiscordPresenceAppActivity(id: "match", title: "In a Match", link: nil),
+                DiscordPresenceAppActivity(id: "lobby", title: "In the Lobby", link: nil),
+                DiscordPresenceAppActivity(id: "loadout", title: "Loadout", link: nil),
+                DiscordPresenceAppActivity(id: "menu", title: "Main Menu", link: nil)
+            ],
+            isGame: true
+        ),
+        DiscordPresenceApp(
+            id: "pokemon-go",
+            name: "Pokémon GO",
+            systemImage: "gamecontroller.fill",
+            schemeURL: "pokemongo://",
+            webURL: "https://pokemongolive.com/",
+            activities: [
+                DiscordPresenceAppActivity(id: "catching", title: "Catching Pokémon", link: nil),
+                DiscordPresenceAppActivity(id: "gym", title: "At a Gym", link: nil),
+                DiscordPresenceAppActivity(id: "exploring", title: "Exploring", link: nil),
+                DiscordPresenceAppActivity(id: "menu", title: "Main Menu", link: nil)
+            ],
+            isGame: true
+        ),
+        DiscordPresenceApp(
+            id: "geometry-dash",
+            name: "Geometry Dash",
+            systemImage: "gamecontroller.fill",
+            schemeURL: "geometrydash://",
+            webURL: "https://www.robtopgames.com/",
+            activities: [
+                DiscordPresenceAppActivity(id: "level", title: "Playing a Level", link: nil),
+                DiscordPresenceAppActivity(id: "practice", title: "Practicing", link: nil),
+                DiscordPresenceAppActivity(id: "create", title: "Creating a Level", link: nil),
+                DiscordPresenceAppActivity(id: "browse", title: "Browsing Levels", link: nil)
+            ],
+            isGame: true
+        ),
+        DiscordPresenceApp(
+            id: "stumble-guys",
+            name: "Stumble Guys",
+            systemImage: "gamecontroller.fill",
+            schemeURL: "stumbleguys://",
+            webURL: "https://www.stumbleguys.com/",
+            activities: [
+                DiscordPresenceAppActivity(id: "match", title: "In a Match", link: nil),
+                DiscordPresenceAppActivity(id: "lobby", title: "In the Lobby", link: nil),
+                DiscordPresenceAppActivity(id: "menu", title: "Main Menu", link: nil),
+                DiscordPresenceAppActivity(id: "settings", title: "Settings", link: nil)
+            ],
+            isGame: true
         )
     ]
+
+    static var nonGameApps: [DiscordPresenceApp] {
+        apps.filter { !$0.isGame }
+    }
+
+    static var games: [DiscordPresenceApp] {
+        apps.filter(\.isGame)
+    }
 
     static func app(id: String) -> DiscordPresenceApp? {
         apps.first { $0.id == id }
@@ -307,13 +502,14 @@ final class DiscordAppPresence: ObservableObject {
             startedAt = start
         }
         let urlString = activity.link ?? app.webURL
+        let presenceState = app.isGame ? "Playing \(app.name)" : "On \(app.name)"
 
         let payload: [String: Any] = [
             "name": app.name,
             "type": 0,
             "platform": DiscordPlatformIndicator.current.activityPlatform,
             "details": activity.title,
-            "state": "On \(app.name)",
+            "state": presenceState,
             "details_url": urlString,
             "state_url": urlString,
             "status_display_type": 2,
@@ -327,7 +523,7 @@ final class DiscordAppPresence: ObservableObject {
         let displayed = DiscordPresenceActivity(
             name: app.name,
             details: activity.title,
-            state: "On \(app.name)",
+            state: presenceState,
             album: nil,
             startedAt: start,
             endsAt: nil
