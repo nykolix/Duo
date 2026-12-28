@@ -1150,6 +1150,13 @@ struct DiscordChatView: View {
                                 onBlockAuthor: {
                                     blockTarget = item.message
                                 },
+                                showsAddFriend: session.user?.id != item.message.author.id &&
+                                    !session.isUserFriend(item.message.author.id) &&
+                                    !session.isUserBlocked(item.message.author.id) &&
+                                    !session.isUserFriendRequestPending(item.message.author.id),
+                                onAddFriend: {
+                                    addFriend(from: item.message)
+                                },
                                 onOpenLink: { url in
                                     openLink(url)
                                 },
@@ -2739,6 +2746,18 @@ struct DiscordChatView: View {
         }
     }
 
+    private func addFriend(from message: DiscordMessage) {
+        let userID = message.author.id
+        Task { @MainActor in
+            let succeeded = await session.sendFriendRequest(to: userID)
+            if succeeded {
+                showPinConfirmation("Friend request sent.")
+            } else {
+                showJumpError("Couldn’t send that friend request.")
+            }
+        }
+    }
+
     private func promptStartThread(for message: DiscordMessage) {
         guard canStartThread else { return }
         threadTarget = message
@@ -3079,6 +3098,8 @@ private struct DiscordMessageRow: View {
     let onShare: () -> Void
     let isAuthorBlocked: Bool
     let onBlockAuthor: () -> Void
+    let showsAddFriend: Bool
+    let onAddFriend: () -> Void
     let onOpenLink: (URL) -> Void
     let channelName: (String) -> String?
     let onOpenChannel: (String) -> Void
@@ -3284,11 +3305,21 @@ private struct DiscordMessageRow: View {
                 } label: {
                     Label("Delete Message", systemImage: "trash")
                 }
-            } else if !isAuthorBlocked {
-                Button(role: .destructive) {
-                    onBlockAuthor()
-                } label: {
-                    Label("Block User", systemImage: "nosign")
+            } else {
+                if showsAddFriend {
+                    Button {
+                        onAddFriend()
+                    } label: {
+                        Label("Add Friend", systemImage: "person.fill.badge.plus")
+                    }
+                }
+
+                if !isAuthorBlocked {
+                    Button(role: .destructive) {
+                        onBlockAuthor()
+                    } label: {
+                        Label("Block User", systemImage: "nosign")
+                    }
                 }
             }
 
