@@ -82,6 +82,14 @@ final class DiscordAPIClient: @unchecked Sendable {
         try await request("users/@me")
     }
 
+    func updateAvatar(imageDataURI: String) async throws -> DiscordUser {
+        try await request(
+            "users/@me",
+            method: "PATCH",
+            body: ["avatar": imageDataURI]
+        )
+    }
+
     /// Loads a user's profile, including their bio and the servers you share.
     func userProfile(userID: String) async throws -> DiscordUserProfile {
         let escaped = try encodePathComponent(userID)

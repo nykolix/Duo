@@ -3251,6 +3251,51 @@ final class DiscordSession: ObservableObject {
         liveGateway?.reconnectForPlatformChange()
     }
 
+    /// Uploads a new avatar for your account and refreshes it across the app.
+    func changeAvatar(with image: UIImage) async -> Bool {
+        guard let client, let current = user else { return false }
+        guard let dataURI = Self.avatarDataURI(from: image) else { return false }
+
+        let generation = connectGeneration
+        do {
+            let updated = try await client.updateAvatar(imageDataURI: dataURI)
+            guard generation == connectGeneration, self.client != nil else {
+                return false
+            }
+            let merged = current.withAvatar(updated.avatar)
+            user = merged
+            DiscordSavedAccountsStore.shared.updateUser(merged)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    private static func avatarDataURI(from image: UIImage) -> String? {
+        let side: CGFloat = 512
+        let renderer = UIGraphicsImageRenderer(
+            size: CGSize(width: side, height: side)
+        )
+        let resized = renderer.image { _ in
+            let size = image.size
+            guard size.width > 0, size.height > 0 else { return }
+            let scale = max(side / size.width, side / size.height)
+            let drawSize = CGSize(
+                width: size.width * scale,
+                height: size.height * scale
+            )
+            let origin = CGPoint(
+                x: (side - drawSize.width) / 2,
+                y: (side - drawSize.height) / 2
+            )
+            image.draw(in: CGRect(origin: origin, size: drawSize))
+        }
+        guard let data = resized.jpegData(compressionQuality: 0.8) else {
+            return nil
+        }
+        return "data:image/jpeg;base64,\(data.base64EncodedString())"
+    }
+
     func beginOfflineGracePeriod() {
         guard user != nil else { return }
         if hasFinishedGraceForCurrentAway { return }

@@ -234,6 +234,19 @@ struct DiscordUser: Codable, Identifiable, Hashable {
     var avatarURL: URL? {
         DiscordCDN.avatarURL(for: self)
     }
+
+    func withAvatar(_ avatar: String?) -> DiscordUser {
+        DiscordUser(
+            id: id,
+            username: username,
+            globalName: globalName,
+            avatar: avatar,
+            bot: bot,
+            primaryGuild: primaryGuild,
+            publicFlags: publicFlags,
+            premiumType: premiumType
+        )
+    }
 }
 
 struct DiscordMutualGuild: Codable, Identifiable, Hashable {

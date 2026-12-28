@@ -92,6 +92,20 @@ final class DiscordSavedAccountsStore: ObservableObject {
         )
     }
 
+    func updateUser(_ user: DiscordUser) {
+        guard let index = accounts.firstIndex(where: { $0.id == user.id }) else {
+            return
+        }
+        let current = accounts[index]
+        accounts[index] = DiscordSavedAccount(
+            user: user,
+            savedAt: current.savedAt,
+            platformIndicatorRaw: current.platformIndicatorRaw,
+            webLoginPropertiesJSON: current.webLoginPropertiesJSON
+        )
+        persist()
+    }
+
     func updatePlatformIndicator(
         for userID: String,
         indicator: DiscordPlatformIndicator

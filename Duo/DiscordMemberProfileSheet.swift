@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 import UIKit
 
@@ -28,6 +29,9 @@ struct DiscordMemberProfileSheet: View {
     @State private var rolesUnavailable = false
     @State private var showsAvatarViewer = false
     @State private var showsShareSheet = false
+    @State private var selectedAvatarItem: PhotosPickerItem?
+    @State private var isUpdatingAvatar = false
+    @State private var avatarError: String?
     @State private var confirmBlock = false
     @State private var confirmRemoveFriend = false
     @State private var updatingRelationshipAction: String?
@@ -60,7 +64,16 @@ struct DiscordMemberProfileSheet: View {
     }
 
     private var displayUser: DiscordUser {
-        member?.user ?? initialMember?.user ?? user
+        if let member {
+            return member.user
+        }
+        if let initialMember {
+            return initialMember.user
+        }
+        if user.id == session.user?.id, let current = session.user {
+            return current
+        }
+        return user
     }
 
     private var displayName: String {
@@ -342,6 +355,12 @@ struct DiscordMemberProfileSheet: View {
         }
         .task {
             await load()
+        }
+        .onChange(of: selectedAvatarItem) { _, item in
+            guard let item else { return }
+            Task { @MainActor in
+                await updateAvatar(from: item)
+            }
         }
     }
 
@@ -835,6 +854,95 @@ struct DiscordMemberProfileSheet: View {
         URL(string: "https://discord.com/users/\(displayUser.id)")
     }
 
+    private var changeAvatarAction: some View {
+        VStack(spacing: 8) {
+            if isUpdatingAvatar {
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .tint(DiscordTheme.text)
+
+                    Text("Uploading…")
+                        .font(.system(size: 15, weight: .semibold))
+                }
+                .foregroundStyle(DiscordTheme.text)
+                .frame(maxWidth: .infinity)
+                .frame(height: 46)
+                .background(
+                    DiscordTheme.surface,
+                    in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                )
+                .overlay {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .stroke(DiscordTheme.divider, lineWidth: 1)
+                }
+                .accessibilityLabel("Uploading avatar")
+            } else {
+                PhotosPicker(
+                    selection: $selectedAvatarItem,
+                    matching: .images
+                ) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "camera")
+                            .font(.system(size: 14, weight: .semibold))
+
+                        Text("Change Avatar")
+                            .font(.system(size: 15, weight: .semibold))
+                    }
+                    .foregroundStyle(DiscordTheme.text)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 46)
+                    .background(
+                        DiscordTheme.surface,
+                        in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    )
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .stroke(DiscordTheme.divider, lineWidth: 1)
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Change Avatar")
+            }
+
+            if let avatarError {
+                Text(avatarError)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(DiscordTheme.danger)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+            }
+        }
+    }
+
+    @MainActor
+    private func updateAvatar(from item: PhotosPickerItem) async {
+        guard !isUpdatingAvatar else { return }
+
+        isUpdatingAvatar = true
+        avatarError = nil
+
+        do {
+            guard let data = try await item.loadTransferable(type: Data.self),
+                  let image = UIImage(data: data) else {
+                avatarError = "Couldn’t load that photo."
+                isUpdatingAvatar = false
+                selectedAvatarItem = nil
+                return
+            }
+
+            let succeeded = await session.changeAvatar(with: image)
+            isUpdatingAvatar = false
+            selectedAvatarItem = nil
+            if !succeeded {
+                avatarError = "Couldn’t change your avatar."
+            }
+        } catch {
+            avatarError = "Couldn’t load that photo."
+            isUpdatingAvatar = false
+            selectedAvatarItem = nil
+        }
+    }
+
     private var blockAction: some View {
         VStack(spacing: 10) {
             Button {
@@ -862,6 +970,10 @@ struct DiscordMemberProfileSheet: View {
             .buttonStyle(.plain)
             .disabled(profileShareURL == nil)
             .accessibilityLabel("Share Profile")
+
+            if isOwnProfile {
+                changeAvatarAction
+            }
 
             if isFriend {
                 relationshipButton(
