@@ -1278,6 +1278,7 @@ private struct DiscordGuildSidebarView: View {
     @State private var showMessageSearch = false
     @State private var showCreateChannelSheet = false
     @State private var editingTopicConversation: DiscordConversation?
+    @State private var slowModeConversation: DiscordConversation?
     @State private var boostInfo: DiscordGuildBoostInfo?
     @State private var bannerURL: URL?
     @FocusState private var searchFocused: Bool
@@ -1453,6 +1454,9 @@ private struct DiscordGuildSidebarView: View {
         }
         .sheet(item: $editingTopicConversation) { conversation in
             DiscordEditTopicSheet(session: session, conversation: conversation)
+        }
+        .sheet(item: $slowModeConversation) { conversation in
+            DiscordSlowModeSheet(session: session, conversation: conversation)
         }
         .task(id: guild.id) {
             await loadBanner()
@@ -1950,6 +1954,12 @@ private struct DiscordGuildSidebarView: View {
                         editingTopicConversation = entry.conversation
                     } label: {
                         Label("Edit Topic", systemImage: "pencil")
+                    }
+
+                    Button {
+                        slowModeConversation = entry.conversation
+                    } label: {
+                        Label("Slow Mode", systemImage: "hourglass")
                     }
 
                     Button {

@@ -2429,6 +2429,34 @@ final class DiscordSession: ObservableObject {
         return max(0, channel.rateLimitPerUser ?? 0)
     }
 
+    /// Saves a text channel's slow mode delay in seconds through Discord and
+    /// returns the saved delay.
+    @discardableResult
+    func updateChannelSlowMode(
+        channelID: String,
+        seconds: Int
+    ) async throws -> Int {
+        guard let client else {
+            throw DiscordSessionError.notConnected
+        }
+
+        let updated = try await client.updateChannelSlowMode(
+            channelID: channelID,
+            seconds: seconds
+        )
+        let saved = max(0, updated.rateLimitPerUser ?? seconds)
+
+        NotificationCenter.default.post(
+            name: .discordChannelSlowModeDidChange,
+            object: nil,
+            userInfo: [
+                "channelID": channelID,
+                "seconds": saved
+            ]
+        )
+        return saved
+    }
+
     /// Loads the active threads that belong to one channel, newest activity
     /// first.
     func activeThreads(

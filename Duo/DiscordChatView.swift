@@ -288,6 +288,23 @@ struct DiscordChatView: View {
         .task(id: conversation.id) {
             await loadSlowMode()
         }
+        .onReceive(
+            NotificationCenter.default.publisher(for: .discordChannelSlowModeDidChange)
+        ) { notification in
+            guard let channelID = notification.userInfo?["channelID"] as? String,
+                  channelID == conversation.id else {
+                return
+            }
+            let seconds = max(0, (notification.userInfo?["seconds"] as? Int) ?? 0)
+            slowModeDelay = seconds
+            if seconds == 0 {
+                slowModeTimer?.cancel()
+                slowModeTimer = nil
+                slowModeRemaining = 0
+            } else if slowModeRemaining > seconds {
+                slowModeRemaining = seconds
+            }
+        }
         .task {
             await loadMentionMembers()
         }

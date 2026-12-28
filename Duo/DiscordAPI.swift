@@ -231,6 +231,17 @@ final class DiscordAPIClient: @unchecked Sendable {
         )
     }
 
+    func updateChannelSlowMode(
+        channelID: String,
+        seconds: Int
+    ) async throws -> DiscordChannel {
+        try await request(
+            "channels/\(channelID)",
+            method: "PATCH",
+            body: ["rate_limit_per_user": max(0, seconds)]
+        )
+    }
+
     /// Loads a server's active threads. Discord returns them keyed by id, but
     /// a plain list is accepted too so both response shapes decode.
     func activeGuildThreads(guildID: String) async throws -> [DiscordChannel] {
