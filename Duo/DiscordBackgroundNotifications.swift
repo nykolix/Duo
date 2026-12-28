@@ -5,7 +5,8 @@ enum DiscordBackgroundNotifications {
     static func schedule(
         messages: [DiscordMessage],
         conversation: DiscordConversation,
-        guildName: String?
+        guildName: String?,
+        isMention: Bool = false
     ) async {
         guard let latest = messages.last else { return }
 
@@ -23,6 +24,12 @@ enum DiscordBackgroundNotifications {
         content.subtitle = subtitle(for: conversation, guildName: guildName)
         content.body = body(messages: messages, latest: latest)
         content.sound = .default
+
+        let isDirectMessage = conversation.kind == .directMessage ||
+            conversation.kind == .groupDM
+        if isDirectMessage || isMention {
+            content.categoryIdentifier = DiscordNotificationReply.categoryIdentifier
+        }
 
         var userInfo: [String: Any] = [
             "channelID": conversation.id,

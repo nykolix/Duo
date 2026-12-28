@@ -36,6 +36,7 @@ final class DuoAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationC
 
         let notificationCenter = UNUserNotificationCenter.current()
         notificationCenter.delegate = self
+        DiscordNotificationReply.registerCategories()
         notificationCenter.requestAuthorization(
             options: [.alert, .sound, .badge]
         ) { _, _ in
@@ -64,6 +65,24 @@ final class DuoAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationC
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
         let userInfo = response.notification.request.content.userInfo
+
+        if response.actionIdentifier == DiscordNotificationReply.actionIdentifier {
+            let text = (response as? UNTextInputNotificationResponse)?.userText ?? ""
+            let channelID = userInfo["channelID"] as? String ?? ""
+            let identifier = response.notification.request.identifier
+
+            Task { @MainActor in
+                let sent = await DiscordNotificationReply.sendReply(
+                    text,
+                    channelID: channelID
+                )
+                if sent {
+                    center.removeDeliveredNotifications(withIdentifiers: [identifier])
+                }
+                completionHandler()
+            }
+            return
+        }
 
         if let channelID = userInfo["channelID"] as? String {
             let guildID = userInfo["guildID"] as? String

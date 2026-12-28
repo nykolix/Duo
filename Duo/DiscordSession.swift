@@ -3666,10 +3666,11 @@ final class DiscordSession: ObservableObject {
             DiscordUnreadStore.shared.setGuildID(guildID ?? "unknown", for: channelID)
             DiscordUnreadStore.shared.setBaseline(message.id, for: channelID)
             DiscordUnreadStore.shared.addUnread(count: 1, channelID: channelID)
-            if DiscordMentionDetector.mentions(
+            let isMention = DiscordMentionDetector.mentions(
                 message,
                 identity: DiscordMentionIdentity(user: user)
-            ) {
+            )
+            if isMention {
                 DiscordUnreadStore.shared.addUnreadMention(channelID: channelID)
             }
             DiscordUnreadStore.shared.updateBadge()
@@ -3684,7 +3685,8 @@ final class DiscordSession: ObservableObject {
                     await DiscordBackgroundNotifications.schedule(
                         messages: [message],
                         conversation: conversation,
-                        guildName: guildName
+                        guildName: guildName,
+                        isMention: isMention
                     )
                 }
             }

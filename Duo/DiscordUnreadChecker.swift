@@ -177,9 +177,10 @@ enum DiscordUnreadChecker {
 
             store.addUnread(count: newMessages.count, channelID: channelID)
 
-            if newMessages.contains(where: {
+            let isMention = newMessages.contains(where: {
                 DiscordMentionDetector.mentions($0, identity: identity)
-            }) {
+            })
+            if isMention {
                 store.addUnreadMention(channelID: channelID)
             }
 
@@ -187,7 +188,8 @@ enum DiscordUnreadChecker {
                 await DiscordBackgroundNotifications.schedule(
                     messages: newMessages,
                     conversation: conversation,
-                    guildName: guildName
+                    guildName: guildName,
+                    isMention: isMention
                 )
             }
         } catch {
