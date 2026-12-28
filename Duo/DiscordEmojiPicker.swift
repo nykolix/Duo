@@ -76,7 +76,7 @@ private struct DiscordRecentEmojiLabel: View {
     }
 }
 
-private struct DiscordEmojiChoice: Identifiable {
+struct DiscordEmojiChoice: Identifiable {
     let emoji: String
     let keywords: String
 
@@ -116,7 +116,7 @@ struct DiscordEmojiPickerView: View {
         self.onSelect = onSelect
     }
 
-    private let choices: [DiscordEmojiChoice] = [
+    static let standardChoices: [DiscordEmojiChoice] = [
         DiscordEmojiChoice(emoji: "👍", keywords: "thumbs up like yes approve"),
         DiscordEmojiChoice(emoji: "👎", keywords: "thumbs down dislike no"),
         DiscordEmojiChoice(emoji: "❤️", keywords: "heart love red"),
@@ -165,6 +165,10 @@ struct DiscordEmojiPickerView: View {
         DiscordEmojiChoice(emoji: "🫶", keywords: "heart hands love"),
         DiscordEmojiChoice(emoji: "🎯", keywords: "target bullseye")
     ]
+
+    private var choices: [DiscordEmojiChoice] {
+        Self.standardChoices
+    }
 
     private var trimmedQuery: String {
         query.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -502,40 +502,53 @@ struct DiscordChatView: View {
         roleColorsByUserID = colors
     }
 
-    /// The "@query" or "#query" being typed at the end of the composer, if any.
+    /// The "@query", "#query" or ":query" being typed at the end of the
+    /// composer, if any.
     private var activeToken: (
         prefix: Character,
         range: Range<String.Index>,
         query: String
     )? {
-        guard conversation.kind == .textChannel, conversation.guildID != nil else {
-            return nil
-        }
-
         let text = draft
         guard let prefixIndex = text.lastIndex(where: {
-            $0 == "@" || $0 == "#"
+            $0 == "@" || $0 == "#" || $0 == ":"
         }) else {
             return nil
         }
         let prefix = text[prefixIndex]
+
+        if prefix != ":" {
+            guard conversation.kind == .textChannel, conversation.guildID != nil else {
+                return nil
+            }
+        }
 
         if prefixIndex > text.startIndex {
             let before = text[text.index(before: prefixIndex)]
             if before.isLetter || before.isNumber || before == "_" {
                 return nil
             }
-            if prefix == "#", !before.isWhitespace {
+            if (prefix == "#" || prefix == ":"), !before.isWhitespace {
                 return nil
             }
         }
 
         let queryStart = text.index(after: prefixIndex)
         let queryText = text[queryStart...]
-        guard !queryText.contains(where: {
-            $0.isWhitespace || $0 == "@" || $0 == "#"
-        }) else {
-            return nil
+
+        if prefix == ":" {
+            guard !queryText.isEmpty,
+                  queryText.allSatisfy({
+                      $0.isLetter || $0.isNumber || $0 == "_" || $0 == "+" || $0 == "-"
+                  }) else {
+                return nil
+            }
+        } else {
+            guard !queryText.contains(where: {
+                $0.isWhitespace || $0 == "@" || $0 == "#" || $0 == ":"
+            }) else {
+                return nil
+            }
         }
 
         return (prefix, prefixIndex..<text.endIndex, String(queryText))
@@ -549,6 +562,74 @@ struct DiscordChatView: View {
     private var activeChannelToken: (range: Range<String.Index>, query: String)? {
         guard let token = activeToken, token.prefix == "#" else { return nil }
         return (token.range, token.query)
+    }
+
+    private var emojiSuggestions: [DiscordEmojiChoice] {
+        guard let token = activeToken, token.prefix == ":" else { return [] }
+
+        let query = token.query.lowercased()
+        guard !query.isEmpty else { return [] }
+
+        let ranked = DiscordEmojiPickerView.standardChoices.enumerated().compactMap {
+            index,
+            choice -> (index: Int, rank: Int, choice: DiscordEmojiChoice)? in
+            let rank = emojiSuggestionRank(choice, query: query)
+            guard rank < 4 else { return nil }
+            return (index, rank, choice)
+        }
+        let sorted = ranked.sorted { lhs, rhs in
+            if lhs.rank != rhs.rank { return lhs.rank < rhs.rank }
+            return lhs.index < rhs.index
+        }
+        return Array(sorted.prefix(8).map(\.choice))
+    }
+
+    private func emojiSuggestionRank(_ choice: DiscordEmojiChoice, query: String) -> Int {
+        let keywords = choice.keywords.lowercased()
+        let words = keywords.split(separator: " ").map(String.init)
+        if words.contains(query) { return 0 }
+        if words.contains(where: { $0.hasPrefix(query) }) { return 1 }
+        let compact = keywords.replacingOccurrences(of: " ", with: "")
+        if compact.hasPrefix(query) { return 2 }
+        if compact.contains(query) { return 3 }
+        return 4
+    }
+
+    private func insertEmojiSuggestion(_ choice: DiscordEmojiChoice) {
+        guard let token = activeToken, token.prefix == ":" else { return }
+
+        var updated = draft
+        updated.replaceSubrange(token.range, with: choice.emoji + " ")
+        draft = updated
+        composerFocused = true
+    }
+
+    private func emojiSuggestionsRow(_ choices: [DiscordEmojiChoice]) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(choices) { choice in
+                    Button {
+                        insertEmojiSuggestion(choice)
+                    } label: {
+                        Text(choice.emoji)
+                            .font(.system(size: 19))
+                            .frame(minWidth: 46)
+                            .frame(height: 34)
+                            .padding(.horizontal, 4)
+                            .background(
+                                DiscordTheme.surface,
+                                in: Capsule()
+                            )
+                            .overlay {
+                                Capsule()
+                                    .stroke(DiscordTheme.divider, lineWidth: 1)
+                            }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Insert \(choice.emoji)")
+                }
+            }
+        }
     }
 
     private var mentionSuggestions: [DiscordGuildMember] {
@@ -1395,6 +1476,9 @@ struct DiscordChatView: View {
                         .padding(.horizontal, 12)
                 } else if !mentionSuggestions.isEmpty {
                     mentionSuggestionsRow(mentionSuggestions)
+                        .padding(.horizontal, 12)
+                } else if !emojiSuggestions.isEmpty {
+                    emojiSuggestionsRow(emojiSuggestions)
                         .padding(.horizontal, 12)
                 }
             }
