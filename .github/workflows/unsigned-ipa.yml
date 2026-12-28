@@ -1,5 +1,6 @@
 name: Unsigned IPA
 
+# Builds the latest main into the Uno.ipa release asset.
 on:
   workflow_dispatch:
   push:
