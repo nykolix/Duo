@@ -1267,12 +1267,12 @@ private struct DiscordGuildSidebarView: View {
     @ObservedObject var session: DiscordSession
     @ObservedObject private var pinnedStore = DiscordPinnedConversationsStore.shared
     @ObservedObject private var draftStore = DiscordDraftStore.shared
+    @ObservedObject private var collapsedCategories = DiscordCollapsedCategoriesStore.shared
     let guild: DiscordGuild
     let openConversation: (DiscordConversation) -> Void
 
     @State private var isSearching = false
     @State private var query = ""
-    @State private var collapsed: Set<String> = []
     @State private var showInviteSheet = false
     @State private var showEventsSheet = false
     @State private var showMessageSearch = false
@@ -1783,16 +1783,13 @@ private struct DiscordGuildSidebarView: View {
         let entries = section.channels.filter { entry in
             !(entry.isText && pinnedStore.isPinned(entry.conversation.id))
         }
+        let isCollapsed = collapsedCategories.isCollapsed(section.id, in: guild.id)
 
         if !entries.isEmpty {
             if let title = section.title {
                 Button {
                     withAnimation(.easeInOut(duration: 0.16)) {
-                        if collapsed.contains(section.id) {
-                            collapsed.remove(section.id)
-                        } else {
-                            collapsed.insert(section.id)
-                        }
+                        collapsedCategories.toggle(section.id, in: guild.id)
                     }
                 } label: {
                     HStack(spacing: 4) {
@@ -1803,7 +1800,7 @@ private struct DiscordGuildSidebarView: View {
                         Image(systemName: "chevron.down")
                             .font(.system(size: 11, weight: .bold))
                             .foregroundStyle(DiscordTheme.muted)
-                            .rotationEffect(.degrees(collapsed.contains(section.id) ? -90 : 0))
+                            .rotationEffect(.degrees(isCollapsed ? -90 : 0))
 
                         Spacer()
                     }
@@ -1813,10 +1810,10 @@ private struct DiscordGuildSidebarView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("\(title), \(collapsed.contains(section.id) ? "collapsed" : "expanded")")
+                .accessibilityLabel("\(title), \(isCollapsed ? "collapsed" : "expanded")")
             }
 
-            if !collapsed.contains(section.id) {
+            if !isCollapsed {
                 ForEach(entries) { entry in
                     channelRow(entry)
                 }
