@@ -125,6 +125,7 @@ final class DiscordSession: ObservableObject {
     @Published var channelError: String?
     @Published private(set) var readActionError: String?
     @Published private(set) var guildActionError: String?
+    @Published private(set) var actionConfirmation: String?
     @Published private(set) var blockedUserIDs: Set<String> = []
 
     private var client: DiscordAPIClient?
@@ -178,6 +179,7 @@ final class DiscordSession: ObservableObject {
     private var hasChosenStatus = false
     private var readActionErrorToken = UUID()
     private var guildActionErrorToken = UUID()
+    private var actionConfirmationToken = UUID()
     private var leavingGuildIDs: Set<String> = []
     private var leavingGroupIDs: Set<String> = []
 
@@ -541,6 +543,7 @@ final class DiscordSession: ObservableObject {
         self.presences = [:]
         self.readActionError = nil
         self.guildActionError = nil
+        self.actionConfirmation = nil
         self.blockedUserIDs = []
         self.clearAllTyping()
         self.voiceStates = [:]
@@ -686,6 +689,7 @@ final class DiscordSession: ObservableObject {
         presences = [:]
         readActionError = nil
         guildActionError = nil
+        actionConfirmation = nil
         blockedUserIDs = []
         leavingGuildIDs = []
         leavingGroupIDs = []
@@ -4023,6 +4027,19 @@ final class DiscordSession: ObservableObject {
             try? await Task.sleep(nanoseconds: 2_500_000_000)
             guard let self, self.guildActionErrorToken == token else { return }
             self.guildActionError = nil
+        }
+    }
+
+    /// Shows a short confirmation banner in the home view.
+    func showConfirmation(_ text: String) {
+        let token = UUID()
+        actionConfirmationToken = token
+        actionConfirmation = text
+
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            guard let self, self.actionConfirmationToken == token else { return }
+            self.actionConfirmation = nil
         }
     }
 

@@ -784,6 +784,10 @@ struct DiscordConversation: Identifiable, Hashable {
         kind == .textChannel && symbol == Self.threadSymbol
     }
 
+    var channelLink: String {
+        "https://discord.com/channels/\(guildID ?? "@me")/\(id)"
+    }
+
     init(id: String, title: String, guildID: String?) {
         self.id = id
         self.title = title

@@ -78,6 +78,32 @@ struct DiscordHomeView: View {
                     .padding(.horizontal, 16)
                     .padding(.bottom, 72)
                     .accessibilityLabel(readActionError)
+                } else if let confirmation = session.actionConfirmation {
+                    HStack(spacing: 6) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(DiscordTheme.green)
+
+                        Text(confirmation)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(DiscordTheme.text)
+                            .lineLimit(2)
+
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(
+                        DiscordTheme.elevated,
+                        in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    )
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .stroke(Color.white.opacity(0.08), lineWidth: 1)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 72)
+                    .accessibilityLabel(confirmation)
                 }
             }
             .toolbar(.hidden, for: .navigationBar)
@@ -761,6 +787,13 @@ private struct DiscordDirectMessagesSidebarView: View {
                 session.muteChannel(conversation.id, for: 24 * 60 * 60)
             } label: {
                 Label("Mute for 24 Hours", systemImage: "clock")
+            }
+
+            Button {
+                UIPasteboard.general.string = conversation.channelLink
+                session.showConfirmation("Channel link copied")
+            } label: {
+                Label("Copy Channel Link", systemImage: "link")
             }
 
             if conversation.kind == .groupDM {
@@ -1677,6 +1710,13 @@ private struct DiscordGuildSidebarView: View {
                         session.muteChannel(entry.conversation.id, for: 24 * 60 * 60)
                     } label: {
                         Label("Mute for 24 Hours", systemImage: "clock")
+                    }
+
+                    Button {
+                        UIPasteboard.general.string = entry.conversation.channelLink
+                        session.showConfirmation("Channel link copied")
+                    } label: {
+                        Label("Copy Channel Link", systemImage: "link")
                     }
                 }
 
