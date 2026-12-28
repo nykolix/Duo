@@ -121,6 +121,7 @@ final class DiscordSession: ObservableObject {
     @Published var errorMessage: String?
     @Published var channelError: String?
     @Published private(set) var readActionError: String?
+    @Published private(set) var guildActionError: String?
 
     private var client: DiscordAPIClient?
     private var liveGateway: DiscordGatewayClient?
@@ -172,6 +173,8 @@ final class DiscordSession: ObservableObject {
     private var scheduledMuteExpiry: Date?
     private var hasChosenStatus = false
     private var readActionErrorToken = UUID()
+    private var guildActionErrorToken = UUID()
+    private var leavingGuildIDs: Set<String> = []
 
     var effectivePresenceStatus: DiscordPresenceStatus {
         presenceStatus
@@ -532,6 +535,7 @@ final class DiscordSession: ObservableObject {
         self.presenceActivity = nil
         self.presences = [:]
         self.readActionError = nil
+        self.guildActionError = nil
         self.clearAllTyping()
         self.voiceStates = [:]
 
@@ -675,6 +679,8 @@ final class DiscordSession: ObservableObject {
         presenceActivity = nil
         presences = [:]
         readActionError = nil
+        guildActionError = nil
+        leavingGuildIDs = []
         clearAllTyping()
         voiceStates = [:]
         DiscordSpotifyPresence.shared.setPreferredStatus(DiscordPresenceStatus.online.gatewayValue)
@@ -1482,6 +1488,74 @@ final class DiscordSession: ObservableObject {
         startLiveGatewayIfNeeded()
         await loadMessages(for: conversation)
         return conversation
+    }
+
+    /// Leaves a server through Discord, removes it from the rail and selects
+    /// another server, or Direct Messages, when it was the open one.
+    func leaveGuild(_ guildID: String) {
+        guard !guildID.isEmpty, leavingGuildIDs.insert(guildID).inserted else { return }
+
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let succeeded = await self.performLeaveGuild(guildID)
+            self.leavingGuildIDs.remove(guildID)
+            if !succeeded {
+                self.flashGuildActionError("Couldn’t leave that server.")
+            }
+        }
+    }
+
+    private func performLeaveGuild(_ guildID: String) async -> Bool {
+        guard let client else { return false }
+
+        let generation = connectGeneration
+        do {
+            try await client.leaveGuild(guildID: guildID)
+        } catch {
+            return false
+        }
+        guard generation == connectGeneration, self.client != nil else {
+            return false
+        }
+
+        removeGuildLocally(guildID)
+        return true
+    }
+
+    private func removeGuildLocally(_ guildID: String) {
+        let wasSelected = selectedGuildID == guildID
+
+        let sections = wasSelected
+            ? guildSections
+            : (loadedGuildSectionsCache[guildID] ?? [])
+        var channelIDs = Set(sections.flatMap(\.channels).map(\.conversation.id))
+        for (channelID, channelGuildID) in channelGuildCache
+        where channelGuildID == guildID {
+            channelIDs.insert(channelID)
+        }
+
+        clearManualUnread(inGuildID: guildID)
+        for channelID in channelIDs {
+            DiscordUnreadStore.shared.markSeen(
+                channelID: channelID,
+                lastMessageID: nil
+            )
+        }
+
+        guilds.removeAll { $0.id == guildID }
+        loadedGuildSectionsCache[guildID] = nil
+        guildMembersCache[guildID] = nil
+        guildMembersLoading.remove(guildID)
+
+        if wasSelected {
+            if let next = guilds.first {
+                selectGuild(next.id)
+            } else {
+                selectGuild(nil)
+            }
+        }
+
+        refreshUnreadSnapshot()
     }
 
     func joinInvite(_ input: String) async throws -> String {
@@ -3627,6 +3701,18 @@ final class DiscordSession: ObservableObject {
             try? await Task.sleep(nanoseconds: 2_500_000_000)
             guard let self, self.readActionErrorToken == token else { return }
             self.readActionError = nil
+        }
+    }
+
+    private func flashGuildActionError(_ text: String) {
+        let token = UUID()
+        guildActionErrorToken = token
+        guildActionError = text
+
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            guard let self, self.guildActionErrorToken == token else { return }
+            self.guildActionError = nil
         }
     }
 

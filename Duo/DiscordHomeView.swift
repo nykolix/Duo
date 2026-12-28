@@ -50,7 +50,7 @@ struct DiscordHomeView: View {
                     .padding(.bottom, 4)
                 }
 
-                if let readActionError = session.readActionError {
+                if let readActionError = session.readActionError ?? session.guildActionError {
                     HStack(spacing: 6) {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .font(.system(size: 12, weight: .semibold))
@@ -158,6 +158,7 @@ private struct DiscordServerRailView: View {
 
     @State private var openFolder: DiscordServerFolder?
     @State private var editorTarget: DiscordFolderEditorTarget?
+    @State private var leavingGuild: DiscordGuild?
 
     private var ungroupedGuilds: [DiscordGuild] {
         let grouped = folders.groupedGuildIDs
@@ -269,6 +270,17 @@ private struct DiscordServerRailView: View {
                         } label: {
                             Label("Mute for 24 Hours", systemImage: "clock")
                         }
+
+                        Divider()
+
+                        Button(role: .destructive) {
+                            leavingGuild = guild
+                        } label: {
+                            Label(
+                                "Leave Server",
+                                systemImage: "rectangle.portrait.and.arrow.right"
+                            )
+                        }
                     }
                 }
 
@@ -311,6 +323,23 @@ private struct DiscordServerRailView: View {
         }
         .sheet(item: $editorTarget) { target in
             DiscordFolderEditorSheet(session: session, folder: target.folder)
+        }
+        .confirmationDialog(
+            "Leave Server?",
+            isPresented: Binding(
+                get: { leavingGuild != nil },
+                set: { if !$0 { leavingGuild = nil } }
+            ),
+            titleVisibility: .visible,
+            presenting: leavingGuild
+        ) { guild in
+            Button("Leave Server", role: .destructive) {
+                session.leaveGuild(guild.id)
+            }
+
+            Button("Cancel", role: .cancel) {}
+        } message: { guild in
+            Text("You’ll be removed from \(guild.name) and won’t see its channels unless you’re invited back.")
         }
     }
 

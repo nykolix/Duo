@@ -165,6 +165,13 @@ final class DiscordAPIClient: @unchecked Sendable {
         )
     }
 
+    func leaveGuild(guildID: String) async throws {
+        try await requestEmpty(
+            "users/@me/guilds/\(guildID)",
+            method: "DELETE"
+        )
+    }
+
     func dmChannels() async throws -> [DiscordDMChannel] {
         try await request("users/@me/channels")
     }
