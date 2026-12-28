@@ -111,6 +111,11 @@ final class DiscordSession: ObservableObject {
     @Published private(set) var dmPreviews: [String: DiscordMessage] = [:]
     @Published private(set) var newMessagesMarkers: [String: DiscordNewMessagesMarker] = [:]
     @Published private(set) var unreadSnapshot = DiscordUnreadSnapshot(counts: [:], channelGuilds: [:])
+    @Published private(set) var manuallyUnreadChannelIDs: Set<String> = Set(
+        UserDefaults.standard.stringArray(
+            forKey: "uno.manuallyUnreadConversations"
+        ) ?? []
+    )
     @Published private(set) var isLoadingChannels = false
     @Published private(set) var isRestoring = true
     @Published var errorMessage: String?
@@ -247,6 +252,56 @@ final class DiscordSession: ObservableObject {
 
     func unreadCount(for channelID: String) -> Int {
         unreadSnapshot.counts[channelID] ?? 0
+    }
+
+    func isConversationMarkedUnread(_ channelID: String) -> Bool {
+        manuallyUnreadChannelIDs.contains(channelID)
+    }
+
+    /// The unread count shown on a sidebar row, including a local Mark as
+    /// Unread flag until the conversation is opened or marked as read.
+    func effectiveUnreadCount(for channelID: String) -> Int {
+        let count = unreadCount(for: channelID)
+        if count > 0 { return count }
+        return isConversationMarkedUnread(channelID) ? 1 : 0
+    }
+
+    func markConversationUnread(_ conversation: DiscordConversation) {
+        guard !conversation.id.isEmpty else { return }
+        guard manuallyUnreadChannelIDs.insert(conversation.id).inserted else {
+            return
+        }
+        persistManualUnread()
+    }
+
+    func clearManualUnread(for channelID: String) {
+        guard manuallyUnreadChannelIDs.remove(channelID) != nil else { return }
+        persistManualUnread()
+    }
+
+    private func clearManualUnread(inGuildID guildID: String) {
+        let sections = selectedGuildID == guildID
+            ? guildSections
+            : (loadedGuildSectionsCache[guildID] ?? [])
+        var channelIDs = Set(
+            sections.flatMap(\.channels).map(\.conversation.id)
+        )
+        for (channelID, channelGuildID) in channelGuildCache
+        where channelGuildID == guildID {
+            channelIDs.insert(channelID)
+        }
+
+        let updated = manuallyUnreadChannelIDs.subtracting(channelIDs)
+        guard updated != manuallyUnreadChannelIDs else { return }
+        manuallyUnreadChannelIDs = updated
+        persistManualUnread()
+    }
+
+    private func persistManualUnread() {
+        UserDefaults.standard.set(
+            Array(manuallyUnreadChannelIDs).sorted(),
+            forKey: "uno.manuallyUnreadConversations"
+        )
     }
 
     func guildUnreadCount(_ guildID: String) -> Int {
@@ -2624,6 +2679,7 @@ final class DiscordSession: ObservableObject {
     func setActiveChannel(_ conversation: DiscordConversation) {
         activeChannelID = conversation.id
         activeConversation = conversation
+        clearManualUnread(for: conversation.id)
         captureUnreadCount(for: conversation.id)
         clearDeliveredNotifications(for: conversation.id)
     }
@@ -3399,6 +3455,7 @@ final class DiscordSession: ObservableObject {
     /// Marks a chat as read: acknowledges its newest message with Discord and
     /// clears its unread badge, showing a short error when that fails.
     func markConversationAsRead(_ conversation: DiscordConversation) {
+        clearManualUnread(for: conversation.id)
         Task { @MainActor [weak self] in
             guard let self else { return }
             let succeeded = await self.acknowledgeChannelRead(
@@ -3414,6 +3471,7 @@ final class DiscordSession: ObservableObject {
     /// Marks a server as read: acknowledges the newest message of each unread
     /// channel with Discord and clears its unread badges.
     func markGuildAsRead(_ guildID: String) {
+        clearManualUnread(inGuildID: guildID)
         Task { @MainActor [weak self] in
             guard let self else { return }
             let succeeded = await self.acknowledgeGuildRead(guildID)

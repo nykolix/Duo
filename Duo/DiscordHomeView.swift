@@ -594,7 +594,7 @@ private struct DiscordDirectMessagesSidebarView: View {
             DiscordDMRow(
                 session: session,
                 conversation: conversation,
-                unread: session.unreadCount(for: conversation.id),
+                unread: session.effectiveUnreadCount(for: conversation.id),
                 hasUnreadMention: session.hasUnreadMention(
                     for: conversation.id
                 ),
@@ -607,6 +607,12 @@ private struct DiscordDirectMessagesSidebarView: View {
                 session.markConversationAsRead(conversation)
             } label: {
                 Label("Mark as Read", systemImage: "checkmark.circle")
+            }
+
+            Button {
+                session.markConversationUnread(conversation)
+            } label: {
+                Label("Mark as Unread", systemImage: "envelope.fill")
             }
 
             Button {
@@ -1474,7 +1480,7 @@ private struct DiscordGuildSidebarView: View {
                 NavigationLink(value: entry.conversation) {
                     DiscordChannelRowContent(
                         entry: entry,
-                        unread: session.unreadCount(for: entry.conversation.id),
+                        unread: session.effectiveUnreadCount(for: entry.conversation.id),
                         hasUnreadMention: session.hasUnreadMention(
                             for: entry.conversation.id
                         ),
@@ -1490,6 +1496,12 @@ private struct DiscordGuildSidebarView: View {
                         session.markConversationAsRead(entry.conversation)
                     } label: {
                         Label("Mark as Read", systemImage: "checkmark.circle")
+                    }
+
+                    Button {
+                        session.markConversationUnread(entry.conversation)
+                    } label: {
+                        Label("Mark as Unread", systemImage: "envelope.fill")
                     }
 
                     Button {
