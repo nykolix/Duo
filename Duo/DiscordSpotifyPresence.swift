@@ -16,7 +16,11 @@ final class DiscordSpotifyPresence {
     private var isPolling = false
     private var isFrozen = false
     private var pollGeneration = 0
-    private var robloxOverride: (payload: [String: Any], displayed: DiscordPresenceActivity?)?
+    private var activityOverride: (
+        source: String,
+        payload: [String: Any],
+        displayed: DiscordPresenceActivity?
+    )?
     private var customStatusActivity: [String: Any]?
 
     var onActivityChange: ((DiscordPresenceActivity?) -> Void)?
@@ -86,7 +90,7 @@ final class DiscordSpotifyPresence {
         lastSignature = nil
         lastDiscordSignature = nil
         currentActivityPayload = nil
-        robloxOverride = nil
+        activityOverride = nil
         isPolling = false
         isFrozen = false
         pollGeneration += 1
@@ -129,7 +133,7 @@ final class DiscordSpotifyPresence {
         }
 
         lastSignature = nil
-        if robloxOverride != nil {
+        if activityOverride != nil {
             pushPresence()
             return
         }
@@ -222,7 +226,7 @@ final class DiscordSpotifyPresence {
         clearWhenEmpty: Bool = false
     ) {
         guard !isFrozen else { return }
-        guard robloxOverride == nil else { return }
+        guard activityOverride == nil else { return }
         guard let snapshot, snapshot.playbackRate > 0 else {
             if clearWhenEmpty {
                 clearCurrentActivity()
@@ -370,7 +374,7 @@ final class DiscordSpotifyPresence {
         endsAt: Date?
     ) {
         guard !isFrozen else { return }
-        guard robloxOverride == nil else { return }
+        guard activityOverride == nil else { return }
         let start = startedAt ?? Date()
         setDisplayedActivity(
             DiscordPresenceActivity(
@@ -391,8 +395,25 @@ final class DiscordSpotifyPresence {
         payload: [String: Any]?,
         displayed: DiscordPresenceActivity?
     ) {
+        setOverrideActivity(source: "roblox", payload: payload, displayed: displayed)
+    }
+
+    /// Replaces the Spotify activity with an Instagram activity, or removes the
+    /// override and resumes Spotify when `payload` is nil.
+    func setInstagramActivity(
+        payload: [String: Any]?,
+        displayed: DiscordPresenceActivity?
+    ) {
+        setOverrideActivity(source: "instagram", payload: payload, displayed: displayed)
+    }
+
+    private func setOverrideActivity(
+        source: String,
+        payload: [String: Any]?,
+        displayed: DiscordPresenceActivity?
+    ) {
         if let payload {
-            robloxOverride = (payload, displayed)
+            activityOverride = (source, payload, displayed)
             currentActivityPayload = payload
             lastSignature = nil
             setDisplayedActivity(displayed)
@@ -406,8 +427,10 @@ final class DiscordSpotifyPresence {
             return
         }
 
-        guard robloxOverride != nil else { return }
-        robloxOverride = nil
+        guard let current = activityOverride, current.source == source else {
+            return
+        }
+        activityOverride = nil
         currentActivityPayload = nil
         lastSignature = nil
         setDisplayedActivity(nil)
@@ -422,7 +445,7 @@ final class DiscordSpotifyPresence {
     }
 
     private func clearCurrentActivity() {
-        guard robloxOverride == nil else { return }
+        guard activityOverride == nil else { return }
         guard currentActivityPayload != nil || displayedActivity != nil else {
             return
         }

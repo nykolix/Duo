@@ -2666,6 +2666,7 @@ final class DiscordSession: ObservableObject {
             DiscordSpotifyPresence.shared.start(gateway: liveGateway)
             DiscordRobloxPresence.shared.start()
             DiscordRobloxPresence.shared.resendActivity()
+            DiscordInstagramPresence.shared.reapplyActivityIfNeeded()
             return
         }
 
@@ -2732,6 +2733,7 @@ final class DiscordSession: ObservableObject {
         DiscordSpotifyPresence.shared.start(gateway: gateway)
         DiscordRobloxPresence.shared.start()
         DiscordRobloxPresence.shared.resendActivity()
+        DiscordInstagramPresence.shared.reapplyActivityIfNeeded()
         gateway.start()
     }
 
@@ -3416,11 +3418,12 @@ final class DiscordSession: ObservableObject {
 
         DiscordGraceAudio.shared.ensurePlaying()
 
-        let robloxActive = DiscordRobloxPresence.shared.isActive
-        if robloxActive != robloxWasActive {
-            robloxWasActive = robloxActive
-            if !robloxActive {
-                // Roblox closed: give the normal freeze time from here.
+        let presenceActive = DiscordRobloxPresence.shared.isActive ||
+            DiscordInstagramPresence.shared.isActive
+        if presenceActive != robloxWasActive {
+            robloxWasActive = presenceActive
+            if !presenceActive {
+                // The watched app closed: give the normal freeze time from here.
                 extendGrace(
                     to: Date().addingTimeInterval(
                         TimeInterval(gatewayFreezeMinutes * 60)
@@ -3431,9 +3434,10 @@ final class DiscordSession: ObservableObject {
 
         let remaining = Int(ceil((graceDeadline ?? Date()).timeIntervalSinceNow))
         if remaining <= 0 {
-            if DiscordRobloxPresence.shared.isActive {
-                // Keep the Gateway online while Roblox is open, rolling the
-                // countdown forward instead of ending the freeze.
+            if DiscordRobloxPresence.shared.isActive ||
+                DiscordInstagramPresence.shared.isActive {
+                // Keep the Gateway online while Roblox or Instagram is open,
+                // rolling the countdown forward instead of ending the freeze.
                 robloxWasActive = true
                 extendGrace(to: Date().addingTimeInterval(60 * 60))
                 return
@@ -3656,7 +3660,10 @@ final class DiscordSession: ObservableObject {
     /// background refresh or a Shortcuts automation while Uno is in the
     /// background.
     func wakeForBackgroundRefresh() async {
-        guard DiscordRobloxPresence.shared.isConfigured else { return }
+        guard DiscordRobloxPresence.shared.isConfigured ||
+            DiscordInstagramPresence.shared.isActive else {
+            return
+        }
         if UIApplication.shared.applicationState == .active { return }
 
         isApplicationActive = false
@@ -3674,7 +3681,11 @@ final class DiscordSession: ObservableObject {
         beginRobloxWakeTask()
 
         if hasFinishedGraceForCurrentAway {
-            beginRobloxWatch()
+            if DiscordInstagramPresence.shared.isActive {
+                startGatewayForRoblox()
+            } else {
+                beginRobloxWatch()
+            }
         } else {
             startLiveGatewayIfNeeded()
             if isInGracePeriod {

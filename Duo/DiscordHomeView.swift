@@ -3217,6 +3217,7 @@ private struct DiscordNewMessageSheet: View {
 private struct DiscordAccountSheet: View {
     @ObservedObject var session: DiscordSession
     @ObservedObject private var spotify = SpotifyAuthManager.shared
+    @ObservedObject private var instagram = DiscordInstagramPresence.shared
     @ObservedObject private var theme = DiscordThemeManager.shared
     @ObservedObject private var savedAccounts = DiscordSavedAccountsStore.shared
     let user: DiscordUser
@@ -3954,6 +3955,82 @@ private struct DiscordAccountSheet: View {
                         DiscordRobloxPresence.shared.refreshNow()
                     }
 
+                    HStack(spacing: 12) {
+                        Image(systemName: "camera.fill")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(DiscordTheme.accent)
+                            .frame(width: 36, height: 36)
+                            .background(
+                                DiscordTheme.selected,
+                                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            )
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Instagram presence")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(DiscordTheme.text)
+
+                            Menu {
+                                Button {
+                                    instagram.set(nil)
+                                } label: {
+                                    if instagram.activity == nil {
+                                        Label("Off", systemImage: "checkmark")
+                                    } else {
+                                        Text("Off")
+                                    }
+                                }
+                                ForEach(DiscordInstagramActivity.allCases) { option in
+                                    Button {
+                                        instagram.set(option)
+                                    } label: {
+                                        if instagram.activity == option {
+                                            Label(option.title, systemImage: "checkmark")
+                                        } else {
+                                            Text(option.title)
+                                        }
+                                    }
+                                }
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Text(instagram.activity?.title ?? "Off")
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundStyle(DiscordTheme.accent)
+
+                                    Image(systemName: "chevron.up.chevron.down")
+                                        .font(.system(size: 10, weight: .bold))
+                                        .foregroundStyle(DiscordTheme.subtle)
+                                }
+                                .padding(.horizontal, 10)
+                                .frame(height: 32)
+                                .background(
+                                    DiscordTheme.selected,
+                                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                )
+                            }
+                            .accessibilityLabel("Instagram presence activity")
+
+                            Text(
+                                instagram.activity == nil
+                                    ? "Choose an activity, or automate Set Instagram Presence in Shortcuts (App → Instagram → Is Opened / Is Closed)."
+                                    : "Showing on Discord. Pick Off here or in Shortcuts when you leave Instagram."
+                            )
+                            .font(.system(size: 11))
+                            .foregroundStyle(DiscordTheme.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(
+                        DiscordTheme.surface,
+                        in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    )
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .stroke(Color.white.opacity(0.04), lineWidth: 1)
+                    }
+
                     VStack(spacing: 0) {
                         HStack {
                             Text("User ID")
@@ -4441,8 +4518,14 @@ private struct DiscordProfileActivityCard: View {
         activity.name.lowercased() == "spotify"
     }
 
+    private var isInstagram: Bool {
+        activity.name.lowercased() == "instagram"
+    }
+
     private var iconName: String {
-        isSpotify ? "waveform" : "gamecontroller.fill"
+        if isSpotify { return "waveform" }
+        if isInstagram { return "camera.fill" }
+        return "gamecontroller.fill"
     }
 
     private var header: String {
