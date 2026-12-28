@@ -6,6 +6,7 @@ enum DiscordConfig {
     static let appLockEnabledKey = "UnoFaceIDLockEnabled"
     static let appAutoLockMinutesKey = "UnoFaceIDAutoLockMinutes"
     static let friendRequestNotificationsEnabledKey = "UnoFriendRequestNotificationsEnabled"
+    static let notificationsPausedUntilKey = "UnoNotificationsPausedUntil"
 
     static func normalizedToken(_ raw: String) -> String {
         var value = raw.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -3227,6 +3227,7 @@ private struct DiscordAccountSheet: View {
     @State private var showCustomStatusSheet = false
     @State private var showBlockedUsersSheet = false
     @State private var showOwnProfile = false
+    @State private var showNotificationPauseOptions = false
     @State private var switchingAccountID: String?
     @State private var accountSwitchError: String?
     @AppStorage("UnoRobloxUsername") private var robloxUsername = ""
@@ -3234,6 +3235,21 @@ private struct DiscordAccountSheet: View {
     @AppStorage(DiscordConfig.appAutoLockMinutesKey) private var autoLockMinutes = 0
     @AppStorage(DiscordConfig.friendRequestNotificationsEnabledKey)
     private var friendRequestNotificationsEnabled = true
+    @AppStorage(DiscordConfig.notificationsPausedUntilKey)
+    private var notificationsPausedUntil = 0.0
+
+    private var notificationsPausedUntilDate: Date? {
+        guard notificationsPausedUntil > 0 else { return nil }
+        let date = Date(timeIntervalSince1970: notificationsPausedUntil)
+        return date > Date() ? date : nil
+    }
+
+    private var notificationsPausedSubtitle: String {
+        if let until = notificationsPausedUntilDate {
+            return "Paused until \(until.formatted(date: .omitted, time: .shortened))."
+        }
+        return "Silence message and friend request notifications for a while."
+    }
 
     private var selectedAutoLock: DiscordAutoLockDelay {
         DiscordAutoLockDelay(rawValue: autoLockMinutes) ?? .immediately
@@ -3542,6 +3558,50 @@ private struct DiscordAccountSheet: View {
                         RoundedRectangle(cornerRadius: 14, style: .continuous)
                             .stroke(Color.white.opacity(0.04), lineWidth: 1)
                     }
+
+                    Button {
+                        showNotificationPauseOptions = true
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "bell.slash")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(DiscordTheme.accent)
+                                .frame(width: 36, height: 36)
+                                .background(
+                                    DiscordTheme.selected,
+                                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                )
+
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Pause Notifications")
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(DiscordTheme.text)
+
+                                Text(notificationsPausedSubtitle)
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(DiscordTheme.muted)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+
+                            Spacer(minLength: 8)
+
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(DiscordTheme.subtle)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(
+                            DiscordTheme.surface,
+                            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        )
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .stroke(Color.white.opacity(0.04), lineWidth: 1)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Pause Notifications")
 
                     VStack(spacing: 10) {
                         HStack(spacing: 12) {
@@ -3973,6 +4033,38 @@ private struct DiscordAccountSheet: View {
             } message: {
                 Text("You’ll be signed out on this device. Saved accounts stay in Keychain.")
             }
+            .confirmationDialog(
+                "Pause Notifications",
+                isPresented: $showNotificationPauseOptions,
+                titleVisibility: .visible
+            ) {
+                if notificationsPausedUntilDate != nil {
+                    Button("Resume") {
+                        DiscordNotificationPause.resume()
+                        notificationsPausedUntil = 0
+                    }
+                }
+
+                Button("1 Hour") {
+                    pauseNotifications(for: 60 * 60)
+                }
+
+                Button("8 Hours") {
+                    pauseNotifications(for: 8 * 60 * 60)
+                }
+
+                Button("24 Hours") {
+                    pauseNotifications(for: 24 * 60 * 60)
+                }
+
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                if notificationsPausedUntilDate != nil {
+                    Text("Notifications are paused. Choose a new length or resume now.")
+                } else {
+                    Text("Message and friend request notifications will be paused on this device.")
+                }
+            }
             .sheet(isPresented: $showThemePicker) {
                 DiscordThemePickerView()
             }
@@ -4164,6 +4256,12 @@ private struct DiscordAccountSheet: View {
            switchingAccountID == account.id {
             switchingAccountID = nil
         }
+    }
+
+    private func pauseNotifications(for interval: TimeInterval) {
+        DiscordNotificationPause.pause(for: interval)
+        notificationsPausedUntil = Date().addingTimeInterval(interval)
+            .timeIntervalSince1970
     }
 }
 

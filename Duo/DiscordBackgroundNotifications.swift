@@ -8,6 +8,7 @@ enum DiscordBackgroundNotifications {
         guildName: String?,
         isMention: Bool = false
     ) async {
+        guard !DiscordNotificationPause.isPaused else { return }
         guard let latest = messages.last else { return }
 
         let center = UNUserNotificationCenter.current()
@@ -56,6 +57,7 @@ enum DiscordBackgroundNotifications {
     }
 
     static func scheduleFriendRequests(_ requests: [DiscordUser]) async {
+        guard !DiscordNotificationPause.isPaused else { return }
         guard !requests.isEmpty else { return }
 
         let center = UNUserNotificationCenter.current()
