@@ -14,6 +14,12 @@ enum DiscordFriendRequestNotification {
     static let acceptActionIdentifier = "uno.discord.friendRequest.accept"
     static let declineActionIdentifier = "uno.discord.friendRequest.decline"
 
+    static var areNotificationsEnabled: Bool {
+        UserDefaults.standard.object(
+            forKey: DiscordConfig.friendRequestNotificationsEnabledKey
+        ) as? Bool ?? true
+    }
+
     static var category: UNNotificationCategory {
         let accept = UNNotificationAction(
             identifier: acceptActionIdentifier,

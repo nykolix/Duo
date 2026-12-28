@@ -99,6 +99,7 @@ enum DiscordUnreadChecker {
 
         // The first refresh records what is already pending without notifying.
         guard let previousIDs else { return }
+        guard DiscordFriendRequestNotification.areNotificationsEnabled else { return }
 
         let newRequests = incoming.filter { !previousIDs.contains($0.id) }
         await DiscordBackgroundNotifications.scheduleFriendRequests(newRequests)
