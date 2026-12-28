@@ -2464,6 +2464,48 @@ final class DiscordSession: ObservableObject {
         return conversation
     }
 
+    /// Creates a group DM through Discord and adds it to the top of the DM list.
+    func startGroupDM(
+        with friends: [DiscordUser]
+    ) async throws -> DiscordConversation {
+        guard let client else {
+            throw DiscordSessionError.notConnected
+        }
+
+        let ownID = user?.id
+        var seen = Set<String>()
+        let recipients = friends.filter { friend in
+            guard !friend.id.isEmpty, friend.id != ownID else { return false }
+            return seen.insert(friend.id).inserted
+        }
+        guard recipients.count >= 2 else {
+            throw DiscordSessionError.invalidConversation
+        }
+
+        let channel = try await client.createGroupDM(
+            recipientIDs: recipients.map(\.id)
+        )
+        guard let resolved = DiscordConversation(dm: channel) else {
+            throw DiscordSessionError.invalidConversation
+        }
+
+        let conversation: DiscordConversation
+        if let existing = dmConversations.first(where: { $0.id == resolved.id }) {
+            conversation = existing
+        } else {
+            conversation = resolved
+        }
+
+        if let index = dmConversations.firstIndex(where: { $0.id == conversation.id }) {
+            dmConversations.remove(at: index)
+        }
+        dmConversations.insert(conversation, at: 0)
+        DiscordUnreadStore.shared.setGuildID(nil, for: conversation.id)
+        refreshUnreadSnapshot()
+
+        return conversation
+    }
+
     func startLiveGatewayIfNeeded() {
         guard let client else { return }
 

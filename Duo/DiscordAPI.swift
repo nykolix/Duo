@@ -704,6 +704,14 @@ final class DiscordAPIClient: @unchecked Sendable {
         )
     }
 
+    func createGroupDM(recipientIDs: [String]) async throws -> DiscordDMChannel {
+        try await request(
+            "users/@me/channels",
+            method: "POST",
+            body: ["recipients": recipientIDs]
+        )
+    }
+
     func scheduledEvents(guildID: String) async throws -> [DiscordScheduledEvent] {
         try await request(
             "guilds/\(guildID)/scheduled-events",

@@ -2747,10 +2747,13 @@ private struct DiscordNewMessageSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var friends: [DiscordUser] = []
+    @State private var selectedFriends: [DiscordUser] = []
     @State private var query = ""
     @State private var isLoading = true
     @State private var errorMessage: String?
+    @State private var actionError: String?
     @State private var openingID: String?
+    @State private var isStartingSelected = false
 
     private var trimmedQuery: String {
         query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -2790,6 +2793,29 @@ private struct DiscordNewMessageSheet: View {
                 .padding(.top, 10)
                 .padding(.bottom, 8)
 
+                if !selectedFriends.isEmpty {
+                    selectedFriendsBar
+                }
+
+                if let actionError {
+                    HStack(spacing: 6) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(DiscordTheme.danger)
+
+                        Text(actionError)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(DiscordTheme.danger)
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        Spacer(minLength: 0)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 8)
+                    .accessibilityLabel(actionError)
+                }
+
                 if isLoading {
                     ProgressView()
                         .tint(DiscordTheme.accent)
@@ -2824,17 +2850,17 @@ private struct DiscordNewMessageSheet: View {
                     ScrollView {
                         LazyVStack(spacing: 2) {
                             ForEach(displayedFriends) { friend in
-                                Button {
-                                    open(friend)
-                                } label: {
-                                    friendRow(friend)
-                                }
-                                .buttonStyle(.plain)
+                                friendRow(friend)
                             }
                         }
                         .padding(.horizontal, 8)
                         .padding(.bottom, 24)
                     }
+                }
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if !selectedFriends.isEmpty {
+                    startSelectedBar
                 }
             }
             .background(DiscordTheme.sidebar.ignoresSafeArea())
@@ -2856,42 +2882,198 @@ private struct DiscordNewMessageSheet: View {
         .preferredColorScheme(DiscordTheme.preferredColorScheme)
     }
 
+    private var selectedFriendsBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(selectedFriends) { friend in
+                    Button {
+                        removeSelection(friend)
+                    } label: {
+                        HStack(spacing: 6) {
+                            DiscordAvatar(
+                                url: friend.avatarURL,
+                                name: friend.displayName,
+                                size: 24
+                            )
+
+                            Text(friend.displayName)
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(DiscordTheme.text)
+                                .lineLimit(1)
+
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(DiscordTheme.subtle)
+                        }
+                        .padding(.leading, 5)
+                        .padding(.trailing, 8)
+                        .frame(height: 34)
+                        .background(
+                            DiscordTheme.surface,
+                            in: Capsule()
+                        )
+                        .overlay {
+                            Capsule()
+                                .stroke(DiscordTheme.divider, lineWidth: 1)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(openingID != nil || isStartingSelected)
+                    .accessibilityLabel("Remove \(friend.displayName)")
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 8)
+        }
+    }
+
+    private var startSelectedBar: some View {
+        let count = selectedFriends.count
+        let title = count == 1 ? "Start DM" : "Start Group DM"
+
+        return VStack(spacing: 0) {
+            Divider()
+                .overlay(DiscordTheme.divider)
+
+            Button {
+                startSelected()
+            } label: {
+                HStack(spacing: 8) {
+                    if isStartingSelected {
+                        ProgressView()
+                            .tint(.white)
+                    } else {
+                        Image(systemName: count == 1 ? "bubble.left.fill" : "person.2.fill")
+                            .font(.system(size: 14, weight: .semibold))
+                    }
+
+                    Text(title)
+                        .font(.system(size: 15, weight: .semibold))
+                }
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity)
+                .frame(height: 46)
+                .background(
+                    DiscordTheme.accent,
+                    in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                )
+            }
+            .buttonStyle(.plain)
+            .disabled(isStartingSelected || openingID != nil)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+        }
+        .background(DiscordTheme.sidebar)
+    }
+
     private func friendRow(_ friend: DiscordUser) -> some View {
-        HStack(spacing: 10) {
-            DiscordAvatar(
-                url: friend.avatarURL,
-                name: friend.displayName,
-                size: 40
-            )
+        let isSelected = selectedFriends.contains(where: { $0.id == friend.id })
 
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 6) {
-                    Text(friend.displayName)
-                        .font(.system(size: 16, weight: .medium))
-                        .foregroundStyle(DiscordTheme.text)
-                        .lineLimit(1)
+        return HStack(spacing: 4) {
+            Button {
+                if selectedFriends.isEmpty {
+                    open(friend)
+                } else {
+                    toggleSelection(friend)
+                }
+            } label: {
+                HStack(spacing: 10) {
+                    DiscordAvatar(
+                        url: friend.avatarURL,
+                        name: friend.displayName,
+                        size: 40
+                    )
 
-                    if let tag = friend.primaryGuild?.displayTag {
-                        DiscordTagBadge(tag: tag)
+                    VStack(alignment: .leading, spacing: 1) {
+                        HStack(spacing: 6) {
+                            Text(friend.displayName)
+                                .font(.system(size: 16, weight: .medium))
+                                .foregroundStyle(DiscordTheme.text)
+                                .lineLimit(1)
+
+                            if let tag = friend.primaryGuild?.displayTag {
+                                DiscordTagBadge(tag: tag)
+                            }
+                        }
+
+                        Text("@\(friend.username)")
+                            .font(.system(size: 13))
+                            .foregroundStyle(DiscordTheme.muted)
+                            .lineLimit(1)
+                    }
+
+                    Spacer(minLength: 0)
+
+                    if openingID == friend.id {
+                        ProgressView()
+                            .tint(DiscordTheme.accent)
                     }
                 }
-
-                Text("@\(friend.username)")
-                    .font(.system(size: 13))
-                    .foregroundStyle(DiscordTheme.muted)
-                    .lineLimit(1)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 7)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .disabled(openingID != nil || isStartingSelected)
 
-            Spacer(minLength: 0)
+            Button {
+                toggleSelection(friend)
+            } label: {
+                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 22))
+                    .foregroundStyle(
+                        isSelected ? DiscordTheme.accent : DiscordTheme.subtle
+                    )
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(openingID != nil || isStartingSelected)
+            .accessibilityLabel(
+                isSelected
+                    ? "Remove \(friend.displayName) from selection"
+                    : "Select \(friend.displayName)"
+            )
+        }
+    }
 
-            if openingID == friend.id {
-                ProgressView()
-                    .tint(DiscordTheme.accent)
+    private func toggleSelection(_ friend: DiscordUser) {
+        if let index = selectedFriends.firstIndex(where: { $0.id == friend.id }) {
+            selectedFriends.remove(at: index)
+        } else {
+            selectedFriends.append(friend)
+        }
+    }
+
+    private func removeSelection(_ friend: DiscordUser) {
+        selectedFriends.removeAll { $0.id == friend.id }
+    }
+
+    private func startSelected() {
+        guard !isStartingSelected, openingID == nil, !selectedFriends.isEmpty else {
+            return
+        }
+
+        actionError = nil
+        let targets = selectedFriends
+
+        if targets.count == 1 {
+            open(targets[0])
+            return
+        }
+
+        isStartingSelected = true
+        Task { @MainActor in
+            do {
+                let conversation = try await session.startGroupDM(with: targets)
+                isStartingSelected = false
+                onOpen(conversation)
+                dismiss()
+            } catch {
+                isStartingSelected = false
+                actionError = "Couldn’t create that group."
             }
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 7)
-        .contentShape(Rectangle())
     }
 
     @MainActor
@@ -2900,7 +3082,10 @@ private struct DiscordNewMessageSheet: View {
         errorMessage = nil
 
         do {
-            friends = try await session.loadFriends()
+            let loaded = try await session.loadFriends()
+            friends = loaded
+            let validIDs = Set(loaded.map(\.id))
+            selectedFriends.removeAll { !validIDs.contains($0.id) }
         } catch {
             errorMessage = error.localizedDescription
         }
