@@ -172,6 +172,14 @@ final class DiscordAPIClient: @unchecked Sendable {
         )
     }
 
+    func createGuild(name: String) async throws -> DiscordGuild {
+        try await request(
+            "guilds",
+            method: "POST",
+            body: ["name": name]
+        )
+    }
+
     func dmChannels() async throws -> [DiscordDMChannel] {
         try await request("users/@me/channels")
     }

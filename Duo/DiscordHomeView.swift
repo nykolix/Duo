@@ -8,6 +8,8 @@ struct DiscordHomeView: View {
     @ObservedObject private var theme = DiscordThemeManager.shared
     @State private var path: [DiscordConversation] = []
     @State private var showJoinSheet = false
+    @State private var showCreateServerSheet = false
+    @State private var openCreateServerAfterJoinSheet = false
     @State private var showAccountSheet = false
     @State private var showNotificationsSheet = false
     @State private var showQuickSwitcher = false
@@ -108,8 +110,22 @@ struct DiscordHomeView: View {
                 await openPendingNotificationRoute()
             }
         }
-        .sheet(isPresented: $showJoinSheet) {
-            DiscordJoinServerSheet(session: session)
+        .sheet(
+            isPresented: $showJoinSheet,
+            onDismiss: {
+                if openCreateServerAfterJoinSheet {
+                    openCreateServerAfterJoinSheet = false
+                    showCreateServerSheet = true
+                }
+            }
+        ) {
+            DiscordJoinServerSheet(session: session) {
+                openCreateServerAfterJoinSheet = true
+                showJoinSheet = false
+            }
+        }
+        .sheet(isPresented: $showCreateServerSheet) {
+            DiscordCreateServerSheet(session: session)
         }
         .sheet(isPresented: $showAccountSheet) {
             if let user = session.user {
@@ -1976,6 +1992,7 @@ struct DiscordAvatar: View {
 
 private struct DiscordJoinServerSheet: View {
     @ObservedObject var session: DiscordSession
+    let onCreateServer: () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var input = ""
     @State private var isJoining = false
@@ -2032,6 +2049,24 @@ private struct DiscordJoinServerSheet: View {
                 .disabled(isJoining || input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .opacity(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.5 : 1)
 
+                Button(action: onCreateServer) {
+                    Text("Create a Server")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(DiscordTheme.text)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 42)
+                        .background(
+                            DiscordTheme.surface,
+                            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        )
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .stroke(DiscordTheme.divider, lineWidth: 1)
+                        }
+                }
+                .buttonStyle(.plain)
+                .disabled(isJoining)
+
                 Spacer()
             }
             .padding(20)
@@ -2069,6 +2104,111 @@ private struct DiscordJoinServerSheet: View {
                 errorMessage = error.localizedDescription
             }
             isJoining = false
+        }
+    }
+}
+
+private struct DiscordCreateServerSheet: View {
+    @ObservedObject var session: DiscordSession
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var isCreating = false
+    @State private var errorMessage: String?
+    @FocusState private var fieldFocused: Bool
+
+    private var trimmedName: String {
+        name.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Give your new server a name. You can invite people once it’s ready.")
+                    .font(.subheadline)
+                    .foregroundStyle(DiscordTheme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                TextField("Server Name", text: $name)
+                    .focused($fieldFocused)
+                    .foregroundStyle(DiscordTheme.text)
+                    .tint(DiscordTheme.accent)
+                    .disabled(isCreating)
+                    .padding(.horizontal, 12)
+                    .frame(height: 46)
+                    .background(
+                        DiscordTheme.surface,
+                        in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    )
+                    .submitLabel(.done)
+                    .onSubmit(create)
+
+                if let errorMessage {
+                    Text(errorMessage)
+                        .font(.footnote)
+                        .foregroundStyle(DiscordTheme.danger)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Button(action: create) {
+                    HStack(spacing: 8) {
+                        if isCreating {
+                            ProgressView()
+                                .tint(.white)
+                        }
+                        Text(isCreating ? "Creating…" : "Create Server")
+                            .font(.system(size: 17, weight: .semibold))
+                    }
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 48)
+                    .background(
+                        DiscordTheme.accent,
+                        in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    )
+                }
+                .buttonStyle(.plain)
+                .disabled(isCreating || trimmedName.isEmpty)
+                .opacity(trimmedName.isEmpty ? 0.5 : 1)
+
+                Spacer()
+            }
+            .padding(20)
+            .background(DiscordTheme.sidebar.ignoresSafeArea())
+            .navigationTitle("Create a Server")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") {
+                        dismiss()
+                    }
+                }
+            }
+        }
+        .presentationDetents([.medium])
+        .presentationDragIndicator(.visible)
+        .preferredColorScheme(DiscordTheme.preferredColorScheme)
+        .task {
+            try? await Task.sleep(nanoseconds: 120_000_000)
+            fieldFocused = true
+        }
+    }
+
+    private func create() {
+        guard !isCreating else { return }
+        let trimmed = trimmedName
+        guard !trimmed.isEmpty else { return }
+
+        isCreating = true
+        errorMessage = nil
+
+        Task { @MainActor in
+            do {
+                try await session.createServer(named: trimmed)
+                dismiss()
+            } catch {
+                errorMessage = "Couldn’t create that server."
+            }
+            isCreating = false
         }
     }
 }

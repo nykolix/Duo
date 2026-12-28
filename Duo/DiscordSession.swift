@@ -80,6 +80,7 @@ enum DiscordSessionError: LocalizedError {
     case notConnected
     case invalidInvite
     case emptyUsername
+    case emptyServerName
     case invalidConversation
 
     var errorDescription: String? {
@@ -90,6 +91,8 @@ enum DiscordSessionError: LocalizedError {
             return "Paste a Discord invite link or code."
         case .emptyUsername:
             return "Enter a Discord username."
+        case .emptyServerName:
+            return "Enter a server name."
         case .invalidConversation:
             return "Discord didn’t return a conversation."
         }
@@ -1559,6 +1562,31 @@ final class DiscordSession: ObservableObject {
         }
 
         refreshUnreadSnapshot()
+    }
+
+    /// Creates a server through Discord, selects it and loads its channels.
+    func createServer(named name: String) async throws {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            throw DiscordSessionError.emptyServerName
+        }
+        guard let client else {
+            throw DiscordSessionError.notConnected
+        }
+
+        let generation = connectGeneration
+        let created = try await client.createGuild(name: trimmed)
+        guard generation == connectGeneration, self.client != nil else {
+            throw DiscordSessionError.notConnected
+        }
+
+        if !guilds.contains(where: { $0.id == created.id }) {
+            guilds.append(created)
+        }
+        if selectedGuildID != created.id {
+            selectGuild(created.id)
+        }
+        await loadGuildChannels(id: created.id)
     }
 
     func joinInvite(_ input: String) async throws -> String {
