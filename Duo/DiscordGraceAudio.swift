@@ -7,6 +7,12 @@ final class DiscordGraceAudio {
     private var player: AVAudioPlayer?
     private var isActive = false
     private var observers: [NSObjectProtocol] = []
+    private var reactivationGeneration = 0
+    var onExternalAudioStarted: (() -> Void)?
+
+    var isPlaying: Bool {
+        player?.isPlaying == true
+    }
 
     private init() {
         let audioSession = AVAudioSession.sharedInstance()
@@ -39,6 +45,16 @@ final class DiscordGraceAudio {
                 queue: .main
             ) { [weak self] _ in
                 self?.restartPlayback(forceNewPlayer: true)
+            }
+        )
+
+        observers.append(
+            center.addObserver(
+                forName: AVAudioSession.silenceSecondaryAudioHintNotification,
+                object: audioSession,
+                queue: .main
+            ) { [weak self] notification in
+                self?.handleSecondaryAudioHint(notification)
             }
         )
     }
@@ -91,6 +107,7 @@ final class DiscordGraceAudio {
     func stop() {
         guard isActive else { return }
 
+        reactivationGeneration += 1
         player?.stop()
         player = nil
 
@@ -110,12 +127,54 @@ final class DiscordGraceAudio {
             return
         }
 
-        guard type == .ended else { return }
+        switch type {
+        case .began:
+            // Another app (often Roblox) took audio. Tell the session right
+            // away, then try to rejoin as a mixable session so Uno keeps
+            // running in the background.
+            onExternalAudioStarted?()
+            restartPlayback(forceNewPlayer: false)
+            scheduleReactivation()
+        case .ended:
+            reactivationGeneration += 1
+            restartPlayback(forceNewPlayer: false)
 
-        restartPlayback(forceNewPlayer: false)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+                self?.restartPlaybackIfNeeded()
+            }
+        @unknown default:
+            break
+        }
+    }
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
-            self?.restartPlaybackIfNeeded()
+    private func handleSecondaryAudioHint(_ notification: Notification) {
+        guard isActive,
+              let info = notification.userInfo,
+              let raw = info[AVAudioSessionSilenceSecondaryAudioHintTypeKey] as? NSNumber,
+              AVAudioSession.SilenceSecondaryAudioHintType(rawValue: raw.uintValue) == .begin else {
+            return
+        }
+
+        onExternalAudioStarted?()
+        scheduleReactivation()
+    }
+
+    private func scheduleReactivation() {
+        reactivationGeneration += 1
+        let generation = reactivationGeneration
+
+        for attempt in 0..<6 {
+            let delay = 0.4 * Double(attempt + 1)
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                guard let self,
+                      self.isActive,
+                      self.reactivationGeneration == generation else {
+                    return
+                }
+                if self.player?.isPlaying != true {
+                    self.restartPlayback(forceNewPlayer: attempt > 0)
+                }
+            }
         }
     }
 

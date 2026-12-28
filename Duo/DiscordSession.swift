@@ -146,6 +146,7 @@ final class DiscordSession: ObservableObject {
     private var robloxWasActive = false
     private var robloxWatchTask: Task<Void, Never>?
     private var graceBackgroundTaskID: UIBackgroundTaskIdentifier = .invalid
+    private var robloxWakeBackgroundTaskID: UIBackgroundTaskIdentifier = .invalid
     private var terminationObserver: NSObjectProtocol?
     private var resignActiveObserver: NSObjectProtocol?
     @Published private(set) var isInGracePeriod = false
@@ -2971,6 +2972,7 @@ final class DiscordSession: ObservableObject {
 
     func prepareBackgroundAudio() {
         guard user != nil else { return }
+        installBackgroundHandlers()
         DiscordGraceAudio.shared.ensurePlaying()
     }
 
@@ -3010,6 +3012,9 @@ final class DiscordSession: ObservableObject {
         guard user != nil else { return }
         if hasFinishedGraceForCurrentAway { return }
 
+        installBackgroundHandlers()
+        DiscordRobloxPresence.shared.setPollingInterval(5)
+
         if isInGracePeriod, graceTask != nil {
             DiscordGraceAudio.shared.start()
             let deadline = graceDeadline ?? Date()
@@ -3024,6 +3029,9 @@ final class DiscordSession: ObservableObject {
                 deadline: deadline,
                 minutes: gatewayFreezeMinutes
             )
+            if !isApplicationActive, DiscordRobloxPresence.shared.isConfigured {
+                beginRobloxWatch()
+            }
             return
         }
 
@@ -3074,6 +3082,10 @@ final class DiscordSession: ObservableObject {
                 guard !Task.isCancelled else { return }
                 self.tickOfflineGrace()
             }
+        }
+
+        if !isApplicationActive, DiscordRobloxPresence.shared.isConfigured {
+            beginRobloxWatch()
         }
     }
 
@@ -3141,6 +3153,8 @@ final class DiscordSession: ObservableObject {
         graceSecondsRemaining = 0
         hasFinishedGraceForCurrentAway = false
         robloxWasActive = false
+        endRobloxWakeTask()
+        DiscordRobloxPresence.shared.setPollingInterval(30)
 
         if isInGracePeriod {
             isInGracePeriod = false
@@ -3179,6 +3193,8 @@ final class DiscordSession: ObservableObject {
             // Keep watching Roblox in the background so opening it can bring
             // Discord back online.
             DiscordRobloxPresence.shared.start()
+            DiscordRobloxPresence.shared.setPollingInterval(5)
+            DiscordRobloxPresence.shared.refreshNow()
             DiscordGraceAudio.shared.ensurePlaying()
             beginRobloxWatch()
         } else {
@@ -3193,34 +3209,125 @@ final class DiscordSession: ObservableObject {
     private func beginRobloxWatch() {
         guard user != nil,
               !isApplicationActive,
+              DiscordRobloxPresence.shared.isConfigured,
               robloxWatchTask == nil else {
             return
         }
+
+        installBackgroundHandlers()
+        DiscordRobloxPresence.shared.start()
+        DiscordRobloxPresence.shared.setPollingInterval(5)
 
         robloxWatchTask = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
                 DiscordGraceAudio.shared.ensurePlaying()
 
-                if DiscordRobloxPresence.shared.isActive {
+                if self.liveGateway == nil, DiscordRobloxPresence.shared.isActive {
                     self.startGatewayForRoblox()
                     return
                 }
 
-                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
             }
         }
     }
 
     private func startGatewayForRoblox() {
+        robloxWatchTask?.cancel()
         robloxWatchTask = nil
-        guard user != nil, client != nil, !isApplicationActive else { return }
+        guard user != nil,
+              client != nil,
+              !isApplicationActive,
+              liveGateway == nil else {
+            return
+        }
 
         hasFinishedGraceForCurrentAway = false
-        DiscordRobloxPresence.shared.stop()
+        installBackgroundHandlers()
+        DiscordRobloxPresence.shared.setPollingInterval(5)
+        beginRobloxWakeTask()
         startLiveGatewayIfNeeded()
         DiscordSpotifyPresence.shared.freeze()
         beginOfflineGracePeriod()
+    }
+
+    private func installBackgroundHandlers() {
+        DiscordRobloxPresence.shared.onActiveChange = { [weak self] active in
+            guard active else { return }
+            self?.handleRobloxActiveWhileAway()
+        }
+        DiscordGraceAudio.shared.onExternalAudioStarted = { [weak self] in
+            if Thread.isMainThread {
+                MainActor.assumeIsolated {
+                    self?.handleExternalAudioStart()
+                }
+            } else {
+                Task { @MainActor in
+                    self?.handleExternalAudioStart()
+                }
+            }
+        }
+    }
+
+    /// Called when another app starts audio while Uno is in the background.
+    /// Roblox takes audio focus on launch, so this is the earliest sign it was
+    /// opened.
+    private func handleExternalAudioStart() {
+        guard !isApplicationActive, user != nil, client != nil else { return }
+        beginRobloxWakeTask()
+        guard DiscordRobloxPresence.shared.isConfigured else { return }
+        DiscordRobloxPresence.shared.start()
+        DiscordRobloxPresence.shared.setPollingInterval(5)
+        DiscordRobloxPresence.shared.refreshNow()
+    }
+
+    private func handleRobloxActiveWhileAway() {
+        guard !isApplicationActive,
+              user != nil,
+              client != nil,
+              DiscordRobloxPresence.shared.isActive else {
+            return
+        }
+
+        beginRobloxWakeTask()
+
+        if liveGateway == nil {
+            startGatewayForRoblox()
+        } else {
+            startLiveGatewayIfNeeded()
+            DiscordRobloxPresence.shared.resendActivity()
+            DiscordGraceAudio.shared.ensurePlaying()
+        }
+    }
+
+    private func beginRobloxWakeTask() {
+        guard !isApplicationActive,
+              robloxWakeBackgroundTaskID == .invalid else {
+            return
+        }
+
+        robloxWakeBackgroundTaskID = UIApplication.shared.beginBackgroundTask(
+            withName: "Roblox Watch"
+        ) { [weak self] in
+            guard let self else { return }
+            self.endRobloxWakeTask()
+            guard !self.isApplicationActive,
+                  !DiscordGraceAudio.shared.isPlaying,
+                  DiscordRobloxPresence.shared.isConfigured,
+                  self.user != nil,
+                  self.client != nil else {
+                return
+            }
+            self.beginRobloxWakeTask()
+        }
+    }
+
+    private func endRobloxWakeTask() {
+        guard robloxWakeBackgroundTaskID != .invalid else { return }
+
+        UIApplication.shared.endBackgroundTask(robloxWakeBackgroundTaskID)
+        robloxWakeBackgroundTaskID = .invalid
     }
 
     private func endGraceBackgroundTask() {
@@ -3236,6 +3343,8 @@ final class DiscordSession: ObservableObject {
 
         guard active else { return }
         hasFinishedGraceForCurrentAway = false
+        endRobloxWakeTask()
+        DiscordRobloxPresence.shared.setPollingInterval(30)
 
         refreshUnreadSnapshot()
         DiscordSpotifyPresence.shared.refresh()

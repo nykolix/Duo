@@ -90,6 +90,7 @@ final class DiscordRobloxPresence: ObservableObject {
 
     private(set) var isActive = false
     @Published private(set) var status = ""
+    var onActiveChange: ((Bool) -> Void)?
 
     /// Whether a Roblox cookie is available to poll presence with.
     var isConfigured: Bool {
@@ -98,7 +99,10 @@ final class DiscordRobloxPresence: ObservableObject {
         ).isEmpty
     }
 
+    private static let defaultPollInterval: TimeInterval = 30
+
     private var timer: Timer?
+    private var pollInterval: TimeInterval = DiscordRobloxPresence.defaultPollInterval
     private var refreshTask: Task<Void, Never>?
     private var pollTask: Task<Void, Never>?
     private var pollGeneration = 0
@@ -138,21 +142,37 @@ final class DiscordRobloxPresence: ObservableObject {
 
     func start() {
         guard timer == nil else { return }
+        startTimer()
+        poll()
+    }
 
-        let timer = Timer(timeInterval: 30, repeats: true) { [weak self] _ in
+    /// Speeds up polling while Uno is in the background so a Roblox launch is
+    /// noticed within a few seconds.
+    func setPollingInterval(_ interval: TimeInterval) {
+        let clamped = min(max(interval, 3), Self.defaultPollInterval)
+        guard pollInterval != clamped else { return }
+        pollInterval = clamped
+        guard timer != nil else { return }
+        startTimer()
+    }
+
+    private func startTimer() {
+        timer?.invalidate()
+
+        let timer = Timer(timeInterval: pollInterval, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 self?.poll()
             }
         }
-        timer.tolerance = 8
+        timer.tolerance = min(2, pollInterval * 0.2)
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
-        poll()
     }
 
     func stop() {
         timer?.invalidate()
         timer = nil
+        pollInterval = Self.defaultPollInterval
         refreshTask?.cancel()
         refreshTask = nil
         pollGeneration += 1
@@ -165,7 +185,11 @@ final class DiscordRobloxPresence: ObservableObject {
     }
 
     func refreshNow() {
-        poll()
+        if isPolling {
+            pendingPoll = true
+        } else {
+            poll()
+        }
     }
 
     /// Re-sends the current activity after a Gateway restart cleared its
@@ -192,8 +216,14 @@ final class DiscordRobloxPresence: ObservableObject {
     }
 
     private func clearActivity() {
-        isActive = false
+        updateActiveState(false)
         clearDisplayedActivity()
+    }
+
+    private func updateActiveState(_ active: Bool) {
+        guard isActive != active else { return }
+        isActive = active
+        onActiveChange?(active)
     }
 
     private func clearDisplayedActivity() {
@@ -275,6 +305,7 @@ final class DiscordRobloxPresence: ObservableObject {
                         universeID: nil,
                         serverID: nil
                     )
+                self.updateActiveState(presence.active)
                 let context = await self.enrich(
                     presence: presence,
                     accountID: account.id,
@@ -881,7 +912,7 @@ final class DiscordRobloxPresence: ObservableObject {
         accountID: Int,
         accountName: String
     ) {
-        isActive = presence.active
+        updateActiveState(presence.active)
 
         guard presence.active else {
             clearDisplayedActivity()
