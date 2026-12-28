@@ -73,6 +73,7 @@ enum DiscordBackgroundNotifications {
             content.subtitle = user.displayName
             content.body = "@\(user.username) sent you a friend request."
             content.sound = .default
+            content.categoryIdentifier = DiscordFriendRequestNotification.categoryIdentifier
             content.userInfo = [
                 "kind": "friendRequest",
                 "userID": user.id
@@ -87,6 +88,32 @@ enum DiscordBackgroundNotifications {
 
             try? await center.add(request)
         }
+    }
+
+    static func scheduleFriendRequestError(accepted: Bool) async {
+        let center = UNUserNotificationCenter.current()
+        let settings = await center.notificationSettings()
+
+        guard settings.authorizationStatus == .authorized ||
+              settings.authorizationStatus == .provisional ||
+              settings.authorizationStatus == .ephemeral else {
+            return
+        }
+
+        let content = UNMutableNotificationContent()
+        content.title = accepted
+            ? "Couldn’t accept friend request"
+            : "Couldn’t decline friend request"
+        content.body = "Open Uno to try again."
+        content.sound = .default
+
+        let request = UNNotificationRequest(
+            identifier: "friend-request-error-\(UUID().uuidString)",
+            content: content,
+            trigger: nil
+        )
+
+        try? await center.add(request)
     }
 
     private static func subtitle(

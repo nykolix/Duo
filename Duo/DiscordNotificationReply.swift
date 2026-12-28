@@ -21,7 +21,10 @@ enum DiscordNotificationReply {
             intentIdentifiers: [],
             options: []
         )
-        UNUserNotificationCenter.current().setNotificationCategories([category])
+        UNUserNotificationCenter.current().setNotificationCategories([
+            category,
+            DiscordFriendRequestNotification.category
+        ])
     }
 
     static func sendReply(

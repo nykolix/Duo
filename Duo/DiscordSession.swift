@@ -2059,6 +2059,21 @@ final class DiscordSession: ObservableObject {
         return true
     }
 
+    /// Applies a friend request answer handled from a notification action.
+    func handleFriendRequestAnswered(userID: String, accepted: Bool) {
+        guard !userID.isEmpty else { return }
+        if accepted {
+            friendUserIDs.insert(userID)
+        } else {
+            friendUserIDs.remove(userID)
+        }
+        if client != nil {
+            Task { [weak self] in
+                await self?.loadRelationships()
+            }
+        }
+    }
+
     /// Loads your friends and which users you have blocked from Discord.
     func loadRelationships() async {
         guard let client else { return }

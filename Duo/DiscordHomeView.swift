@@ -2476,6 +2476,14 @@ private struct DiscordAddFriendSheet: View {
         .task {
             await loadRequests()
         }
+        .onReceive(
+            NotificationCenter.default.publisher(for: .discordFriendRequestAnswered)
+        ) { notification in
+            guard let userID = notification.userInfo?["userID"] as? String else {
+                return
+            }
+            incomingRequests.removeAll { $0.id == userID }
+        }
     }
 
     @ViewBuilder

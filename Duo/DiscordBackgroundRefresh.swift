@@ -84,6 +84,30 @@ final class DuoAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationC
             return
         }
 
+        if response.actionIdentifier == DiscordFriendRequestNotification.acceptActionIdentifier ||
+            response.actionIdentifier == DiscordFriendRequestNotification.declineActionIdentifier {
+            let userID = userInfo["userID"] as? String ?? ""
+            let identifier = response.notification.request.identifier
+            let accepted = response.actionIdentifier ==
+                DiscordFriendRequestNotification.acceptActionIdentifier
+
+            Task { @MainActor in
+                let succeeded = await DiscordFriendRequestNotification.respond(
+                    actionIdentifier: response.actionIdentifier,
+                    userID: userID
+                )
+                if succeeded {
+                    center.removeDeliveredNotifications(withIdentifiers: [identifier])
+                } else {
+                    await DiscordBackgroundNotifications.scheduleFriendRequestError(
+                        accepted: accepted
+                    )
+                }
+                completionHandler()
+            }
+            return
+        }
+
         if userInfo["kind"] as? String == "friendRequest" {
             Task { @MainActor in
                 DiscordNotificationRouter.shared.openAddFriend()
