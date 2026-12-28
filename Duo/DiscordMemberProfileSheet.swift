@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct DiscordProfileTarget: Identifiable {
     let user: DiscordUser
@@ -26,6 +27,7 @@ struct DiscordMemberProfileSheet: View {
     @State private var detailsUnavailable = false
     @State private var rolesUnavailable = false
     @State private var showsAvatarViewer = false
+    @State private var showsShareSheet = false
     @State private var confirmBlock = false
     @State private var confirmRemoveFriend = false
     @State private var updatingRelationshipAction: String?
@@ -291,6 +293,11 @@ struct DiscordMemberProfileSheet: View {
                 user: displayUser,
                 name: displayName
             )
+        }
+        .sheet(isPresented: $showsShareSheet) {
+            if let url = profileShareURL {
+                DiscordProfileShareSheet(url: url)
+            }
         }
         .confirmationDialog(
             "Block \(displayName)?",
@@ -824,8 +831,38 @@ struct DiscordMemberProfileSheet: View {
         }
     }
 
+    private var profileShareURL: URL? {
+        URL(string: "https://discord.com/users/\(displayUser.id)")
+    }
+
     private var blockAction: some View {
         VStack(spacing: 10) {
+            Button {
+                showsShareSheet = true
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "square.and.arrow.up")
+                        .font(.system(size: 14, weight: .semibold))
+
+                    Text("Share Profile")
+                        .font(.system(size: 15, weight: .semibold))
+                }
+                .foregroundStyle(DiscordTheme.text)
+                .frame(maxWidth: .infinity)
+                .frame(height: 46)
+                .background(
+                    DiscordTheme.surface,
+                    in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                )
+                .overlay {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .stroke(DiscordTheme.divider, lineWidth: 1)
+                }
+            }
+            .buttonStyle(.plain)
+            .disabled(profileShareURL == nil)
+            .accessibilityLabel("Share Profile")
+
             if isFriend {
                 relationshipButton(
                     title: "Remove Friend",
@@ -1215,4 +1252,20 @@ private struct DiscordProfileBadgePill: View {
         }
         .accessibilityLabel(badge.title)
     }
+}
+
+private struct DiscordProfileShareSheet: UIViewControllerRepresentable {
+    let url: URL
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(
+            activityItems: [url],
+            applicationActivities: nil
+        )
+    }
+
+    func updateUIViewController(
+        _ controller: UIActivityViewController,
+        context: Context
+    ) {}
 }
