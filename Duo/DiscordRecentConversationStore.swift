@@ -93,6 +93,10 @@ enum DiscordRecentConversationStore {
         UserDefaults.standard.set(data, forKey: defaultsKey)
     }
 
+    static func clear() {
+        UserDefaults.standard.removeObject(forKey: defaultsKey)
+    }
+
     static func recording(
         _ conversation: DiscordConversation,
         in existing: [DiscordRecentConversation]

@@ -61,7 +61,25 @@ struct DiscordQuickSwitcherView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     if showsRecent {
-                        sectionHeader("Recent")
+                        HStack(alignment: .firstTextBaseline) {
+                            Text("Recent")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(DiscordTheme.subtle)
+
+                            Spacer(minLength: 0)
+
+                            Button("Clear") {
+                                clearRecentConversations()
+                            }
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(DiscordTheme.accent)
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Clear recent conversations")
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.top, 14)
+                        .padding(.bottom, 4)
+
                         ForEach(recentConversations) { recent in
                             recentRow(recent)
                         }
@@ -194,6 +212,11 @@ struct DiscordQuickSwitcherView: View {
             .padding(.horizontal, 14)
             .padding(.top, 14)
             .padding(.bottom, 4)
+    }
+
+    private func clearRecentConversations() {
+        DiscordRecentConversationStore.clear()
+        recentConversations = []
     }
 
     private func serverRow(_ guild: DiscordGuild) -> some View {
