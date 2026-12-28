@@ -39,6 +39,7 @@ final class DiscordUnreadStore {
     private let guildMuteEndsKey = "discord.unread.guildMuteEnds"
     private let mentionChannelsKey = "discord.unread.mentions"
     private let friendRequestBaselineKey = "discord.friendRequests.notified"
+    private let incomingFriendRequestsKey = "discord.friendRequests.pending"
 
     private init() {}
 
@@ -476,7 +477,7 @@ final class DiscordUnreadStore {
     }
 
     func updateBadge() {
-        let count = totalUnreadExcludingMuted
+        let count = totalUnreadExcludingMuted + incomingFriendRequestCount()
         UNUserNotificationCenter.current().setBadgeCount(count) { _ in }
     }
 
@@ -495,6 +496,42 @@ final class DiscordUnreadStore {
         lock.unlock()
     }
 
+    private func storedIncomingFriendRequestIDs() -> Set<String> {
+        Set(defaults.stringArray(forKey: incomingFriendRequestsKey) ?? [])
+    }
+
+    func incomingFriendRequestCount() -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return storedIncomingFriendRequestIDs().count
+    }
+
+    func setIncomingFriendRequestIDs(_ ids: Set<String>) {
+        lock.lock()
+        let current = storedIncomingFriendRequestIDs()
+        if current != ids {
+            defaults.set(Array(ids).sorted(), forKey: incomingFriendRequestsKey)
+        }
+        lock.unlock()
+        updateBadge()
+    }
+
+    func removeIncomingFriendRequest(_ userID: String) {
+        guard !userID.isEmpty else { return }
+
+        lock.lock()
+        var ids = storedIncomingFriendRequestIDs()
+        let removed = ids.remove(userID) != nil
+        if removed {
+            defaults.set(Array(ids).sorted(), forKey: incomingFriendRequestsKey)
+        }
+        lock.unlock()
+
+        if removed {
+            updateBadge()
+        }
+    }
+
     func clearUnreadData() {
         lock.lock()
         defaults.removeObject(forKey: baselinesKey)
@@ -502,6 +539,7 @@ final class DiscordUnreadStore {
         defaults.removeObject(forKey: channelGuildsKey)
         defaults.removeObject(forKey: mentionChannelsKey)
         defaults.removeObject(forKey: friendRequestBaselineKey)
+        defaults.removeObject(forKey: incomingFriendRequestsKey)
         lock.unlock()
 
         updateBadge()

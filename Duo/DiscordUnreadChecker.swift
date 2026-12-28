@@ -96,6 +96,7 @@ enum DiscordUnreadChecker {
         let currentIDs = Set(incoming.map(\.id))
         let previousIDs = store.friendRequestNotificationBaseline()
         store.setFriendRequestNotificationBaseline(currentIDs)
+        store.setIncomingFriendRequestIDs(currentIDs)
 
         // The first refresh records what is already pending without notifying.
         guard let previousIDs else { return }

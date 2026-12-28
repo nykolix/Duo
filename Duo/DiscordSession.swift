@@ -2044,6 +2044,7 @@ final class DiscordSession: ObservableObject {
         }
         friendUserIDs.insert(userID)
         incomingFriendRequestIDs.remove(userID)
+        DiscordUnreadStore.shared.removeIncomingFriendRequest(userID)
         return true
     }
 
@@ -2061,6 +2062,7 @@ final class DiscordSession: ObservableObject {
             return false
         }
         incomingFriendRequestIDs.remove(userID)
+        DiscordUnreadStore.shared.removeIncomingFriendRequest(userID)
         return true
     }
 
@@ -2068,6 +2070,7 @@ final class DiscordSession: ObservableObject {
     func handleFriendRequestAnswered(userID: String, accepted: Bool) {
         guard !userID.isEmpty else { return }
         incomingFriendRequestIDs.remove(userID)
+        DiscordUnreadStore.shared.removeIncomingFriendRequest(userID)
         if accepted {
             friendUserIDs.insert(userID)
         } else {
@@ -2107,6 +2110,9 @@ final class DiscordSession: ObservableObject {
             relationships
                 .filter { $0.type == 3 }
                 .map(\.id)
+        )
+        DiscordUnreadStore.shared.setIncomingFriendRequestIDs(
+            incomingFriendRequestIDs
         )
     }
 
@@ -2936,6 +2942,7 @@ final class DiscordSession: ObservableObject {
         friendUserIDs = friends
         outgoingFriendRequestIDs = outgoing
         incomingFriendRequestIDs = incoming
+        DiscordUnreadStore.shared.setIncomingFriendRequestIDs(incoming)
     }
 
     private func applyPresenceStatus(_ resolved: DiscordPresenceStatus) {
