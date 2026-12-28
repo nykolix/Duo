@@ -13,6 +13,8 @@ struct DiscordAvatarViewerView: View {
     @State private var offset: CGSize = .zero
     @State private var lastOffset: CGSize = .zero
     @State private var isSaving = false
+    @State private var isPreparingShare = false
+    @State private var shareItem: DiscordAvatarShareItem?
     @State private var saveNotice: String?
     @State private var saveNoticeToken = UUID()
     @State private var saveError: String?
@@ -109,6 +111,29 @@ struct DiscordAvatarViewerView: View {
                     Spacer(minLength: 0)
 
                     Button {
+                        shareAvatar()
+                    } label: {
+                        Group {
+                            if isPreparingShare {
+                                ProgressView()
+                                    .tint(.white)
+                            } else {
+                                Image(systemName: "square.and.arrow.up")
+                                    .font(.system(size: 15, weight: .bold))
+                                    .foregroundStyle(.white)
+                            }
+                        }
+                        .frame(width: 38, height: 38)
+                        .background(
+                            Color.black.opacity(0.45),
+                            in: Circle()
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isPreparingShare)
+                    .accessibilityLabel("Share avatar")
+
+                    Button {
                         saveAvatar()
                     } label: {
                         Group {
@@ -158,6 +183,9 @@ struct DiscordAvatarViewerView: View {
         }
         .preferredColorScheme(.dark)
         .statusBarHidden(false)
+        .sheet(item: $shareItem) { item in
+            DiscordAvatarShareSheet(image: item.image)
+        }
     }
 
     @ViewBuilder
@@ -216,6 +244,34 @@ struct DiscordAvatarViewerView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .background(Color.black.opacity(0.6), in: Capsule())
+    }
+
+    private func shareAvatar() {
+        guard !isPreparingShare else { return }
+        guard let url else { return }
+
+        isPreparingShare = true
+        saveNotice = nil
+        saveError = nil
+
+        Task { @MainActor in
+            do {
+                let (data, response) = try await URLSession.shared.data(from: url)
+                if let http = response as? HTTPURLResponse,
+                   !(200..<300).contains(http.statusCode) {
+                    throw URLError(.badServerResponse)
+                }
+                guard let image = UIImage(data: data) else {
+                    throw URLError(.cannotDecodeContentData)
+                }
+
+                isPreparingShare = false
+                shareItem = DiscordAvatarShareItem(image: image)
+            } catch {
+                isPreparingShare = false
+                showSaveError("Couldn’t share this avatar.")
+            }
+        }
     }
 
     private func saveAvatar() {
@@ -350,4 +406,25 @@ struct DiscordAvatarViewerView: View {
             height: min(max(candidate.height, -maxY), maxY)
         )
     }
+}
+
+private struct DiscordAvatarShareItem: Identifiable {
+    let id = UUID()
+    let image: UIImage
+}
+
+private struct DiscordAvatarShareSheet: UIViewControllerRepresentable {
+    let image: UIImage
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(
+            activityItems: [image],
+            applicationActivities: nil
+        )
+    }
+
+    func updateUIViewController(
+        _ controller: UIActivityViewController,
+        context: Context
+    ) {}
 }
