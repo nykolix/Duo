@@ -4,6 +4,7 @@ struct DiscordMemberListView: View {
     @ObservedObject var session: DiscordSession
     @ObservedObject private var theme = DiscordThemeManager.shared
     let guildID: String
+    let onOpenConversation: (DiscordConversation) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
@@ -12,6 +13,7 @@ struct DiscordMemberListView: View {
     @State private var isLoading = true
     @State private var errorMessage: String?
     @State private var selectedMember: DiscordGuildMember?
+    @State private var pendingConversation: DiscordConversation?
     @State private var selectedRoleID: String?
 
     private var searchQuery: String {
@@ -105,13 +107,25 @@ struct DiscordMemberListView: View {
             )
         }
         .preferredColorScheme(DiscordTheme.preferredColorScheme)
-        .sheet(item: $selectedMember) { member in
+        .sheet(
+            item: $selectedMember,
+            onDismiss: {
+                guard let conversation = pendingConversation else { return }
+                pendingConversation = nil
+                onOpenConversation(conversation)
+                dismiss()
+            }
+        ) { member in
             DiscordMemberProfileSheet(
                 session: session,
                 guildID: guildID,
                 user: member.user,
                 initialMember: member,
-                initialRoles: roles(for: member)
+                initialRoles: roles(for: member),
+                onOpenConversation: { conversation in
+                    pendingConversation = conversation
+                    selectedMember = nil
+                }
             )
         }
         .task {

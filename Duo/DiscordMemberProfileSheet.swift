@@ -16,6 +16,7 @@ struct DiscordMemberProfileSheet: View {
     let user: DiscordUser
     let initialMember: DiscordGuildMember?
     let initialRoles: [DiscordRole]
+    let onOpenConversation: (DiscordConversation) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @State private var member: DiscordGuildMember?
@@ -29,6 +30,8 @@ struct DiscordMemberProfileSheet: View {
     @State private var confirmRemoveFriend = false
     @State private var updatingRelationshipAction: String?
     @State private var actionError: String?
+    @State private var isOpeningMessage = false
+    @State private var messageError: String?
     @State private var note = ""
     @State private var savedNote = ""
     @State private var isLoadingNote = true
@@ -40,13 +43,15 @@ struct DiscordMemberProfileSheet: View {
         guildID: String?,
         user: DiscordUser,
         initialMember: DiscordGuildMember? = nil,
-        initialRoles: [DiscordRole] = []
+        initialRoles: [DiscordRole] = [],
+        onOpenConversation: @escaping (DiscordConversation) -> Void
     ) {
         _session = ObservedObject(wrappedValue: session)
         self.guildID = guildID
         self.user = user
         self.initialMember = initialMember
         self.initialRoles = initialRoles
+        self.onOpenConversation = onOpenConversation
         _member = State(initialValue: initialMember)
         _roles = State(initialValue: initialRoles)
     }
@@ -227,6 +232,10 @@ struct DiscordMemberProfileSheet: View {
                 ScrollView {
                     VStack(spacing: 18) {
                         profileHeader
+
+                        if displayUser.id != session.user?.id {
+                            messageAction
+                        }
 
                         noteCard
 
@@ -416,6 +425,73 @@ struct DiscordMemberProfileSheet: View {
             }
         }
         .frame(maxWidth: .infinity)
+    }
+
+    private var messageAction: some View {
+        VStack(spacing: 8) {
+            Button {
+                openMessage()
+            } label: {
+                HStack(spacing: 8) {
+                    if isOpeningMessage {
+                        ProgressView()
+                            .tint(.white)
+                    } else {
+                        Image(systemName: "bubble.left.fill")
+                            .font(.system(size: 14, weight: .semibold))
+                    }
+
+                    Text("Message")
+                        .font(.system(size: 15, weight: .semibold))
+                }
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity)
+                .frame(height: 46)
+                .background(
+                    DiscordTheme.accent,
+                    in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                )
+            }
+            .buttonStyle(.plain)
+            .disabled(isOpeningMessage)
+            .accessibilityLabel("Message")
+
+            if let messageError {
+                Text(messageError)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(DiscordTheme.danger)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+            }
+        }
+    }
+
+    private func openMessage() {
+        guard !isOpeningMessage else { return }
+
+        let target = displayUser
+        messageError = nil
+
+        if let existing = session.dmConversations.first(where: {
+            $0.kind == .directMessage && $0.recipientID == target.id
+        }) {
+            onOpenConversation(existing)
+            dismiss()
+            return
+        }
+
+        isOpeningMessage = true
+        Task { @MainActor in
+            do {
+                let conversation = try await session.startDirectMessage(with: target)
+                isOpeningMessage = false
+                onOpenConversation(conversation)
+                dismiss()
+            } catch {
+                isOpeningMessage = false
+                messageError = "Couldn’t open a message with \(displayName)."
+            }
+        }
     }
 
     @ViewBuilder

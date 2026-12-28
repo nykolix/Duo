@@ -330,14 +330,19 @@ struct DiscordChatView: View {
         }
         .sheet(isPresented: $showMemberList) {
             if let guildID = conversation.guildID {
-                DiscordMemberListView(session: session, guildID: guildID)
+                DiscordMemberListView(
+                    session: session,
+                    guildID: guildID,
+                    onOpenConversation: onOpenConversation
+                )
             }
         }
         .sheet(item: $profileTarget) { target in
             DiscordMemberProfileSheet(
                 session: session,
                 guildID: target.guildID,
-                user: target.user
+                user: target.user,
+                onOpenConversation: onOpenConversation
             )
         }
         .sheet(item: $reactionUsersTarget) { target in
