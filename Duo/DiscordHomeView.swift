@@ -3184,6 +3184,7 @@ private struct DiscordAccountSheet: View {
     @State private var showPlatformPicker = false
     @State private var showCustomStatusSheet = false
     @State private var showBlockedUsersSheet = false
+    @State private var showOwnProfile = false
     @State private var switchingAccountID: String?
     @State private var accountSwitchError: String?
     @AppStorage("UnoRobloxUsername") private var robloxUsername = ""
@@ -3320,6 +3321,50 @@ private struct DiscordAccountSheet: View {
                         .buttonStyle(.plain)
                     }
                     .frame(maxWidth: .infinity)
+
+                    Button {
+                        showOwnProfile = true
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "person.crop.circle")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(DiscordTheme.accent)
+                                .frame(width: 36, height: 36)
+                                .background(
+                                    DiscordTheme.selected,
+                                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                )
+
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Your Profile")
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(DiscordTheme.text)
+
+                                Text("View your bio, banner and badges.")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(DiscordTheme.muted)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+
+                            Spacer()
+
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(DiscordTheme.subtle)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(
+                            DiscordTheme.surface,
+                            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        )
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .stroke(Color.white.opacity(0.04), lineWidth: 1)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Your Profile")
 
                     savedAccountsSection
 
@@ -3852,6 +3897,14 @@ private struct DiscordAccountSheet: View {
             }
             .sheet(isPresented: $showBlockedUsersSheet) {
                 DiscordBlockedUsersSheet(session: session)
+            }
+            .sheet(isPresented: $showOwnProfile) {
+                DiscordMemberProfileSheet(
+                    session: session,
+                    guildID: nil,
+                    user: user,
+                    onOpenConversation: { _ in }
+                )
             }
         }
         .presentationDetents([.medium, .large])
