@@ -55,6 +55,7 @@ struct DiscordChatView: View {
     @State private var shareTarget: DiscordMessageShareTarget?
     @State private var pinConfirmation: String?
     @State private var pinConfirmationToken = UUID()
+    @State private var blockTarget: DiscordMessage?
     @State private var channelTopic: String?
     @State private var slowModeDelay = 0
     @State private var slowModeRemaining = 0
@@ -424,6 +425,23 @@ struct DiscordChatView: View {
             .disabled(trimmedThreadName.isEmpty || isCreatingThread)
         } message: {
             Text("Name the thread. You can send its first reply next.")
+        }
+        .confirmationDialog(
+            "Block \(blockTarget?.author.displayName ?? "this user")?",
+            isPresented: Binding(
+                get: { blockTarget != nil },
+                set: { if !$0 { blockTarget = nil } }
+            ),
+            titleVisibility: .visible,
+            presenting: blockTarget
+        ) { message in
+            Button("Block", role: .destructive) {
+                blockAuthor(of: message)
+            }
+
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("You won’t see each other’s messages or be able to message each other.")
         }
     }
 
@@ -1125,6 +1143,12 @@ struct DiscordChatView: View {
                                 },
                                 onShare: {
                                     shareMessage(item.message)
+                                },
+                                isAuthorBlocked: session.isUserBlocked(
+                                    item.message.author.id
+                                ),
+                                onBlockAuthor: {
+                                    blockTarget = item.message
                                 },
                                 onOpenLink: { url in
                                     openLink(url)
@@ -2705,6 +2729,16 @@ struct DiscordChatView: View {
         }
     }
 
+    private func blockAuthor(of message: DiscordMessage) {
+        let userID = message.author.id
+        Task { @MainActor in
+            let succeeded = await session.blockUser(userID)
+            if !succeeded {
+                showJumpError("Couldn’t block that user.")
+            }
+        }
+    }
+
     private func promptStartThread(for message: DiscordMessage) {
         guard canStartThread else { return }
         threadTarget = message
@@ -3043,6 +3077,8 @@ private struct DiscordMessageRow: View {
     let onCopyLink: () -> Void
     let onForward: () -> Void
     let onShare: () -> Void
+    let isAuthorBlocked: Bool
+    let onBlockAuthor: () -> Void
     let onOpenLink: (URL) -> Void
     let channelName: (String) -> String?
     let onOpenChannel: (String) -> Void
@@ -3247,6 +3283,12 @@ private struct DiscordMessageRow: View {
                     onDelete()
                 } label: {
                     Label("Delete Message", systemImage: "trash")
+                }
+            } else if !isAuthorBlocked {
+                Button(role: .destructive) {
+                    onBlockAuthor()
+                } label: {
+                    Label("Block User", systemImage: "nosign")
                 }
             }
 
