@@ -20,6 +20,8 @@ struct DiscordServerSearchView: View {
     @State private var authorFilter: DiscordSearchAuthorFilter?
     @State private var showChannelPicker = false
     @State private var showAuthorPicker = false
+    @State private var recentSearches: [String] = DiscordRecentSearchStore.load()
+    @State private var skipNextDebounce = false
 
     private var trimmedQuery: String {
         query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -258,6 +260,8 @@ struct DiscordServerSearchView: View {
             }
             .padding(.horizontal, 28)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if trimmedQuery.isEmpty, !hasActiveFilters, !recentSearches.isEmpty {
+            recentSearchesView
         } else if hasSearched, results.isEmpty {
             VStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
@@ -307,7 +311,97 @@ struct DiscordServerSearchView: View {
         }
     }
 
+    private var recentSearchesView: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("Recent Searches")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(DiscordTheme.muted)
+
+                    Spacer()
+
+                    Button("Clear") {
+                        clearRecentSearches()
+                    }
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(DiscordTheme.accent)
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Clear recent searches")
+                }
+                .padding(.bottom, 2)
+
+                ForEach(recentSearches, id: \.self) { search in
+                    Button {
+                        selectRecentSearch(search)
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "clock")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(DiscordTheme.subtle)
+
+                            Text(search)
+                                .font(.system(size: 15))
+                                .foregroundStyle(DiscordTheme.text)
+                                .lineLimit(1)
+
+                            Spacer(minLength: 0)
+
+                            Image(systemName: "arrow.up.left")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(DiscordTheme.subtle)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
+                        .background(
+                            DiscordTheme.surface,
+                            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        )
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .stroke(DiscordTheme.divider, lineWidth: 1)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Search for \(search)")
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+        }
+        .scrollDismissesKeyboard(.interactively)
+    }
+
+    private func selectRecentSearch(_ term: String) {
+        skipNextDebounce = true
+        query = term
+        debounceTask?.cancel()
+        Task { @MainActor in
+            await search(term)
+        }
+    }
+
+    private func clearRecentSearches() {
+        recentSearches = []
+        DiscordRecentSearchStore.save([])
+    }
+
+    private func recordRecentSearch(_ search: String) {
+        let updated = DiscordRecentSearchStore.recording(
+            search,
+            in: recentSearches
+        )
+        guard updated != recentSearches else { return }
+        recentSearches = updated
+        DiscordRecentSearchStore.save(updated)
+    }
+
     private func scheduleSearch(for rawQuery: String) {
+        if skipNextDebounce {
+            skipNextDebounce = false
+            return
+        }
         debounceTask?.cancel()
 
         let trimmed = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -361,6 +455,10 @@ struct DiscordServerSearchView: View {
 
         let channelID = channelFilter?.id
         let authorID = authorFilter?.id
+
+        if !trimmed.isEmpty {
+            recordRecentSearch(trimmed)
+        }
 
         isLoading = true
         hasSearched = true
