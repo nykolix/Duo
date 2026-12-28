@@ -16,12 +16,23 @@ final class DiscordSpotifyPresence {
     private var isPolling = false
     private var isFrozen = false
     private var pollGeneration = 0
-    private var activityOverride: (
-        source: String,
-        payload: [String: Any],
-        displayed: DiscordPresenceActivity?
-    )?
+    private var activityOverrides: [String: ActivityOverride] = [:]
+    private var overrideOrder: [String] = []
     private var customStatusActivity: [String: Any]?
+
+    private struct ActivityOverride {
+        let payload: [String: Any]
+        let displayed: DiscordPresenceActivity?
+    }
+
+    private var activeOverride: ActivityOverride? {
+        for source in overrideOrder.reversed() {
+            if let override = activityOverrides[source] {
+                return override
+            }
+        }
+        return nil
+    }
 
     var onActivityChange: ((DiscordPresenceActivity?) -> Void)?
 
@@ -90,7 +101,8 @@ final class DiscordSpotifyPresence {
         lastSignature = nil
         lastDiscordSignature = nil
         currentActivityPayload = nil
-        activityOverride = nil
+        activityOverrides = [:]
+        overrideOrder = []
         isPolling = false
         isFrozen = false
         pollGeneration += 1
@@ -133,7 +145,7 @@ final class DiscordSpotifyPresence {
         }
 
         lastSignature = nil
-        if activityOverride != nil {
+        if activeOverride != nil {
             pushPresence()
             return
         }
@@ -226,7 +238,7 @@ final class DiscordSpotifyPresence {
         clearWhenEmpty: Bool = false
     ) {
         guard !isFrozen else { return }
-        guard activityOverride == nil else { return }
+        guard activeOverride == nil else { return }
         guard let snapshot, snapshot.playbackRate > 0 else {
             if clearWhenEmpty {
                 clearCurrentActivity()
@@ -374,7 +386,7 @@ final class DiscordSpotifyPresence {
         endsAt: Date?
     ) {
         guard !isFrozen else { return }
-        guard activityOverride == nil else { return }
+        guard activeOverride == nil else { return }
         let start = startedAt ?? Date()
         setDisplayedActivity(
             DiscordPresenceActivity(
@@ -413,39 +425,49 @@ final class DiscordSpotifyPresence {
         displayed: DiscordPresenceActivity?
     ) {
         if let payload {
-            activityOverride = (source, payload, displayed)
-            currentActivityPayload = payload
-            lastSignature = nil
-            setDisplayedActivity(displayed)
-
-            if let gateway, gateway.isReady {
-                gateway.updatePresence(
-                    activities: activities(main: payload),
-                    status: preferredStatus
-                )
-            }
-            return
-        }
-
-        guard let current = activityOverride, current.source == source else {
-            return
-        }
-        activityOverride = nil
-        currentActivityPayload = nil
-        lastSignature = nil
-        setDisplayedActivity(nil)
-
-        if let gateway, gateway.isReady {
-            gateway.updatePresence(
-                activities: activities(main: nil),
-                status: preferredStatus
+            activityOverrides[source] = ActivityOverride(
+                payload: payload,
+                displayed: displayed
             )
+            overrideOrder.removeAll { $0 == source }
+            overrideOrder.append(source)
+            applyActiveOverride()
+            return
         }
-        poll()
+
+        guard activityOverrides[source] != nil else { return }
+        activityOverrides.removeValue(forKey: source)
+        overrideOrder.removeAll { $0 == source }
+        applyActiveOverride()
+        if activeOverride == nil {
+            poll()
+        }
+    }
+
+    private func applyActiveOverride() {
+        let override = activeOverride
+        currentActivityPayload = override?.payload
+        lastSignature = nil
+        setDisplayedActivity(override?.displayed)
+
+        guard let gateway, gateway.isReady else { return }
+        gateway.updatePresence(
+            activities: activities(main: override?.payload),
+            status: preferredStatus
+        )
+    }
+
+    /// Sends the current activity again, for when Discord is missing the RPC.
+    func resendPresence() {
+        lastSignature = nil
+        pushPresence()
+        if activeOverride == nil {
+            poll()
+        }
     }
 
     private func clearCurrentActivity() {
-        guard activityOverride == nil else { return }
+        guard activeOverride == nil else { return }
         guard currentActivityPayload != nil || displayedActivity != nil else {
             return
         }

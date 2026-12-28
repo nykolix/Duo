@@ -3311,6 +3311,7 @@ private struct DiscordAccountSheet: View {
     @State private var showBlockedUsersSheet = false
     @State private var showOwnProfile = false
     @State private var showNotificationPauseOptions = false
+    @State private var showCustomPresenceSheet = false
     @State private var switchingAccountID: String?
     @State private var accountSwitchError: String?
     @AppStorage("UnoRobloxUsername") private var robloxUsername = ""
@@ -4091,7 +4092,7 @@ private struct DiscordAccountSheet: View {
                                     }
 
                                     Section("Apps") {
-                                        ForEach(DiscordAppPresenceCatalog.nonGameApps) { app in
+                                        ForEach(appPresence.nonGameApps) { app in
                                             Button {
                                                 appPresence.select(app: app)
                                             } label: {
@@ -4105,7 +4106,7 @@ private struct DiscordAccountSheet: View {
                                     }
 
                                     Section("Games") {
-                                        ForEach(DiscordAppPresenceCatalog.games) { app in
+                                        ForEach(appPresence.games) { app in
                                             Button {
                                                 appPresence.select(app: app)
                                             } label: {
@@ -4113,6 +4114,27 @@ private struct DiscordAccountSheet: View {
                                                     Label(app.name, systemImage: "checkmark")
                                                 } else {
                                                     Text(app.name)
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Section {
+                                        Button {
+                                            showCustomPresenceSheet = true
+                                        } label: {
+                                            Label("New Custom RPC…", systemImage: "plus.circle")
+                                        }
+
+                                        if !appPresence.customPresets.isEmpty {
+                                            ForEach(appPresence.customPresets) { preset in
+                                                Button(role: .destructive) {
+                                                    appPresence.removeCustomPreset(id: preset.id)
+                                                } label: {
+                                                    Label(
+                                                        "Delete \(preset.name)",
+                                                        systemImage: "trash"
+                                                    )
                                                 }
                                             }
                                         }
@@ -4144,7 +4166,7 @@ private struct DiscordAccountSheet: View {
                                 }
                             }
 
-                            if let app = appPresence.app {
+                            if let app = appPresence.app, app.canOpen {
                                 Button {
                                     appPresence.openSelectedApp()
                                 } label: {
@@ -4182,6 +4204,40 @@ private struct DiscordAccountSheet: View {
                     .overlay {
                         RoundedRectangle(cornerRadius: 14, style: .continuous)
                             .stroke(Color.white.opacity(0.04), lineWidth: 1)
+                    }
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text("RPC status")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(DiscordTheme.subtle)
+
+                            Spacer()
+
+                            Button {
+                                DiscordSpotifyPresence.shared.resendPresence()
+                            } label: {
+                                Label("Resend", systemImage: "arrow.clockwise")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(DiscordTheme.accent)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Resend RPC")
+                        }
+
+                        if let activity = session.presenceActivity {
+                            DiscordProfileActivityCard(activity: activity)
+                        } else {
+                            Text("No RPC is showing on Discord right now.")
+                                .font(.system(size: 12))
+                                .foregroundStyle(DiscordTheme.muted)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(14)
+                                .background(
+                                    DiscordTheme.surface,
+                                    in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                )
+                        }
                     }
 
                     VStack(spacing: 0) {
@@ -4306,6 +4362,9 @@ private struct DiscordAccountSheet: View {
             }
             .sheet(isPresented: $showBlockedUsersSheet) {
                 DiscordBlockedUsersSheet(session: session)
+            }
+            .sheet(isPresented: $showCustomPresenceSheet) {
+                DiscordCustomPresenceSheet()
             }
             .sheet(isPresented: $showOwnProfile) {
                 DiscordMemberProfileSheet(
@@ -4673,7 +4732,7 @@ private struct DiscordProfileActivityCard: View {
 
     private var iconName: String {
         if isSpotify { return "waveform" }
-        if let app = DiscordAppPresenceCatalog.app(named: activity.name) {
+        if let app = DiscordAppPresence.shared.app(forActivityName: activity.name) {
             return app.systemImage
         }
         return "gamecontroller.fill"
