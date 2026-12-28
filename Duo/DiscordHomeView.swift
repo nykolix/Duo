@@ -3311,7 +3311,6 @@ private struct DiscordAccountSheet: View {
     @State private var showBlockedUsersSheet = false
     @State private var showOwnProfile = false
     @State private var showNotificationPauseOptions = false
-    @State private var showCustomPresenceSheet = false
     @State private var switchingAccountID: String?
     @State private var accountSwitchError: String?
     @AppStorage("UnoRobloxUsername") private var robloxUsername = ""
@@ -4092,7 +4091,7 @@ private struct DiscordAccountSheet: View {
                                     }
 
                                     Section("Apps") {
-                                        ForEach(appPresence.nonGameApps) { app in
+                                        ForEach(DiscordAppPresenceCatalog.nonGameApps) { app in
                                             Button {
                                                 appPresence.select(app: app)
                                             } label: {
@@ -4106,7 +4105,7 @@ private struct DiscordAccountSheet: View {
                                     }
 
                                     Section("Games") {
-                                        ForEach(appPresence.games) { app in
+                                        ForEach(DiscordAppPresenceCatalog.games) { app in
                                             Button {
                                                 appPresence.select(app: app)
                                             } label: {
@@ -4114,27 +4113,6 @@ private struct DiscordAccountSheet: View {
                                                     Label(app.name, systemImage: "checkmark")
                                                 } else {
                                                     Text(app.name)
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    Section {
-                                        Button {
-                                            showCustomPresenceSheet = true
-                                        } label: {
-                                            Label("New Custom RPC…", systemImage: "plus.circle")
-                                        }
-
-                                        if !appPresence.customPresets.isEmpty {
-                                            ForEach(appPresence.customPresets) { preset in
-                                                Button(role: .destructive) {
-                                                    appPresence.removeCustomPreset(id: preset.id)
-                                                } label: {
-                                                    Label(
-                                                        "Delete \(preset.name)",
-                                                        systemImage: "trash"
-                                                    )
                                                 }
                                             }
                                         }
@@ -4362,9 +4340,6 @@ private struct DiscordAccountSheet: View {
             }
             .sheet(isPresented: $showBlockedUsersSheet) {
                 DiscordBlockedUsersSheet(session: session)
-            }
-            .sheet(isPresented: $showCustomPresenceSheet) {
-                DiscordCustomPresenceSheet()
             }
             .sheet(isPresented: $showOwnProfile) {
                 DiscordMemberProfileSheet(
@@ -4732,7 +4707,7 @@ private struct DiscordProfileActivityCard: View {
 
     private var iconName: String {
         if isSpotify { return "waveform" }
-        if let app = DiscordAppPresence.shared.app(forActivityName: activity.name) {
+        if let app = DiscordAppPresenceCatalog.app(named: activity.name) {
             return app.systemImage
         }
         return "gamecontroller.fill"

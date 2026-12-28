@@ -41,33 +41,6 @@ struct DiscordPresenceApp: Identifiable, Hashable {
     }
 }
 
-/// A user-made app or game RPC, saved on the device.
-struct DiscordCustomPresence: Codable, Identifiable, Hashable {
-    let id: String
-    var name: String
-    var activity: String
-    var isGame: Bool
-    var openURL: String
-
-    var presenceApp: DiscordPresenceApp {
-        let trimmedLink = openURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        let lowered = trimmedLink.lowercased()
-        let isWebLink = lowered.hasPrefix("http://") || lowered.hasPrefix("https://")
-
-        return DiscordPresenceApp(
-            id: id,
-            name: name,
-            systemImage: isGame ? "gamecontroller.fill" : "square.grid.2x2.fill",
-            schemeURL: isWebLink ? "" : trimmedLink,
-            webURL: isWebLink ? trimmedLink : "",
-            activities: [
-                DiscordPresenceAppActivity(id: "main", title: activity, link: nil)
-            ],
-            isGame: isGame
-        )
-    }
-}
-
 enum DiscordAppPresenceCatalog {
     static let apps: [DiscordPresenceApp] = [
         DiscordPresenceApp(
@@ -408,11 +381,9 @@ final class DiscordAppPresence: ObservableObject {
     private static let appDefaultsKey = "UnoAppPresenceApp"
     private static let activityDefaultsKey = "UnoAppPresenceActivity"
     private static let legacyInstagramDefaultsKey = "UnoInstagramPresenceActivity"
-    private static let customPresetsDefaultsKey = "UnoCustomAppPresences"
 
     @Published private(set) var app: DiscordPresenceApp?
     @Published private(set) var activity: DiscordPresenceAppActivity?
-    @Published private(set) var customPresets: [DiscordCustomPresence] = []
 
     private var startedAt: Date?
     private let defaults = UserDefaults.standard
@@ -421,46 +392,23 @@ final class DiscordAppPresence: ObservableObject {
         app != nil && activity != nil
     }
 
-    var nonGameApps: [DiscordPresenceApp] {
-        DiscordAppPresenceCatalog.nonGameApps +
-            customPresets.filter { !$0.isGame }.map(\.presenceApp)
-    }
-
-    var games: [DiscordPresenceApp] {
-        DiscordAppPresenceCatalog.games +
-            customPresets.filter(\.isGame).map(\.presenceApp)
-    }
-
-    func app(forActivityName name: String) -> DiscordPresenceApp? {
-        if let known = DiscordAppPresenceCatalog.app(named: name) {
-            return known
-        }
-        return customPresets.map(\.presenceApp).first {
-            $0.name.caseInsensitiveCompare(name) == .orderedSame
-        }
-    }
-
     private init() {
-        if let data = defaults.data(forKey: Self.customPresetsDefaultsKey),
-           let decoded = try? JSONDecoder().decode(
-               [DiscordCustomPresence].self,
-               from: data
-           ) {
-            self.customPresets = decoded
-        }
+        defaults.removeObject(forKey: "UnoCustomAppPresences")
 
-        let allApps = DiscordAppPresenceCatalog.apps +
-            customPresets.map(\.presenceApp)
-
-        if let appID = defaults.string(forKey: Self.appDefaultsKey),
-           let savedApp = allApps.first(where: { $0.id == appID }) {
-            self.app = savedApp
-            if let activityID = defaults.string(forKey: Self.activityDefaultsKey),
-               let savedActivity = savedApp.activities.first(where: { $0.id == activityID })
-                ?? savedApp.activities.first {
-                self.activity = savedActivity
+        if let appID = defaults.string(forKey: Self.appDefaultsKey) {
+            if let savedApp = DiscordAppPresenceCatalog.app(id: appID) {
+                self.app = savedApp
+                if let activityID = defaults.string(forKey: Self.activityDefaultsKey),
+                   let savedActivity = savedApp.activities.first(where: {
+                       $0.id == activityID
+                   }) ?? savedApp.activities.first {
+                    self.activity = savedActivity
+                }
+                self.startedAt = Date()
+            } else {
+                defaults.removeObject(forKey: Self.appDefaultsKey)
+                defaults.removeObject(forKey: Self.activityDefaultsKey)
             }
-            self.startedAt = Date()
         } else if let legacyActivityID = defaults.string(
             forKey: Self.legacyInstagramDefaultsKey
         ),
@@ -475,46 +423,6 @@ final class DiscordAppPresence: ObservableObject {
             defaults.set(legacyActivity.id, forKey: Self.activityDefaultsKey)
             defaults.removeObject(forKey: Self.legacyInstagramDefaultsKey)
         }
-    }
-
-    func addCustomPreset(
-        name: String,
-        activity: String,
-        isGame: Bool,
-        openURL: String
-    ) {
-        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedName.isEmpty else { return }
-
-        let trimmedActivity = activity.trimmingCharacters(in: .whitespacesAndNewlines)
-        let preset = DiscordCustomPresence(
-            id: "custom-\(UUID().uuidString)",
-            name: trimmedName,
-            activity: trimmedActivity.isEmpty
-                ? (isGame ? "Playing" : "Home Screen")
-                : trimmedActivity,
-            isGame: isGame,
-            openURL: openURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        )
-
-        customPresets.append(preset)
-        persistCustomPresets()
-        select(app: preset.presenceApp)
-    }
-
-    func removeCustomPreset(id: String) {
-        let updated = customPresets.filter { $0.id != id }
-        guard updated.count != customPresets.count else { return }
-        customPresets = updated
-        persistCustomPresets()
-        if app?.id == id {
-            clear()
-        }
-    }
-
-    private func persistCustomPresets() {
-        guard let data = try? JSONEncoder().encode(customPresets) else { return }
-        defaults.set(data, forKey: Self.customPresetsDefaultsKey)
     }
 
     func select(app newApp: DiscordPresenceApp) {
