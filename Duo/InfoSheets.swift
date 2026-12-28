@@ -58,7 +58,7 @@ struct IntroView: View {
                 .padding(.vertical, 10)
                 .background(.ultraThinMaterial, ignoresSafeAreaEdges: .bottom)
             }
-            .navigationTitle("Welcome to Duo")
+            .navigationTitle("Welcome to Uno")
             .navigationBarTitleDisplayMode(.inline)
         }
     }
@@ -100,7 +100,7 @@ struct AboutView: View {
         NavigationStack {
             List {
                 Section("How it works") {
-                    Text("Duo shows the real mobile websites for Discord and Instagram in two persistent web views. The bottom bar switches between them without reloading.")
+                    Text("Uno shows the real mobile websites for Discord and Instagram in two persistent web views. The bottom bar switches between them without reloading.")
                 }
 
                 Section("Not included") {
@@ -112,7 +112,7 @@ struct AboutView: View {
                 }
 
                 Section("Notes") {
-                    Text("Duo is an unofficial viewer and isn’t affiliated with Discord or Instagram.")
+                    Text("Uno is an unofficial viewer and isn’t affiliated with Discord or Instagram.")
                         .foregroundStyle(.secondary)
                 }
             }

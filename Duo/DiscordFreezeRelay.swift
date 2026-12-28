@@ -4,7 +4,7 @@ import Foundation
 /// online after the app itself is closed. Needs a GitHub token in GITHUB_ACTIONS_TOKEN.
 enum DiscordFreezeRelay {
     private static let owner = "nykolix"
-    private static let repo = "Duo"
+    private static let repo = "Uno"
     private static let workflow = "gateway-freeze.yml"
 
     private static var token: String? {

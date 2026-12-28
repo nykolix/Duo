@@ -98,16 +98,16 @@ jobs:
 
           find "$RUNNER_TEMP/ipa/Payload" -name .DS_Store -delete
           cd "$RUNNER_TEMP/ipa"
-          zip -q -r -X "$RUNNER_TEMP/Duo-unsigned.ipa" Payload
-          unzip -tq "$RUNNER_TEMP/Duo-unsigned.ipa"
-          shasum -a 256 "$RUNNER_TEMP/Duo-unsigned.ipa"
-          ls -lh "$RUNNER_TEMP/Duo-unsigned.ipa"
+          zip -q -r -X "$RUNNER_TEMP/Uno-unsigned.ipa" Payload
+          unzip -tq "$RUNNER_TEMP/Uno-unsigned.ipa"
+          shasum -a 256 "$RUNNER_TEMP/Uno-unsigned.ipa"
+          ls -lh "$RUNNER_TEMP/Uno-unsigned.ipa"
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: Duo-unsigned-ipa
-          path: ${{ runner.temp }}/Duo-unsigned.ipa
+          name: Uno-unsigned-ipa
+          path: ${{ runner.temp }}/Uno-unsigned.ipa
           if-no-files-found: error
 
       - name: Publish IPA release
@@ -116,23 +116,26 @@ jobs:
         run: |
           set -e
           ASSET="$RUNNER_TEMP/Uno.ipa"
-          cp "$RUNNER_TEMP/Duo-unsigned.ipa" "$ASSET"
+          cp "$RUNNER_TEMP/Uno-unsigned.ipa" "$ASSET"
           TAG="unsigned-ipa"
-          NOTES="Unsigned IPA built from $GITHUB_SHA for free Apple ID sideloading. Download Uno.ipa and import it with iloader or SideStore."
+          NOTES="Unsigned IPA for iPhone and iPad. Download Uno.ipa and install it with iloader or SideStore."
 
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" "$ASSET" --repo "$GITHUB_REPOSITORY" --clobber
+            if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -qx "Duo-unsigned.ipa"; then
+              gh release delete-asset "$TAG" "Duo-unsigned.ipa" --repo "$GITHUB_REPOSITORY" --yes
+            fi
             if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -qx "Uno-unsigned.ipa"; then
               gh release delete-asset "$TAG" "Uno-unsigned.ipa" --repo "$GITHUB_REPOSITORY" --yes
             fi
             gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" \
-              --title "Uno unsigned IPA" \
+              --title "Uno" \
               --notes "$NOTES"
           else
             gh release create "$TAG" "$ASSET" \
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
-              --title "Uno unsigned IPA" \
+              --title "Uno" \
               --notes "$NOTES" \
               --latest
           fi
