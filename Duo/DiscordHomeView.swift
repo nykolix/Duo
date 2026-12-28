@@ -1837,6 +1837,12 @@ private struct DiscordGuildSidebarView: View {
                     } label: {
                         Label("Copy Channel Link", systemImage: "link")
                     }
+
+                    Button {
+                        session.createAndCopyInviteLink(for: entry.conversation)
+                    } label: {
+                        Label("Create Invite Link", systemImage: "envelope.badge")
+                    }
                 }
 
                 if showsThreads {

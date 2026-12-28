@@ -2242,6 +2242,21 @@ final class DiscordSession: ObservableObject {
         return invite.code
     }
 
+    /// Creates an invite for a channel, copies the link, and shows a short confirmation.
+    func createAndCopyInviteLink(for conversation: DiscordConversation) {
+        let channelID = conversation.id
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                let code = try await self.createInvite(channelID: channelID)
+                UIPasteboard.general.string = "https://discord.gg/\(code)"
+                self.showConfirmation("Invite link copied")
+            } catch {
+                self.flashGuildActionError("Couldn’t create an invite link.")
+            }
+        }
+    }
+
     func guildRoles(guildID: String) async throws -> [DiscordRole] {
         guard let client else {
             throw DiscordSessionError.notConnected
