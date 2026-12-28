@@ -119,12 +119,12 @@ final class DiscordSpotifyPresence {
     }
 
     func gatewayDidBecomeReady() {
+        onActivityChange?(displayedActivity)
         if isFrozen {
             gateway?.updatePresence(
                 activities: activities(main: currentActivityPayload),
                 status: preferredStatus
             )
-            onActivityChange?(displayedActivity)
             return
         }
 

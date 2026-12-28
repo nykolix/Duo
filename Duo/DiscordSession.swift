@@ -141,6 +141,7 @@ final class DiscordSession: ObservableObject {
     private var graceDeadline: Date?
     private var hasFinishedGraceForCurrentAway = false
     private var robloxWasActive = false
+    private var robloxWatchTask: Task<Void, Never>?
     private var graceBackgroundTaskID: UIBackgroundTaskIdentifier = .invalid
     private var terminationObserver: NSObjectProtocol?
     private var resignActiveObserver: NSObjectProtocol?
@@ -2361,6 +2362,7 @@ final class DiscordSession: ObservableObject {
             gatewayReady = liveGateway.isReady
             DiscordSpotifyPresence.shared.start(gateway: liveGateway)
             DiscordRobloxPresence.shared.start()
+            DiscordRobloxPresence.shared.resendActivity()
             return
         }
 
@@ -2426,6 +2428,7 @@ final class DiscordSession: ObservableObject {
         DiscordSpotifyPresence.shared.setPreferredStatus(presenceStatus.gatewayValue)
         DiscordSpotifyPresence.shared.start(gateway: gateway)
         DiscordRobloxPresence.shared.start()
+        DiscordRobloxPresence.shared.resendActivity()
         gateway.start()
     }
 
@@ -3097,6 +3100,8 @@ final class DiscordSession: ObservableObject {
     func cancelOfflineGracePeriod() {
         graceTask?.cancel()
         graceTask = nil
+        robloxWatchTask?.cancel()
+        robloxWatchTask = nil
         graceDeadline = nil
         graceSecondsRemaining = 0
         hasFinishedGraceForCurrentAway = false
@@ -3123,7 +3128,6 @@ final class DiscordSession: ObservableObject {
         robloxWasActive = false
 
         DiscordSpotifyPresence.shared.stop()
-        DiscordRobloxPresence.shared.stop()
         liveGateway?.disconnect()
         liveGateway = nil
         gatewayReady = false
@@ -3133,8 +3137,55 @@ final class DiscordSession: ObservableObject {
 
         DiscordGatewayLiveActivity.shared.end(status: "Gateway offline")
         DiscordFreezeTimer.expire()
-        DiscordGraceAudio.shared.stop()
+
+        if !isApplicationActive,
+           user != nil,
+           DiscordRobloxPresence.shared.isConfigured {
+            // Keep watching Roblox in the background so opening it can bring
+            // Discord back online.
+            DiscordRobloxPresence.shared.start()
+            DiscordGraceAudio.shared.ensurePlaying()
+            beginRobloxWatch()
+        } else {
+            DiscordRobloxPresence.shared.stop()
+            DiscordGraceAudio.shared.stop()
+        }
         endGraceBackgroundTask()
+    }
+
+    /// While Discord is offline, keeps Uno alive in the background and polls
+    /// Roblox presence so opening Roblox can start the Gateway again.
+    private func beginRobloxWatch() {
+        guard user != nil,
+              !isApplicationActive,
+              robloxWatchTask == nil else {
+            return
+        }
+
+        robloxWatchTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                DiscordGraceAudio.shared.ensurePlaying()
+
+                if DiscordRobloxPresence.shared.isActive {
+                    self.startGatewayForRoblox()
+                    return
+                }
+
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+            }
+        }
+    }
+
+    private func startGatewayForRoblox() {
+        robloxWatchTask = nil
+        guard user != nil, client != nil, !isApplicationActive else { return }
+
+        hasFinishedGraceForCurrentAway = false
+        DiscordRobloxPresence.shared.stop()
+        startLiveGatewayIfNeeded()
+        DiscordSpotifyPresence.shared.freeze()
+        beginOfflineGracePeriod()
     }
 
     private func endGraceBackgroundTask() {

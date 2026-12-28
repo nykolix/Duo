@@ -10,6 +10,7 @@ final class DiscordRobloxPresence: ObservableObject {
 
     private static let robloxApplicationID = "363445589247131668"
     private static let usernameDefaultsKey = "UnoRobloxUsername"
+    private static let cookieKey = "ROBLOX_SECURITY_COOKIE"
     private static let profileBaseURL = "https://www.roblox.com/users/"
     private static let gameBaseURL = "https://www.roblox.com/games/"
     private static let friendPresenceLimit = 50
@@ -90,11 +91,20 @@ final class DiscordRobloxPresence: ObservableObject {
     private(set) var isActive = false
     @Published private(set) var status = ""
 
+    /// Whether a Roblox cookie is available to poll presence with.
+    var isConfigured: Bool {
+        !Self.cookieValue(
+            from: ApiKeyManager.shared.get(key: Self.cookieKey) ?? ""
+        ).isEmpty
+    }
+
     private var timer: Timer?
     private var refreshTask: Task<Void, Never>?
     private var pollTask: Task<Void, Never>?
     private var pollGeneration = 0
     private var isPolling = false
+    private var pendingPoll = false
+    private var robloxCookie = ""
     private var csrfToken: String?
     private var lookupKey: String?
     private var resolvedUserID: Int?
@@ -117,6 +127,8 @@ final class DiscordRobloxPresence: ObservableObject {
         let configuration = URLSessionConfiguration.default
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         configuration.urlCache = nil
+        configuration.httpShouldSetCookies = false
+        configuration.httpCookieStorage = nil
         configuration.timeoutIntervalForRequest = 12
         configuration.timeoutIntervalForResource = 20
         return URLSession(configuration: configuration)
@@ -147,12 +159,27 @@ final class DiscordRobloxPresence: ObservableObject {
         pollTask?.cancel()
         pollTask = nil
         isPolling = false
+        pendingPoll = false
         clearActivity()
         setStatus("")
     }
 
     func refreshNow() {
         poll()
+    }
+
+    /// Re-sends the current activity after a Gateway restart cleared its
+    /// cached Roblox presence.
+    func resendActivity() {
+        guard currentActivitySignature != nil || currentActivityIdentity != nil else {
+            return
+        }
+        currentActivitySignature = nil
+        if isPolling {
+            pendingPoll = true
+        } else {
+            poll()
+        }
     }
 
     func scheduleRefresh() {
@@ -186,8 +213,9 @@ final class DiscordRobloxPresence: ObservableObject {
         guard !isPolling else { return }
 
         let cookie = Self.cookieValue(
-            from: ApiKeyManager.shared.get(key: "ROBLOX_SECURITY_COOKIE") ?? ""
+            from: ApiKeyManager.shared.get(key: Self.cookieKey) ?? ""
         )
+        robloxCookie = cookie
         guard !cookie.isEmpty else {
             lookupKey = nil
             resolvedUserID = nil
@@ -196,6 +224,7 @@ final class DiscordRobloxPresence: ObservableObject {
             pollTask?.cancel()
             pollTask = nil
             isPolling = false
+            pendingPoll = false
             clearActivity()
             setStatus("Add your Roblox cookie in API keys.")
             return
@@ -220,6 +249,10 @@ final class DiscordRobloxPresence: ObservableObject {
                 if self.pollGeneration == generation {
                     self.isPolling = false
                     self.pollTask = nil
+                    if self.pendingPoll {
+                        self.pendingPoll = false
+                        self.poll()
+                    }
                 }
             }
 
@@ -1060,6 +1093,24 @@ final class DiscordRobloxPresence: ObservableObject {
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     }
 
+    private static func cookieValue(inSetCookieHeader header: String) -> String? {
+        let marker = ".ROBLOSECURITY="
+        guard let range = header.range(of: marker, options: .caseInsensitive) else {
+            return nil
+        }
+        let remainder = header[range.upperBound...]
+        let end = remainder.firstIndex(where: {
+            $0 == ";" || $0 == "," || $0.isWhitespace || $0.isNewline
+        }) ?? remainder.endIndex
+        var value = String(remainder[..<end])
+        if value.hasPrefix("\""), value.hasSuffix("\""), value.count >= 2 {
+            value = String(value.dropFirst().dropLast())
+        }
+        value = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty, value.lowercased() != "deleted" else { return nil }
+        return value
+    }
+
     private static func stringValue(_ raw: Any?) -> String? {
         if let string = raw as? String {
             let trimmed = string.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1115,7 +1166,8 @@ final class DiscordRobloxPresence: ObservableObject {
         method: String,
         body: [String: Any]?,
         cookie: String,
-        canRetry: Bool = true
+        canRetry: Bool = true,
+        authRetry: Bool = true
     ) async throws -> Any {
         var request = URLRequest(url: url)
         request.httpMethod = method
@@ -1126,8 +1178,9 @@ final class DiscordRobloxPresence: ObservableObject {
             "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
             forHTTPHeaderField: "User-Agent"
         )
-        if !cookie.isEmpty {
-            request.setValue(".ROBLOSECURITY=\(cookie)", forHTTPHeaderField: "Cookie")
+        let activeCookie = robloxCookie.isEmpty ? cookie : robloxCookie
+        if !activeCookie.isEmpty {
+            request.setValue(".ROBLOSECURITY=\(activeCookie)", forHTTPHeaderField: "Cookie")
         }
         if let csrfToken, !csrfToken.isEmpty {
             request.setValue(csrfToken, forHTTPHeaderField: "X-CSRF-TOKEN")
@@ -1142,7 +1195,19 @@ final class DiscordRobloxPresence: ObservableObject {
             throw PresenceError.requestFailed
         }
 
+        let cookieUpdated = acceptCookieUpdate(from: http)
+
         if http.statusCode == 401 {
+            if authRetry, cookieUpdated {
+                return try await requestJSONValue(
+                    url: url,
+                    method: method,
+                    body: body,
+                    cookie: robloxCookie,
+                    canRetry: canRetry,
+                    authRetry: false
+                )
+            }
             throw PresenceError.invalidCookie
         }
 
@@ -1156,8 +1221,9 @@ final class DiscordRobloxPresence: ObservableObject {
                 url: url,
                 method: method,
                 body: body,
-                cookie: cookie,
-                canRetry: false
+                cookie: robloxCookie,
+                canRetry: false,
+                authRetry: authRetry
             )
         }
 
@@ -1165,5 +1231,32 @@ final class DiscordRobloxPresence: ObservableObject {
             throw PresenceError.requestFailed
         }
         return try JSONSerialization.jsonObject(with: data)
+    }
+
+    /// Roblox rotates the `.ROBLOSECURITY` cookie through `Set-Cookie`
+    /// response headers; saving the new value keeps presence working without
+    /// asking for a fresh cookie.
+    @discardableResult
+    private func acceptCookieUpdate(from response: HTTPURLResponse) -> Bool {
+        var headers: [String] = []
+        for (key, value) in response.allHeaderFields {
+            guard let key = key as? String,
+                  key.caseInsensitiveCompare("Set-Cookie") == .orderedSame,
+                  let text = value as? String else {
+                continue
+            }
+            headers.append(text)
+        }
+
+        for header in headers {
+            guard let updated = Self.cookieValue(inSetCookieHeader: header),
+                  updated != robloxCookie else {
+                continue
+            }
+            robloxCookie = updated
+            _ = ApiKeyManager.shared.set(key: Self.cookieKey, value: updated)
+            return true
+        }
+        return false
     }
 }
