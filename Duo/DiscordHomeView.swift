@@ -568,6 +568,7 @@ private struct DiscordDirectMessagesSidebarView: View {
     @State private var isSearching = false
     @State private var query = ""
     @State private var showAddFriend = false
+    @State private var showFriends = false
     @State private var showNewMessage = false
     @State private var leavingGroup: DiscordConversation?
     @State private var renamingGroup: DiscordConversation?
@@ -674,6 +675,11 @@ private struct DiscordDirectMessagesSidebarView: View {
                 .padding(.bottom, 96)
             }
             .scrollDismissesKeyboard(.interactively)
+        }
+        .sheet(isPresented: $showFriends) {
+            DiscordFriendsSheet(session: session) { conversation in
+                openConversation(conversation)
+            }
         }
         .sheet(isPresented: $showAddFriend) {
             DiscordAddFriendSheet(session: session)
@@ -823,9 +829,34 @@ private struct DiscordDirectMessagesSidebarView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Messages")
-                .font(.system(size: 24, weight: .bold))
-                .foregroundStyle(DiscordTheme.text)
+            HStack(spacing: 8) {
+                Text("Messages")
+                    .font(.system(size: 24, weight: .bold))
+                    .foregroundStyle(DiscordTheme.text)
+
+                Spacer(minLength: 0)
+
+                Button {
+                    showFriends = true
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "person.2.fill")
+                            .font(.system(size: 12, weight: .semibold))
+
+                        Text("Friends")
+                            .font(.system(size: 14, weight: .semibold))
+                    }
+                    .foregroundStyle(DiscordTheme.text)
+                    .padding(.horizontal, 10)
+                    .frame(height: 34)
+                    .background(
+                        DiscordTheme.surface,
+                        in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    )
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Friends")
+            }
 
             if isSearching {
                 HStack(spacing: 10) {
