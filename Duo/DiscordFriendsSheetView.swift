@@ -2,6 +2,7 @@ import SwiftUI
 
 struct DiscordFriendsSheet: View {
     @ObservedObject var session: DiscordSession
+    @ObservedObject private var pinnedFriends = DiscordPinnedFriendsStore.shared
     let onOpen: (DiscordConversation) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -33,15 +34,23 @@ struct DiscordFriendsSheet: View {
         }
     }
 
+    private var pinnedFriendList: [DiscordUser] {
+        let byID = Dictionary(
+            filteredFriends.map { ($0.id, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        return pinnedFriends.pinnedIDs.compactMap { byID[$0] }
+    }
+
     private var onlineFriends: [DiscordUser] {
         filteredFriends
-            .filter { isOnline($0) }
+            .filter { isOnline($0) && !pinnedFriends.isPinned($0.id) }
             .sorted(by: byName)
     }
 
     private var offlineFriends: [DiscordUser] {
         filteredFriends
-            .filter { !isOnline($0) }
+            .filter { !isOnline($0) && !pinnedFriends.isPinned($0.id) }
             .sorted(by: byName)
     }
 
@@ -161,6 +170,13 @@ struct DiscordFriendsSheet: View {
         } else {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
+                    if !pinnedFriendList.isEmpty {
+                        sectionHeader("Pinned")
+                        ForEach(pinnedFriendList) { friend in
+                            friendRow(friend)
+                        }
+                    }
+
                     if !onlineFriends.isEmpty {
                         sectionHeader("Online")
                         ForEach(onlineFriends) { friend in
@@ -280,6 +296,18 @@ struct DiscordFriendsSheet: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Profile, \(friend.displayName)")
+        }
+        .contextMenu {
+            Button {
+                pinnedFriends.toggle(friend.id)
+            } label: {
+                Label(
+                    pinnedFriends.isPinned(friend.id) ? "Unpin" : "Pin Friend",
+                    systemImage: pinnedFriends.isPinned(friend.id)
+                        ? "pin.slash"
+                        : "pin"
+                )
+            }
         }
     }
 
