@@ -1,6 +1,7 @@
 import PhotosUI
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 struct DiscordChatView: View {
     @ObservedObject var session: DiscordSession
@@ -21,6 +22,10 @@ struct DiscordChatView: View {
     @State private var photoError: String?
     @State private var photoLoadID = UUID()
     @State private var isLoadingPhoto = false
+    @State private var showFileImporter = false
+    @State private var pendingFile: PendingFile?
+    @State private var fileError: String?
+    @State private var isLoadingFile = false
     @State private var hasPositionedInitially = false
     @State private var hasUserScrolledChat = false
     @State private var isNearBottom = true
@@ -161,11 +166,11 @@ struct DiscordChatView: View {
             return !trimmedDraft.isEmpty
         }
         guard slowModeRemaining == 0 else { return false }
-        return !trimmedDraft.isEmpty || !pendingPhotos.isEmpty
+        return !trimmedDraft.isEmpty || !pendingPhotos.isEmpty || pendingFile != nil
     }
 
     private var hasContent: Bool {
-        !trimmedDraft.isEmpty || !pendingPhotos.isEmpty
+        !trimmedDraft.isEmpty || !pendingPhotos.isEmpty || pendingFile != nil
     }
 
     var body: some View {
@@ -392,6 +397,13 @@ struct DiscordChatView: View {
             Task { @MainActor in
                 await loadPhotos(items, token: token)
             }
+        }
+        .fileImporter(
+            isPresented: $showFileImporter,
+            allowedContentTypes: [.item],
+            allowsMultipleSelection: false
+        ) { result in
+            handleFileImport(result)
         }
         .onChange(of: threadNameDraft) { _, value in
             if value.count > 100 {
@@ -1465,6 +1477,11 @@ struct DiscordChatView: View {
                     .padding(.horizontal, 12)
             }
 
+            if let pendingFile {
+                filePreviewRow(pendingFile)
+                    .padding(.horizontal, 12)
+            }
+
             if !pendingPhotos.isEmpty {
                 photoPreviewRow
                     .padding(.horizontal, 12)
@@ -1475,6 +1492,18 @@ struct DiscordChatView: View {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .foregroundStyle(DiscordTheme.danger)
                     Text(photoError)
+                        .font(.caption)
+                        .foregroundStyle(DiscordTheme.text)
+                    Spacer()
+                }
+                .padding(.horizontal, 12)
+            }
+
+            if let fileError {
+                HStack(spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(DiscordTheme.danger)
+                    Text(fileError)
                         .font(.caption)
                         .foregroundStyle(DiscordTheme.text)
                     Spacer()
@@ -1646,10 +1675,29 @@ struct DiscordChatView: View {
                             .foregroundStyle(DiscordTheme.muted)
                     }
                 }
-                .frame(width: 36, height: 44)
+                .frame(width: 34, height: 44)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Add photo")
+
+            Button {
+                showFileImporter = true
+            } label: {
+                Group {
+                    if isLoadingFile {
+                        ProgressView()
+                            .tint(DiscordTheme.muted)
+                    } else {
+                        Image(systemName: "paperclip")
+                            .font(.system(size: 19, weight: .semibold))
+                            .foregroundStyle(DiscordTheme.muted)
+                    }
+                }
+                .frame(width: 34, height: 44)
+            }
+            .buttonStyle(.plain)
+            .disabled(isSending || isUploadingVoice || isLoadingFile)
+            .accessibilityLabel("Attach file")
 
             TextField(
                 "",
@@ -1937,6 +1985,110 @@ struct DiscordChatView: View {
         }
     }
 
+    private func filePreviewRow(_ file: PendingFile) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "doc.fill")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(DiscordTheme.accent)
+                .frame(width: 36, height: 36)
+                .background(
+                    DiscordTheme.selected,
+                    in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                )
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(file.filename)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(DiscordTheme.text)
+                    .lineLimit(1)
+
+                Text(file.byteCount.formatted(.byteCount(style: .file)))
+                    .font(.system(size: 12))
+                    .foregroundStyle(DiscordTheme.muted)
+            }
+
+            Spacer(minLength: 0)
+
+            Button {
+                removePendingFile()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(DiscordTheme.muted)
+                    .frame(width: 28, height: 28)
+                    .background(DiscordTheme.selected, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Remove \(file.filename)")
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(
+            DiscordTheme.surface,
+            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(Color.white.opacity(0.04), lineWidth: 1)
+        }
+    }
+
+    private func removePendingFile() {
+        pendingFile = nil
+        fileError = nil
+    }
+
+    private func handleFileImport(_ result: Result<[URL], Error>) {
+        switch result {
+        case .failure:
+            fileError = "Couldn’t load that file."
+        case .success(let urls):
+            guard let url = urls.first else { return }
+            loadFile(at: url)
+        }
+    }
+
+    private func loadFile(at url: URL) {
+        isLoadingFile = true
+        defer { isLoadingFile = false }
+
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer {
+            if scoped {
+                url.stopAccessingSecurityScopedResource()
+            }
+        }
+
+        let filename = url.lastPathComponent.isEmpty
+            ? "file"
+            : url.lastPathComponent
+
+        do {
+            let data = try Data(contentsOf: url)
+            guard !data.isEmpty else {
+                fileError = "Couldn’t load that file."
+                return
+            }
+            pendingFile = PendingFile(
+                data: data,
+                filename: filename,
+                mimeType: mimeType(for: url),
+                byteCount: data.count
+            )
+            fileError = nil
+        } catch {
+            fileError = "Couldn’t load that file."
+        }
+    }
+
+    private func mimeType(for url: URL) -> String {
+        if let type = UTType(filenameExtension: url.pathExtension),
+           let mime = type.preferredMIMEType {
+            return mime
+        }
+        return "application/octet-stream"
+    }
+
     private func replyBanner(_ target: DiscordMessage) -> some View {
         HStack(spacing: 10) {
             Image(systemName: "arrowshape.turn.up.left.fill")
@@ -2154,11 +2306,21 @@ struct DiscordChatView: View {
         guard slowModeRemaining == 0 else { return }
 
         let photos = pendingPhotos
-        let attachments = photos.map {
+        let file = pendingFile
+        var attachments = photos.map {
             DiscordPendingAttachment(
                 data: $0.data,
                 filename: $0.filename,
                 mimeType: $0.mimeType
+            )
+        }
+        if let file {
+            attachments.append(
+                DiscordPendingAttachment(
+                    data: file.data,
+                    filename: file.filename,
+                    mimeType: file.mimeType
+                )
             )
         }
 
@@ -2167,8 +2329,10 @@ struct DiscordChatView: View {
         isSending = true
         draft = ""
         pendingPhotos = []
+        pendingFile = nil
         photoItems = []
         photoError = nil
+        fileError = nil
 
         Task { @MainActor in
             let sent = await session.sendMessage(
@@ -2189,6 +2353,12 @@ struct DiscordChatView: View {
                 }
                 if pendingPhotos.isEmpty {
                     pendingPhotos = photos
+                }
+                if pendingFile == nil {
+                    pendingFile = file
+                }
+                if file != nil {
+                    fileError = "Couldn’t upload that file."
                 }
             }
         }
@@ -2725,6 +2895,14 @@ private struct PendingPhoto: Identifiable {
     var mimeType: String {
         "image/jpeg"
     }
+}
+
+private struct PendingFile: Identifiable {
+    let id = UUID()
+    let data: Data
+    let filename: String
+    let mimeType: String
+    let byteCount: Int
 }
 
 private struct DiscordDateDivider: View {
