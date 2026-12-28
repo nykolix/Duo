@@ -7,6 +7,9 @@ struct DiscordQuickSwitcherView: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
+    @State private var recentConversations: [DiscordRecentConversation] = DiscordRecentConversationStore.load()
+    @State private var openingRecentID: String?
+    @State private var openTask: Task<Void, Never>?
     @FocusState private var searchFocused: Bool
 
     private var searchQuery: String {
@@ -47,12 +50,23 @@ struct DiscordQuickSwitcherView: View {
         !servers.isEmpty || !channels.isEmpty || !directMessages.isEmpty
     }
 
+    private var showsRecent: Bool {
+        searchQuery.isEmpty && !recentConversations.isEmpty
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             searchHeader
 
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
+                    if showsRecent {
+                        sectionHeader("Recent")
+                        ForEach(recentConversations) { recent in
+                            recentRow(recent)
+                        }
+                    }
+
                     if !servers.isEmpty {
                         sectionHeader("Servers")
                         ForEach(servers) { guild in
@@ -74,7 +88,7 @@ struct DiscordQuickSwitcherView: View {
                         }
                     }
 
-                    if !hasResults {
+                    if !hasResults, !showsRecent {
                         VStack(spacing: 8) {
                             Image(systemName: "magnifyingglass")
                                 .font(.title3)
@@ -104,10 +118,14 @@ struct DiscordQuickSwitcherView: View {
         .presentationDragIndicator(.visible)
         .presentationBackground(DiscordTheme.sidebar)
         .onAppear {
+            recentConversations = DiscordRecentConversationStore.load()
             Task { @MainActor in
                 try? await Task.sleep(nanoseconds: 80_000_000)
                 searchFocused = true
             }
+        }
+        .onDisappear {
+            openTask?.cancel()
         }
     }
 
@@ -290,5 +308,124 @@ struct DiscordQuickSwitcherView: View {
     private func serverName(for conversation: DiscordConversation) -> String? {
         guard let guildID = conversation.guildID else { return nil }
         return session.guilds.first(where: { $0.id == guildID })?.name
+    }
+
+    private func serverName(for recent: DiscordRecentConversation) -> String? {
+        guard let guildID = recent.guildID else { return nil }
+        return session.guilds.first(where: { $0.id == guildID })?.name
+    }
+
+    private func recentRow(_ recent: DiscordRecentConversation) -> some View {
+        Button {
+            openRecent(recent)
+        } label: {
+            HStack(spacing: 10) {
+                if recent.kind == .textChannel {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(DiscordTheme.surface)
+                            .frame(width: 30, height: 30)
+
+                        Image(systemName: recent.symbol ?? "number")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(DiscordTheme.subtle)
+                    }
+
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(recent.title)
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(DiscordTheme.text)
+                            .lineLimit(1)
+
+                        if let guildName = serverName(for: recent) {
+                            Text(guildName)
+                                .font(.system(size: 11))
+                                .foregroundStyle(DiscordTheme.subtle)
+                                .lineLimit(1)
+                        }
+                    }
+                } else {
+                    DiscordAvatar(
+                        url: recent.avatar,
+                        name: recent.title,
+                        size: 30
+                    )
+
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(recent.title)
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(DiscordTheme.text)
+                            .lineLimit(1)
+
+                        if recent.kind == .groupDM {
+                            Text("Group DM")
+                                .font(.system(size: 11))
+                                .foregroundStyle(DiscordTheme.subtle)
+                        }
+                    }
+                }
+
+                Spacer(minLength: 0)
+
+                if openingRecentID == recent.id {
+                    ProgressView()
+                        .scaleEffect(0.7)
+                        .tint(DiscordTheme.accent)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(openingRecentID != nil)
+        .accessibilityLabel(recent.title)
+    }
+
+    private func liveConversation(
+        for recent: DiscordRecentConversation
+    ) -> DiscordConversation? {
+        if recent.kind == .textChannel {
+            guard let guildID = recent.guildID else { return nil }
+            return session.loadedTextChannels(guildID: guildID)
+                .first(where: { $0.id == recent.id })
+        }
+
+        return session.dmConversations.first(where: { $0.id == recent.id })
+    }
+
+    private func openRecent(_ recent: DiscordRecentConversation) {
+        guard openingRecentID == nil else { return }
+
+        if let conversation = liveConversation(for: recent) {
+            onOpenConversation(conversation)
+            dismiss()
+            return
+        }
+
+        openingRecentID = recent.id
+        openTask?.cancel()
+        openTask = Task { @MainActor in
+            let conversation: DiscordConversation
+
+            if let guildID = recent.guildID {
+                conversation = await session.conversationForDiscordLink(
+                    guildID: guildID,
+                    channelID: recent.id
+                ) ?? recent.fallbackConversation()
+            } else if recent.kind == .textChannel {
+                conversation = recent.fallbackConversation()
+            } else {
+                conversation = await session.conversationForDiscordLink(
+                    guildID: "@me",
+                    channelID: recent.id
+                ) ?? recent.fallbackConversation()
+            }
+
+            guard !Task.isCancelled else { return }
+            openingRecentID = nil
+            onOpenConversation(conversation)
+            dismiss()
+        }
     }
 }

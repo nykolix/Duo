@@ -98,6 +98,10 @@ struct DiscordHomeView: View {
         .task {
             await openPendingNotificationRoute()
         }
+        .onChange(of: path) { _, newPath in
+            guard let conversation = newPath.last else { return }
+            recordRecentConversation(conversation)
+        }
         .onChange(of: notificationRouter.pendingRoute) { _, route in
             guard route != nil else { return }
             Task { @MainActor in
@@ -134,6 +138,16 @@ struct DiscordHomeView: View {
         if let conversation = await session.openConversation(for: route) {
             path = [conversation]
         }
+    }
+
+    private func recordRecentConversation(_ conversation: DiscordConversation) {
+        let existing = DiscordRecentConversationStore.load()
+        let updated = DiscordRecentConversationStore.recording(
+            conversation,
+            in: existing
+        )
+        guard updated != existing else { return }
+        DiscordRecentConversationStore.save(updated)
     }
 }
 
