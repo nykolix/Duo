@@ -1087,6 +1087,7 @@ private struct DiscordGuildSidebarView: View {
     @State private var showInviteSheet = false
     @State private var showEventsSheet = false
     @State private var showMessageSearch = false
+    @State private var showCreateChannelSheet = false
     @State private var boostInfo: DiscordGuildBoostInfo?
     @FocusState private var searchFocused: Bool
 
@@ -1253,6 +1254,11 @@ private struct DiscordGuildSidebarView: View {
                 guild: guild,
                 onOpenConversation: openConversation
             )
+        }
+        .sheet(isPresented: $showCreateChannelSheet) {
+            DiscordCreateChannelSheet(session: session, guild: guild) { conversation in
+                openConversation(conversation)
+            }
         }
         .task(id: guild.id) {
             await loadBoostInfo()
@@ -1529,6 +1535,21 @@ private struct DiscordGuildSidebarView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Events")
+
+                Button {
+                    showCreateChannelSheet = true
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(DiscordTheme.text)
+                        .frame(width: 40, height: 40)
+                        .background(
+                            DiscordTheme.surface,
+                            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        )
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Create Channel")
             }
         }
     }

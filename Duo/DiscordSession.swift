@@ -81,6 +81,7 @@ enum DiscordSessionError: LocalizedError {
     case invalidInvite
     case emptyUsername
     case emptyServerName
+    case emptyChannelName
     case invalidConversation
 
     var errorDescription: String? {
@@ -93,6 +94,8 @@ enum DiscordSessionError: LocalizedError {
             return "Enter a Discord username."
         case .emptyServerName:
             return "Enter a server name."
+        case .emptyChannelName:
+            return "Enter a channel name."
         case .invalidConversation:
             return "Discord didn’t return a conversation."
         }
@@ -1568,6 +1571,46 @@ final class DiscordSession: ObservableObject {
         }
 
         refreshUnreadSnapshot()
+    }
+
+    /// Creates a text channel in a server, refreshes the sidebar and returns
+    /// the new channel so it can be opened.
+    func createTextChannel(
+        named name: String,
+        inGuildID guildID: String
+    ) async throws -> DiscordConversation {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            throw DiscordSessionError.emptyChannelName
+        }
+        guard let client else {
+            throw DiscordSessionError.notConnected
+        }
+
+        let generation = connectGeneration
+        let normalized = Self.normalizedChannelName(trimmed)
+        let channel = try await client.createTextChannel(
+            guildID: guildID,
+            name: normalized
+        )
+        guard generation == connectGeneration, self.client != nil else {
+            throw DiscordSessionError.notConnected
+        }
+
+        if selectedGuildID == guildID {
+            await loadGuildChannels(id: guildID)
+            if let conversation = guildConversations
+                .first(where: { $0.id == channel.id }) {
+                return conversation
+            }
+        }
+
+        return DiscordConversation(channel: channel)
+    }
+
+    private static func normalizedChannelName(_ name: String) -> String {
+        let parts = name.lowercased().split(whereSeparator: { $0.isWhitespace })
+        return parts.joined(separator: "-")
     }
 
     /// Leaves a group DM through Discord and removes it from the DM list.
