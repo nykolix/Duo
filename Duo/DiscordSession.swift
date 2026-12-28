@@ -1740,6 +1740,40 @@ final class DiscordSession: ObservableObject {
         return true
     }
 
+    /// Loads your private Discord note for a user.
+    func userNote(for userID: String) async -> String {
+        guard let client, !userID.isEmpty else { return "" }
+
+        let generation = connectGeneration
+        do {
+            let note = try await client.userNote(userID: userID)
+            guard generation == connectGeneration, self.client != nil else {
+                return ""
+            }
+            return note.note?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        } catch {
+            return ""
+        }
+    }
+
+    /// Saves your private Discord note for a user; an empty note clears it.
+    func setUserNote(_ note: String, for userID: String) async -> Bool {
+        guard let client, !userID.isEmpty else { return false }
+
+        let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        let generation = connectGeneration
+        do {
+            try await client.setUserNote(trimmed, userID: userID)
+        } catch {
+            return false
+        }
+        guard generation == connectGeneration, self.client != nil else {
+            return false
+        }
+        return true
+    }
+
     func createInvite(channelID: String) async throws -> String {
         guard let client else {
             throw DiscordSessionError.notConnected

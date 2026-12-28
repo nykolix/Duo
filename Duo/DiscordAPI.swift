@@ -602,6 +602,18 @@ final class DiscordAPIClient: @unchecked Sendable {
         )
     }
 
+    func userNote(userID: String) async throws -> DiscordUserNote {
+        try await request("users/@me/notes/\(userID)")
+    }
+
+    func setUserNote(_ note: String, userID: String) async throws {
+        try await requestEmpty(
+            "users/@me/notes/\(userID)",
+            method: "PUT",
+            body: ["note": note]
+        )
+    }
+
     func createDM(recipientID: String) async throws -> DiscordDMChannel {
         try await request(
             "users/@me/channels",

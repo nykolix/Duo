@@ -28,6 +28,11 @@ struct DiscordMemberProfileSheet: View {
     @State private var confirmBlock = false
     @State private var isUpdatingBlock = false
     @State private var blockError: String?
+    @State private var note = ""
+    @State private var savedNote = ""
+    @State private var isLoadingNote = true
+    @State private var isSavingNote = false
+    @State private var noteError: String?
 
     init(
         session: DiscordSession,
@@ -88,6 +93,14 @@ struct DiscordMemberProfileSheet: View {
 
     private var isBlocked: Bool {
         session.isUserBlocked(displayUser.id)
+    }
+
+    private var trimmedNote: String {
+        note.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var hasNoteChanges: Bool {
+        trimmedNote != savedNote
     }
 
     private var badges: [DiscordProfileBadge] {
@@ -210,6 +223,8 @@ struct DiscordMemberProfileSheet: View {
                     VStack(spacing: 18) {
                         profileHeader
 
+                        noteCard
+
                         if let bio = profile?.bio {
                             bioCard(bio)
                         }
@@ -269,6 +284,9 @@ struct DiscordMemberProfileSheet: View {
         }
         .task {
             await session.loadBlockedUsers()
+        }
+        .task {
+            await loadNote()
         }
         .task {
             if let guildID {
@@ -542,6 +560,164 @@ struct DiscordMemberProfileSheet: View {
             profile = try await session.userProfile(userID: user.id)
         } catch {
             profile = nil
+        }
+    }
+
+    private var noteCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Note")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(DiscordTheme.subtle)
+
+            if isLoadingNote {
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .tint(DiscordTheme.accent)
+
+                    Text("Loading note…")
+                        .font(.system(size: 13))
+                        .foregroundStyle(DiscordTheme.muted)
+
+                    Spacer(minLength: 0)
+                }
+            } else {
+                TextField(
+                    "",
+                    text: $note,
+                    prompt: Text("Add a private note only you can see")
+                        .foregroundStyle(DiscordTheme.subtle),
+                    axis: .vertical
+                )
+                .textFieldStyle(.plain)
+                .font(.system(size: 14))
+                .foregroundStyle(DiscordTheme.text)
+                .tint(DiscordTheme.accent)
+                .lineLimit(1...6)
+                .disabled(isSavingNote)
+
+                if hasNoteChanges || !savedNote.isEmpty {
+                    HStack(spacing: 8) {
+                        if hasNoteChanges {
+                            Button {
+                                saveNote()
+                            } label: {
+                                HStack(spacing: 6) {
+                                    if isSavingNote {
+                                        ProgressView()
+                                            .tint(.white)
+                                    }
+
+                                    Text(isSavingNote ? "Saving…" : "Save")
+                                        .font(.system(size: 14, weight: .semibold))
+                                }
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 14)
+                                .frame(height: 34)
+                                .background(
+                                    DiscordTheme.accent,
+                                    in: RoundedRectangle(
+                                        cornerRadius: 10,
+                                        style: .continuous
+                                    )
+                                )
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(isSavingNote)
+                            .accessibilityLabel("Save note")
+                        }
+
+                        if !savedNote.isEmpty {
+                            Button {
+                                clearNote()
+                            } label: {
+                                Text("Clear")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(DiscordTheme.muted)
+                                    .padding(.horizontal, 14)
+                                    .frame(height: 34)
+                                    .background(
+                                        DiscordTheme.selected,
+                                        in: RoundedRectangle(
+                                            cornerRadius: 10,
+                                            style: .continuous
+                                        )
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(isSavingNote)
+                            .accessibilityLabel("Clear note")
+                        }
+
+                        Spacer(minLength: 0)
+                    }
+                }
+
+                if let noteError {
+                    Text(noteError)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(DiscordTheme.danger)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            DiscordTheme.surface,
+            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(DiscordTheme.divider, lineWidth: 1)
+        }
+    }
+
+    @MainActor
+    private func loadNote() async {
+        guard isLoadingNote else { return }
+
+        let loaded = await session.userNote(for: displayUser.id)
+        note = loaded
+        savedNote = loaded
+        isLoadingNote = false
+    }
+
+    private func saveNote() {
+        guard !isSavingNote else { return }
+
+        let text = trimmedNote
+        isSavingNote = true
+        noteError = nil
+
+        let userID = displayUser.id
+        Task { @MainActor in
+            let succeeded = await session.setUserNote(text, for: userID)
+            isSavingNote = false
+            if succeeded {
+                note = text
+                savedNote = text
+            } else {
+                noteError = "Couldn’t save your note."
+            }
+        }
+    }
+
+    private func clearNote() {
+        guard !isSavingNote else { return }
+
+        isSavingNote = true
+        noteError = nil
+
+        let userID = displayUser.id
+        Task { @MainActor in
+            let succeeded = await session.setUserNote("", for: userID)
+            isSavingNote = false
+            if succeeded {
+                note = ""
+                savedNote = ""
+            } else {
+                noteError = "Couldn’t clear your note."
+            }
         }
     }
 

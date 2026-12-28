@@ -1018,6 +1018,10 @@ struct DiscordRelationship: Codable, Identifiable, Hashable {
     }
 }
 
+struct DiscordUserNote: Codable {
+    let note: String?
+}
+
 struct DiscordInviteCode: Codable {
     let code: String
     let guild: DiscordInviteGuild?
