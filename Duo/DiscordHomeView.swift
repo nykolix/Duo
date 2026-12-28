@@ -1277,6 +1277,7 @@ private struct DiscordGuildSidebarView: View {
     @State private var showEventsSheet = false
     @State private var showMessageSearch = false
     @State private var showCreateChannelSheet = false
+    @State private var editingTopicConversation: DiscordConversation?
     @State private var boostInfo: DiscordGuildBoostInfo?
     @FocusState private var searchFocused: Bool
 
@@ -1448,6 +1449,9 @@ private struct DiscordGuildSidebarView: View {
             DiscordCreateChannelSheet(session: session, guild: guild) { conversation in
                 openConversation(conversation)
             }
+        }
+        .sheet(item: $editingTopicConversation) { conversation in
+            DiscordEditTopicSheet(session: session, conversation: conversation)
         }
         .task(id: guild.id) {
             await loadBoostInfo()
@@ -1924,6 +1928,12 @@ private struct DiscordGuildSidebarView: View {
                         session.showConfirmation("Channel link copied")
                     } label: {
                         Label("Copy Channel Link", systemImage: "link")
+                    }
+
+                    Button {
+                        editingTopicConversation = entry.conversation
+                    } label: {
+                        Label("Edit Topic", systemImage: "pencil")
                     }
 
                     Button {

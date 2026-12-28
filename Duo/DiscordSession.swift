@@ -2379,6 +2379,36 @@ final class DiscordSession: ObservableObject {
         return topic
     }
 
+    /// Saves a text channel's topic through Discord and returns the saved
+    /// topic, or nil when the topic was cleared.
+    @discardableResult
+    func updateChannelTopic(
+        channelID: String,
+        topic: String
+    ) async throws -> String? {
+        guard let client else {
+            throw DiscordSessionError.notConnected
+        }
+
+        let trimmed = topic.trimmingCharacters(in: .whitespacesAndNewlines)
+        let updated = try await client.updateChannelTopic(
+            channelID: channelID,
+            topic: trimmed.isEmpty ? nil : trimmed
+        )
+        let saved = updated.topic?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalized = (saved?.isEmpty == false) ? saved : nil
+
+        NotificationCenter.default.post(
+            name: .discordChannelTopicDidChange,
+            object: nil,
+            userInfo: [
+                "channelID": channelID,
+                "topic": normalized ?? ""
+            ]
+        )
+        return normalized
+    }
+
     /// Loads the channel's slow mode delay in seconds, or 0 when it is off.
     func channelSlowMode(channelID: String) async throws -> Int {
         guard let client else {

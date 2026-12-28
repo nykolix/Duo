@@ -214,6 +214,23 @@ final class DiscordAPIClient: @unchecked Sendable {
         try await request("channels/\(channelID)")
     }
 
+    func updateChannelTopic(
+        channelID: String,
+        topic: String?
+    ) async throws -> DiscordChannel {
+        var body: [String: Any] = [:]
+        if let topic {
+            body["topic"] = topic
+        } else {
+            body["topic"] = NSNull()
+        }
+        return try await request(
+            "channels/\(channelID)",
+            method: "PATCH",
+            body: body
+        )
+    }
+
     /// Loads a server's active threads. Discord returns them keyed by id, but
     /// a plain list is accepted too so both response shapes decode.
     func activeGuildThreads(guildID: String) async throws -> [DiscordChannel] {

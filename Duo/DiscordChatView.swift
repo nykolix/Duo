@@ -274,6 +274,17 @@ struct DiscordChatView: View {
         .task {
             await loadChannelTopic()
         }
+        .onReceive(
+            NotificationCenter.default.publisher(for: .discordChannelTopicDidChange)
+        ) { notification in
+            guard let channelID = notification.userInfo?["channelID"] as? String,
+                  channelID == conversation.id else {
+                return
+            }
+            let updated = (notification.userInfo?["topic"] as? String)?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            channelTopic = (updated?.isEmpty == false) ? updated : nil
+        }
         .task(id: conversation.id) {
             await loadSlowMode()
         }
