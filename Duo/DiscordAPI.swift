@@ -665,6 +665,14 @@ final class DiscordAPIClient: @unchecked Sendable {
         )
     }
 
+    func renameGroupDM(channelID: String, name: String) async throws {
+        try await requestEmpty(
+            "channels/\(channelID)",
+            method: "PATCH",
+            body: ["name": name]
+        )
+    }
+
     func userNote(userID: String) async throws -> DiscordUserNote {
         try await request("users/@me/notes/\(userID)")
     }

@@ -801,6 +801,25 @@ struct DiscordConversation: Identifiable, Hashable {
         self.recipientID = nil
     }
 
+    private init(copying conversation: DiscordConversation, title: String) {
+        self.id = conversation.id
+        self.title = title
+        self.detail = conversation.detail
+        self.kind = conversation.kind
+        self.avatarURL = conversation.avatarURL
+        self.symbol = conversation.symbol
+        self.guildID = conversation.guildID
+        self.lastMessageID = conversation.lastMessageID
+        self.primaryTag = conversation.primaryTag
+        self.recipientID = conversation.recipientID
+    }
+
+    func renamingGroup(to name: String) -> DiscordConversation {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard kind == .groupDM, !trimmed.isEmpty else { return self }
+        return DiscordConversation(copying: self, title: trimmed)
+    }
+
     init(id: String, title: String, kind: Kind, guildID: String?) {
         self.id = id
         self.title = title

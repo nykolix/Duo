@@ -82,6 +82,7 @@ enum DiscordSessionError: LocalizedError {
     case emptyUsername
     case emptyServerName
     case emptyChannelName
+    case emptyGroupName
     case invalidConversation
 
     var errorDescription: String? {
@@ -96,6 +97,8 @@ enum DiscordSessionError: LocalizedError {
             return "Enter a server name."
         case .emptyChannelName:
             return "Enter a channel name."
+        case .emptyGroupName:
+            return "Enter a group name."
         case .invalidConversation:
             return "Discord didn’t return a conversation."
         }
@@ -1615,6 +1618,38 @@ final class DiscordSession: ObservableObject {
     private static func normalizedChannelName(_ name: String) -> String {
         let parts = name.lowercased().split(whereSeparator: { $0.isWhitespace })
         return parts.joined(separator: "-")
+    }
+
+    /// Renames a group DM through Discord and updates the DM list right away.
+    func renameGroupDM(
+        _ conversation: DiscordConversation,
+        to name: String
+    ) async throws -> DiscordConversation {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            throw DiscordSessionError.emptyGroupName
+        }
+        guard conversation.kind == .groupDM else {
+            throw DiscordSessionError.invalidConversation
+        }
+        guard let client else {
+            throw DiscordSessionError.notConnected
+        }
+
+        let generation = connectGeneration
+        try await client.renameGroupDM(channelID: conversation.id, name: trimmed)
+        guard generation == connectGeneration, self.client != nil else {
+            throw DiscordSessionError.notConnected
+        }
+
+        let updated = conversation.renamingGroup(to: trimmed)
+        if let index = dmConversations.firstIndex(where: { $0.id == conversation.id }) {
+            dmConversations[index] = updated
+        }
+        if activeConversation?.id == conversation.id {
+            activeConversation = updated
+        }
+        return updated
     }
 
     /// Leaves a group DM through Discord and removes it from the DM list.
