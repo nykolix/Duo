@@ -46,6 +46,12 @@ final class DiscordSavedMessagesStore: ObservableObject {
         persist()
     }
 
+    func clearAll() {
+        guard !messages.isEmpty else { return }
+        messages = []
+        persist()
+    }
+
     private func load() {
         guard let data = defaults.data(forKey: defaultsKey),
               let decoded = try? JSONDecoder().decode(

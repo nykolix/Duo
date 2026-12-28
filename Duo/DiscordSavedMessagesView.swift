@@ -10,6 +10,7 @@ struct DiscordSavedMessagesView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
     @State private var openingID: String?
+    @State private var showClearAllConfirmation = false
 
     private var searchQuery: String {
         query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -49,6 +50,16 @@ struct DiscordSavedMessagesView: View {
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbarColorScheme(DiscordTheme.preferredColorScheme, for: .navigationBar)
             .toolbar {
+                if !store.messages.isEmpty {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Clear All") {
+                            showClearAllConfirmation = true
+                        }
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(DiscordTheme.danger)
+                    }
+                }
+
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") {
                         dismiss()
@@ -67,6 +78,16 @@ struct DiscordSavedMessagesView: View {
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .presentationBackground(DiscordTheme.sidebar)
+        .alert("Clear Saved Messages?", isPresented: $showClearAllConfirmation) {
+            Button("Cancel", role: .cancel) {}
+
+            Button("Clear All", role: .destructive) {
+                query = ""
+                store.clearAll()
+            }
+        } message: {
+            Text("This removes every saved message from this device.")
+        }
     }
 
     @ViewBuilder
