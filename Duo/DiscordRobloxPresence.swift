@@ -894,7 +894,8 @@ final class DiscordRobloxPresence: ObservableObject {
         let state: String?
         let detailsURL: String?
         let stateURL: String?
-        var buttons: [[String: String]] = []
+        var buttonLabels: [String] = []
+        var buttonURLs: [String] = []
         var statusDisplayType = 0
 
         switch presence.type {
@@ -951,11 +952,14 @@ final class DiscordRobloxPresence: ObservableObject {
             statusDisplayType = 2
 
             if let joinURL {
-                buttons.append(["label": "Join Server", "url": joinURL])
+                buttonLabels.append("Join Server")
+                buttonURLs.append(joinURL)
             } else if let gameURL {
-                buttons.append(["label": "View on Roblox", "url": gameURL])
+                buttonLabels.append("View on Roblox")
+                buttonURLs.append(gameURL)
             }
-            buttons.append(["label": "View Profile", "url": profileURL])
+            buttonLabels.append("View Profile")
+            buttonURLs.append(profileURL)
             setStatus("\(accountName) is playing \(Self.clamped(details, 48))")
         case 3:
             details = "Roblox Studio"
@@ -963,14 +967,16 @@ final class DiscordRobloxPresence: ObservableObject {
             detailsURL = "https://create.roblox.com/"
             stateURL = profileURL
             statusDisplayType = 2
-            buttons = [["label": "View Profile", "url": profileURL]]
+            buttonLabels = ["View Profile"]
+            buttonURLs = [profileURL]
             setStatus("\(accountName) is in Roblox Studio")
         default:
             details = "Online on Roblox"
             state = accountName
             detailsURL = profileURL
             stateURL = profileURL
-            buttons = [["label": "View Roblox Profile", "url": profileURL]]
+            buttonLabels = ["View Roblox Profile"]
+            buttonURLs = [profileURL]
             setStatus("\(accountName) is online in Roblox")
         }
 
@@ -985,6 +991,7 @@ final class DiscordRobloxPresence: ObservableObject {
             "name": "Roblox",
             "type": 0,
             "application_id": Self.robloxApplicationID,
+            "platform": DiscordPlatformIndicator.current.activityPlatform,
             "details": details,
             "timestamps": [
                 "start": Int(startedAt.timeIntervalSince1970 * 1000)
@@ -1006,8 +1013,10 @@ final class DiscordRobloxPresence: ObservableObject {
         if !assets.isEmpty {
             activity["assets"] = assets
         }
-        if !buttons.isEmpty {
-            activity["buttons"] = buttons
+        // Discord's own client sends button labels with their URLs in metadata.
+        if !buttonLabels.isEmpty {
+            activity["buttons"] = buttonLabels
+            activity["metadata"] = ["button_urls": buttonURLs]
         }
 
         let signature: String = {
