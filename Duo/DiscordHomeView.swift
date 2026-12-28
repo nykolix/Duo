@@ -221,6 +221,7 @@ struct DiscordHomeView: View {
 private struct DiscordServerRailView: View {
     @ObservedObject var session: DiscordSession
     @ObservedObject private var folders = DiscordServerFolders.shared
+    @ObservedObject private var pinnedServers = DiscordPinnedServersStore.shared
     let onAddServer: () -> Void
 
     @State private var openFolder: DiscordServerFolder?
@@ -231,7 +232,12 @@ private struct DiscordServerRailView: View {
 
     private var ungroupedGuilds: [DiscordGuild] {
         let grouped = folders.groupedGuildIDs
-        return session.guilds.filter { !grouped.contains($0.id) }
+        let available = session.guilds.filter { !grouped.contains($0.id) }
+        let pinned = pinnedServers.pinnedIDs.compactMap { id in
+            available.first { $0.id == id }
+        }
+        let unpinned = available.filter { !pinnedServers.isPinned($0.id) }
+        return pinned + unpinned
     }
 
     var body: some View {
@@ -350,6 +356,19 @@ private struct DiscordServerRailView: View {
                             shareServerInvite(guild)
                         } label: {
                             Label("Share Server", systemImage: "square.and.arrow.up")
+                        }
+
+                        Button {
+                            pinnedServers.toggle(guild.id)
+                        } label: {
+                            Label(
+                                pinnedServers.isPinned(guild.id)
+                                    ? "Unpin Server"
+                                    : "Pin Server",
+                                systemImage: pinnedServers.isPinned(guild.id)
+                                    ? "pin.slash"
+                                    : "pin"
+                            )
                         }
 
                         Divider()
