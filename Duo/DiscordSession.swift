@@ -1612,6 +1612,16 @@ final class DiscordSession: ObservableObject {
         return topic
     }
 
+    /// Loads the channel's slow mode delay in seconds, or 0 when it is off.
+    func channelSlowMode(channelID: String) async throws -> Int {
+        guard let client else {
+            throw DiscordSessionError.notConnected
+        }
+
+        let channel = try await client.channel(channelID: channelID)
+        return max(0, channel.rateLimitPerUser ?? 0)
+    }
+
     /// Loads the active threads that belong to one channel, newest activity
     /// first.
     func activeThreads(

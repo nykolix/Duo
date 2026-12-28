@@ -49,6 +49,9 @@ struct DiscordChatView: View {
     @State private var pinConfirmation: String?
     @State private var pinConfirmationToken = UUID()
     @State private var channelTopic: String?
+    @State private var slowModeDelay = 0
+    @State private var slowModeRemaining = 0
+    @State private var slowModeTimer: Task<Void, Never>?
     @State private var mentionMembers: [DiscordGuildMember] = []
     @State private var guildRolesByID: [String: DiscordRole] = [:]
     @State private var roleColorsByUserID: [String: Color] = [:]
@@ -155,6 +158,7 @@ struct DiscordChatView: View {
         if editingTarget != nil {
             return !trimmedDraft.isEmpty
         }
+        guard slowModeRemaining == 0 else { return false }
         return !trimmedDraft.isEmpty || !pendingPhotos.isEmpty
     }
 
@@ -262,6 +266,9 @@ struct DiscordChatView: View {
         .task {
             await loadChannelTopic()
         }
+        .task(id: conversation.id) {
+            await loadSlowMode()
+        }
         .task {
             await loadMentionMembers()
         }
@@ -273,6 +280,7 @@ struct DiscordChatView: View {
         }
         .onDisappear {
             voiceRecorder.cancel()
+            resetSlowMode()
             session.clearActiveChannel(conversation.id)
             session.clearNewMessagesMarker(for: conversation.id)
         }
@@ -429,6 +437,40 @@ struct DiscordChatView: View {
             channelTopic = try await session.channelTopic(channelID: conversation.id)
         } catch {
             channelTopic = nil
+        }
+    }
+
+    @MainActor
+    private func loadSlowMode() async {
+        resetSlowMode()
+        guard conversation.kind == .textChannel else { return }
+
+        let loaded = (try? await session.channelSlowMode(
+            channelID: conversation.id
+        )) ?? 0
+        guard !Task.isCancelled else { return }
+        slowModeDelay = loaded
+    }
+
+    private func resetSlowMode() {
+        slowModeTimer?.cancel()
+        slowModeTimer = nil
+        slowModeDelay = 0
+        slowModeRemaining = 0
+    }
+
+    private func startSlowModeCooldown() {
+        guard slowModeDelay > 0 else { return }
+
+        slowModeTimer?.cancel()
+        slowModeRemaining = slowModeDelay
+
+        slowModeTimer = Task { @MainActor in
+            while slowModeRemaining > 0 {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard !Task.isCancelled else { return }
+                slowModeRemaining = max(0, slowModeRemaining - 1)
+            }
         }
     }
 
@@ -1357,6 +1399,11 @@ struct DiscordChatView: View {
                 }
             }
 
+            if slowModeRemaining > 0 {
+                slowModeCountdown
+                    .padding(.horizontal, 12)
+            }
+
             if isUploadingVoice {
                 HStack(spacing: 8) {
                     ProgressView()
@@ -1467,6 +1514,7 @@ struct DiscordChatView: View {
 
             if sent {
                 replyTarget = nil
+                startSlowModeCooldown()
             } else {
                 voiceRecorder.setError("Couldn’t send that voice message.")
             }
@@ -1586,6 +1634,43 @@ struct DiscordChatView: View {
             RoundedRectangle(cornerRadius: 24, style: .continuous)
                 .stroke(Color.white.opacity(0.04), lineWidth: 1)
         )
+    }
+
+    private var slowModeCountdown: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "clock")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(DiscordTheme.muted)
+
+            Text("Slow mode: \(slowModeCountdownLabel)")
+                .font(.system(size: 12, weight: .medium).monospacedDigit())
+                .foregroundStyle(DiscordTheme.muted)
+
+            Spacer(minLength: 0)
+        }
+        .accessibilityLabel(
+            "Slow mode, \(slowModeRemaining) seconds remaining"
+        )
+    }
+
+    private var slowModeCountdownLabel: String {
+        let remaining = max(0, slowModeRemaining)
+        if remaining >= 3600 {
+            return String(
+                format: "%d:%02d:%02d",
+                remaining / 3600,
+                (remaining % 3600) / 60,
+                remaining % 60
+            )
+        }
+        if remaining >= 60 {
+            return String(
+                format: "%d:%02d",
+                remaining / 60,
+                remaining % 60
+            )
+        }
+        return "\(remaining)s"
     }
 
     private var formattingBar: some View {
@@ -1940,6 +2025,8 @@ struct DiscordChatView: View {
             return
         }
 
+        guard slowModeRemaining == 0 else { return }
+
         let photos = pendingPhotos
         let attachments = photos.map {
             DiscordPendingAttachment(
@@ -1969,6 +2056,7 @@ struct DiscordChatView: View {
 
             if sent {
                 replyTarget = nil
+                startSlowModeCooldown()
             } else {
                 if draft.isEmpty {
                     draft = text

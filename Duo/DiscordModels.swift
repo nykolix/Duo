@@ -337,6 +337,7 @@ struct DiscordChannel: Codable, Identifiable, Hashable {
     let lastMessageId: String?
     let messageCount: Int?
     let memberCount: Int?
+    let rateLimitPerUser: Int?
     let threadMetadata: DiscordThreadMetadata?
 
     private enum CodingKeys: String, CodingKey {
@@ -350,6 +351,7 @@ struct DiscordChannel: Codable, Identifiable, Hashable {
         case lastMessageId = "last_message_id"
         case messageCount = "message_count"
         case memberCount = "member_count"
+        case rateLimitPerUser = "rate_limit_per_user"
         case threadMetadata = "thread_metadata"
     }
 
