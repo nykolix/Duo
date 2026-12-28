@@ -2230,6 +2230,11 @@ private struct DiscordAddFriendSheet: View {
     @State private var isSending = false
     @State private var resultMessage: String?
     @State private var isError = false
+    @State private var incomingRequests: [DiscordUser] = []
+    @State private var outgoingRequests: [DiscordUser] = []
+    @State private var isLoadingRequests = true
+    @State private var requestError: String?
+    @State private var busyRequestUserID: String?
     @FocusState private var fieldFocused: Bool
 
     var body: some View {
@@ -2290,7 +2295,7 @@ private struct DiscordAddFriendSheet: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
-                Spacer()
+                friendRequestsSection
             }
             .padding(20)
             .background(DiscordTheme.sidebar.ignoresSafeArea())
@@ -2304,12 +2309,271 @@ private struct DiscordAddFriendSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium])
+        .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .preferredColorScheme(DiscordTheme.preferredColorScheme)
         .task {
             try? await Task.sleep(nanoseconds: 120_000_000)
             fieldFocused = true
+        }
+        .task {
+            await loadRequests()
+        }
+    }
+
+    @ViewBuilder
+    private var friendRequestsSection: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                if isLoadingRequests {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                            .tint(DiscordTheme.accent)
+
+                        Text("Loading friend requests…")
+                            .font(.system(size: 13))
+                            .foregroundStyle(DiscordTheme.muted)
+
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.top, 4)
+                } else {
+                    if let requestError {
+                        HStack(spacing: 6) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(DiscordTheme.danger)
+
+                            Text(requestError)
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(DiscordTheme.danger)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .accessibilityLabel(requestError)
+                    }
+
+                    if incomingRequests.isEmpty && outgoingRequests.isEmpty {
+                        if requestError == nil {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("No friend requests")
+                                    .font(.system(size: 14, weight: .medium))
+                                    .foregroundStyle(DiscordTheme.muted)
+
+                                Text("Incoming and outgoing requests will show up here.")
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(DiscordTheme.subtle)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .padding(.top, 4)
+                        }
+                    } else {
+                        if !incomingRequests.isEmpty {
+                            requestSectionHeader("Incoming")
+                            VStack(spacing: 8) {
+                                ForEach(incomingRequests) { user in
+                                    incomingRequestRow(user)
+                                }
+                            }
+                        }
+
+                        if !outgoingRequests.isEmpty {
+                            requestSectionHeader("Outgoing")
+                            VStack(spacing: 8) {
+                                ForEach(outgoingRequests) { user in
+                                    outgoingRequestRow(user)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .scrollDismissesKeyboard(.interactively)
+    }
+
+    private func requestSectionHeader(_ title: String) -> some View {
+        Text(title)
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(DiscordTheme.subtle)
+            .padding(.top, 4)
+    }
+
+    private func requestRow<Actions: View>(
+        _ user: DiscordUser,
+        @ViewBuilder actions: () -> Actions
+    ) -> some View {
+        HStack(spacing: 10) {
+            DiscordAvatar(
+                url: user.avatarURL,
+                name: user.displayName,
+                size: 36
+            )
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(user.displayName)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(DiscordTheme.text)
+                    .lineLimit(1)
+
+                Text("@\(user.username)")
+                    .font(.system(size: 12))
+                    .foregroundStyle(DiscordTheme.muted)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 0)
+
+            actions()
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(
+            DiscordTheme.surface,
+            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(DiscordTheme.divider, lineWidth: 1)
+        }
+    }
+
+    private func incomingRequestRow(_ user: DiscordUser) -> some View {
+        requestRow(user) {
+            HStack(spacing: 6) {
+                Button("Accept") {
+                    acceptRequest(user)
+                }
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 12)
+                .frame(height: 30)
+                .background(
+                    DiscordTheme.accent,
+                    in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                )
+                .buttonStyle(.plain)
+                .disabled(busyRequestUserID != nil)
+                .accessibilityLabel("Accept request from \(user.displayName)")
+
+                Button("Decline") {
+                    declineRequest(user)
+                }
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(DiscordTheme.muted)
+                .padding(.horizontal, 12)
+                .frame(height: 30)
+                .background(
+                    DiscordTheme.selected,
+                    in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                )
+                .buttonStyle(.plain)
+                .disabled(busyRequestUserID != nil)
+                .accessibilityLabel("Decline request from \(user.displayName)")
+            }
+        }
+    }
+
+    private func outgoingRequestRow(_ user: DiscordUser) -> some View {
+        requestRow(user) {
+            Button("Ignore") {
+                ignoreRequest(user)
+            }
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(DiscordTheme.muted)
+            .padding(.horizontal, 12)
+            .frame(height: 30)
+            .background(
+                DiscordTheme.selected,
+                in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+            )
+            .buttonStyle(.plain)
+            .disabled(busyRequestUserID != nil)
+            .accessibilityLabel("Ignore request from \(user.displayName)")
+        }
+    }
+
+    @MainActor
+    private func loadRequests() async {
+        guard isLoadingRequests else { return }
+
+        requestError = nil
+        do {
+            let requests = try await session.loadFriendRequests()
+            incomingRequests = requests.incoming
+            outgoingRequests = requests.outgoing
+        } catch {
+            requestError = "Couldn’t load friend requests."
+        }
+        isLoadingRequests = false
+    }
+
+    private func acceptRequest(_ user: DiscordUser) {
+        guard busyRequestUserID == nil else { return }
+
+        let removedIndex = incomingRequests.firstIndex(where: { $0.id == user.id })
+        incomingRequests.removeAll { $0.id == user.id }
+        busyRequestUserID = user.id
+        requestError = nil
+
+        Task { @MainActor in
+            let succeeded = await session.acceptFriendRequest(from: user.id)
+            busyRequestUserID = nil
+            if !succeeded {
+                if let removedIndex {
+                    incomingRequests.insert(
+                        user,
+                        at: min(removedIndex, incomingRequests.count)
+                    )
+                }
+                requestError = "Couldn’t accept that request."
+            }
+        }
+    }
+
+    private func declineRequest(_ user: DiscordUser) {
+        guard busyRequestUserID == nil else { return }
+
+        let removedIndex = incomingRequests.firstIndex(where: { $0.id == user.id })
+        incomingRequests.removeAll { $0.id == user.id }
+        busyRequestUserID = user.id
+        requestError = nil
+
+        Task { @MainActor in
+            let succeeded = await session.removeFriendRequest(with: user.id)
+            busyRequestUserID = nil
+            if !succeeded {
+                if let removedIndex {
+                    incomingRequests.insert(
+                        user,
+                        at: min(removedIndex, incomingRequests.count)
+                    )
+                }
+                requestError = "Couldn’t decline that request."
+            }
+        }
+    }
+
+    private func ignoreRequest(_ user: DiscordUser) {
+        guard busyRequestUserID == nil else { return }
+
+        let removedIndex = outgoingRequests.firstIndex(where: { $0.id == user.id })
+        outgoingRequests.removeAll { $0.id == user.id }
+        busyRequestUserID = user.id
+        requestError = nil
+
+        Task { @MainActor in
+            let succeeded = await session.removeFriendRequest(with: user.id)
+            busyRequestUserID = nil
+            if !succeeded {
+                if let removedIndex {
+                    outgoingRequests.insert(
+                        user,
+                        at: min(removedIndex, outgoingRequests.count)
+                    )
+                }
+                requestError = "Couldn’t ignore that request."
+            }
         }
     }
 

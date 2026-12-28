@@ -1701,6 +1701,81 @@ final class DiscordSession: ObservableObject {
         try await client.sendFriendRequest(username: trimmed)
     }
 
+    /// Loads incoming and outgoing friend requests from Discord.
+    func loadFriendRequests() async throws -> (
+        incoming: [DiscordUser],
+        outgoing: [DiscordUser]
+    ) {
+        guard let client else {
+            throw DiscordSessionError.notConnected
+        }
+
+        let generation = connectGeneration
+        let relationships = try await client.relationships()
+        guard generation == connectGeneration, self.client != nil else {
+            throw DiscordSessionError.notConnected
+        }
+
+        var incoming: [DiscordUser] = []
+        var outgoing: [DiscordUser] = []
+        var seenIncoming = Set<String>()
+        var seenOutgoing = Set<String>()
+
+        for relationship in relationships {
+            guard let user = relationship.user, !user.id.isEmpty else { continue }
+            switch relationship.type {
+            case 3:
+                if seenIncoming.insert(user.id).inserted {
+                    incoming.append(user)
+                }
+            case 4:
+                if seenOutgoing.insert(user.id).inserted {
+                    outgoing.append(user)
+                }
+            default:
+                break
+            }
+        }
+
+        let byName: (DiscordUser, DiscordUser) -> Bool = { lhs, rhs in
+            lhs.displayName.localizedCaseInsensitiveCompare(rhs.displayName)
+                == .orderedAscending
+        }
+        return (incoming.sorted(by: byName), outgoing.sorted(by: byName))
+    }
+
+    /// Accepts an incoming friend request through Discord.
+    func acceptFriendRequest(from userID: String) async -> Bool {
+        guard let client, !userID.isEmpty else { return false }
+
+        let generation = connectGeneration
+        do {
+            try await client.acceptFriendRequest(userID: userID)
+        } catch {
+            return false
+        }
+        guard generation == connectGeneration, self.client != nil else {
+            return false
+        }
+        return true
+    }
+
+    /// Declines an incoming friend request or ignores an outgoing one.
+    func removeFriendRequest(with userID: String) async -> Bool {
+        guard let client, !userID.isEmpty else { return false }
+
+        let generation = connectGeneration
+        do {
+            try await client.removeRelationship(userID: userID)
+        } catch {
+            return false
+        }
+        guard generation == connectGeneration, self.client != nil else {
+            return false
+        }
+        return true
+    }
+
     /// Loads which users you have blocked from Discord.
     func loadBlockedUsers() async {
         guard let client else { return }
