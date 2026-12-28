@@ -230,12 +230,18 @@ private struct DiscordServerRailView: View {
     @State private var nicknameGuild: DiscordGuild?
     @State private var shareTarget: DiscordServerShareTarget?
 
+    private var pinnedGuilds: [DiscordGuild] {
+        let grouped = folders.groupedGuildIDs
+        let available = session.guilds.filter { !grouped.contains($0.id) }
+        return pinnedServers.pinnedIDs.compactMap { id in
+            available.first { $0.id == id }
+        }
+    }
+
     private var ungroupedGuilds: [DiscordGuild] {
         let grouped = folders.groupedGuildIDs
         let available = session.guilds.filter { !grouped.contains($0.id) }
-        let pinned = pinnedServers.pinnedIDs.compactMap { id in
-            available.first { $0.id == id }
-        }
+        let pinned = pinnedGuilds
         let unpinned = available.filter { !pinnedServers.isPinned($0.id) }
         return pinned + unpinned
     }
@@ -371,6 +377,22 @@ private struct DiscordServerRailView: View {
                             )
                         }
 
+                        if pinnedServers.isPinned(guild.id) {
+                            Button {
+                                movePinnedServer(guild.id, by: -1)
+                            } label: {
+                                Label("Move Up", systemImage: "arrow.up")
+                            }
+                            .disabled(!canMovePinnedServer(guild.id, by: -1))
+
+                            Button {
+                                movePinnedServer(guild.id, by: 1)
+                            } label: {
+                                Label("Move Down", systemImage: "arrow.down")
+                            }
+                            .disabled(!canMovePinnedServer(guild.id, by: 1))
+                        }
+
                         Divider()
 
                         Button(role: .destructive) {
@@ -452,6 +474,14 @@ private struct DiscordServerRailView: View {
     private func isFolderSelected(_ folder: DiscordServerFolder) -> Bool {
         guard let selected = session.selectedGuildID else { return false }
         return folder.guildIDs.contains(selected)
+    }
+
+    private func movePinnedServer(_ id: String, by offset: Int) {
+        pinnedServers.move(id, within: pinnedGuilds.map(\.id), by: offset)
+    }
+
+    private func canMovePinnedServer(_ id: String, by offset: Int) -> Bool {
+        pinnedServers.canMove(id, within: pinnedGuilds.map(\.id), by: offset)
     }
 
     private func folderUnreadCount(_ folder: DiscordServerFolder) -> Int {
