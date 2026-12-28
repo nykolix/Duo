@@ -23,7 +23,7 @@ struct DiscordChatView: View {
     @State private var photoLoadID = UUID()
     @State private var isLoadingPhoto = false
     @State private var showFileImporter = false
-    @State private var pendingFile: PendingFile?
+    @State private var pendingFiles: [PendingFile] = []
     @State private var fileError: String?
     @State private var isLoadingFile = false
     @State private var hasPositionedInitially = false
@@ -166,11 +166,11 @@ struct DiscordChatView: View {
             return !trimmedDraft.isEmpty
         }
         guard slowModeRemaining == 0 else { return false }
-        return !trimmedDraft.isEmpty || !pendingPhotos.isEmpty || pendingFile != nil
+        return !trimmedDraft.isEmpty || !pendingPhotos.isEmpty || !pendingFiles.isEmpty
     }
 
     private var hasContent: Bool {
-        !trimmedDraft.isEmpty || !pendingPhotos.isEmpty || pendingFile != nil
+        !trimmedDraft.isEmpty || !pendingPhotos.isEmpty || !pendingFiles.isEmpty
     }
 
     var body: some View {
@@ -401,7 +401,7 @@ struct DiscordChatView: View {
         .fileImporter(
             isPresented: $showFileImporter,
             allowedContentTypes: [.item],
-            allowsMultipleSelection: false
+            allowsMultipleSelection: true
         ) { result in
             handleFileImport(result)
         }
@@ -1477,8 +1477,8 @@ struct DiscordChatView: View {
                     .padding(.horizontal, 12)
             }
 
-            if let pendingFile {
-                filePreviewRow(pendingFile)
+            if !pendingFiles.isEmpty {
+                filePreviewList
                     .padding(.horizontal, 12)
             }
 
@@ -1985,6 +1985,27 @@ struct DiscordChatView: View {
         }
     }
 
+    private var filePreviewList: some View {
+        Group {
+            if pendingFiles.count > 2 {
+                ScrollView {
+                    VStack(spacing: 6) {
+                        ForEach(pendingFiles) { file in
+                            filePreviewRow(file)
+                        }
+                    }
+                }
+                .frame(maxHeight: 172)
+            } else {
+                VStack(spacing: 6) {
+                    ForEach(pendingFiles) { file in
+                        filePreviewRow(file)
+                    }
+                }
+            }
+        }
+    }
+
     private func filePreviewRow(_ file: PendingFile) -> some View {
         HStack(spacing: 10) {
             Image(systemName: "doc.fill")
@@ -2010,7 +2031,7 @@ struct DiscordChatView: View {
             Spacer(minLength: 0)
 
             Button {
-                removePendingFile()
+                removePendingFile(file)
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 11, weight: .bold))
@@ -2033,9 +2054,11 @@ struct DiscordChatView: View {
         }
     }
 
-    private func removePendingFile() {
-        pendingFile = nil
-        fileError = nil
+    private func removePendingFile(_ file: PendingFile) {
+        pendingFiles.removeAll { $0.id == file.id }
+        if pendingFiles.isEmpty {
+            fileError = nil
+        }
     }
 
     private func handleFileImport(_ result: Result<[URL], Error>) {
@@ -2043,15 +2066,40 @@ struct DiscordChatView: View {
         case .failure:
             fileError = "Couldn’t load that file."
         case .success(let urls):
-            guard let url = urls.first else { return }
-            loadFile(at: url)
+            guard !urls.isEmpty else { return }
+            loadFiles(at: urls)
         }
     }
 
-    private func loadFile(at url: URL) {
+    private func loadFiles(at urls: [URL]) {
         isLoadingFile = true
         defer { isLoadingFile = false }
 
+        var loaded: [PendingFile] = []
+        var failedCount = 0
+
+        for url in urls {
+            if let file = loadFile(at: url) {
+                loaded.append(file)
+            } else {
+                failedCount += 1
+            }
+        }
+
+        if !loaded.isEmpty {
+            pendingFiles.append(contentsOf: loaded)
+        }
+
+        if failedCount > 0 {
+            fileError = urls.count == 1
+                ? "Couldn’t load that file."
+                : "Couldn’t load some files."
+        } else {
+            fileError = nil
+        }
+    }
+
+    private func loadFile(at url: URL) -> PendingFile? {
         let scoped = url.startAccessingSecurityScopedResource()
         defer {
             if scoped {
@@ -2065,19 +2113,15 @@ struct DiscordChatView: View {
 
         do {
             let data = try Data(contentsOf: url)
-            guard !data.isEmpty else {
-                fileError = "Couldn’t load that file."
-                return
-            }
-            pendingFile = PendingFile(
+            guard !data.isEmpty else { return nil }
+            return PendingFile(
                 data: data,
                 filename: filename,
                 mimeType: mimeType(for: url),
                 byteCount: data.count
             )
-            fileError = nil
         } catch {
-            fileError = "Couldn’t load that file."
+            return nil
         }
     }
 
@@ -2306,7 +2350,7 @@ struct DiscordChatView: View {
         guard slowModeRemaining == 0 else { return }
 
         let photos = pendingPhotos
-        let file = pendingFile
+        let files = pendingFiles
         var attachments = photos.map {
             DiscordPendingAttachment(
                 data: $0.data,
@@ -2314,7 +2358,7 @@ struct DiscordChatView: View {
                 mimeType: $0.mimeType
             )
         }
-        if let file {
+        for file in files {
             attachments.append(
                 DiscordPendingAttachment(
                     data: file.data,
@@ -2329,7 +2373,7 @@ struct DiscordChatView: View {
         isSending = true
         draft = ""
         pendingPhotos = []
-        pendingFile = nil
+        pendingFiles = []
         photoItems = []
         photoError = nil
         fileError = nil
@@ -2354,11 +2398,13 @@ struct DiscordChatView: View {
                 if pendingPhotos.isEmpty {
                     pendingPhotos = photos
                 }
-                if pendingFile == nil {
-                    pendingFile = file
+                if pendingFiles.isEmpty {
+                    pendingFiles = files
                 }
-                if file != nil {
-                    fileError = "Couldn’t upload that file."
+                if !files.isEmpty {
+                    fileError = files.count == 1
+                        ? "Couldn’t upload that file."
+                        : "Couldn’t upload those files."
                 }
             }
         }
