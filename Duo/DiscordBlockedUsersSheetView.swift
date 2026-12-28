@@ -10,6 +10,26 @@ struct DiscordBlockedUsersSheet: View {
     @State private var loadError: String?
     @State private var actionError: String?
     @State private var unblockingID: String?
+    @State private var query = ""
+
+    private var trimmedQuery: String {
+        query.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var filteredBlockedUsers: [DiscordUser] {
+        guard !trimmedQuery.isEmpty else { return blockedUsers }
+
+        let text = trimmedQuery
+        return blockedUsers.filter { user in
+            user.displayName.range(
+                of: text,
+                options: [.caseInsensitive, .diacriticInsensitive]
+            ) != nil || user.username.range(
+                of: text,
+                options: [.caseInsensitive, .diacriticInsensitive]
+            ) != nil
+        }
+    }
 
     var body: some View {
         NavigationStack {
@@ -53,6 +73,11 @@ struct DiscordBlockedUsersSheet: View {
                     .foregroundStyle(DiscordTheme.accent)
                 }
             }
+            .searchable(
+                text: $query,
+                placement: .navigationBarDrawer(displayMode: .always),
+                prompt: "Search blocked users"
+            )
         }
         .preferredColorScheme(DiscordTheme.preferredColorScheme)
         .presentationDetents([.medium, .large])
@@ -107,10 +132,23 @@ struct DiscordBlockedUsersSheet: View {
             }
             .padding(.horizontal, 28)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if filteredBlockedUsers.isEmpty {
+            VStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 28, weight: .semibold))
+                    .foregroundStyle(DiscordTheme.subtle)
+
+                Text("No blocked users match that search.")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(DiscordTheme.muted)
+                    .multilineTextAlignment(.center)
+            }
+            .padding(.horizontal, 28)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             ScrollView {
                 LazyVStack(spacing: 8) {
-                    ForEach(blockedUsers) { user in
+                    ForEach(filteredBlockedUsers) { user in
                         blockedUserRow(user)
                     }
                 }
