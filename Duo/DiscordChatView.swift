@@ -47,6 +47,7 @@ struct DiscordChatView: View {
     @State private var profileTarget: DiscordProfileTarget?
     @State private var reactionUsersTarget: DiscordReactionUsersTarget?
     @State private var forwardTarget: DiscordMessage?
+    @State private var shareTarget: DiscordMessageShareTarget?
     @State private var pinConfirmation: String?
     @State private var pinConfirmationToken = UUID()
     @State private var channelTopic: String?
@@ -351,6 +352,9 @@ struct DiscordChatView: View {
             DiscordForwardMessageView(session: session) { destination in
                 forward(message, to: destination)
             }
+        }
+        .sheet(item: $shareTarget) { target in
+            DiscordMessageShareSheet(items: target.items)
         }
         .sheet(item: $inviteTarget) { target in
             DiscordInviteSheetView(
@@ -1101,6 +1105,9 @@ struct DiscordChatView: View {
                                 },
                                 onForward: {
                                     forwardTarget = item.message
+                                },
+                                onShare: {
+                                    shareMessage(item.message)
                                 },
                                 onOpenLink: { url in
                                     openLink(url)
@@ -2075,6 +2082,24 @@ struct DiscordChatView: View {
         showPinConfirmation("Message link copied")
     }
 
+    /// Opens the system share sheet with the message's text and a link to it.
+    private func shareMessage(_ message: DiscordMessage) {
+        var items: [Any] = []
+
+        if !message.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            items.append(message.content)
+        }
+
+        let guildPart = conversation.guildID ?? "@me"
+        let link = "https://discord.com/channels/\(guildPart)/\(conversation.id)/\(message.id)"
+        if let url = URL(string: link) {
+            items.append(url)
+        }
+
+        guard !items.isEmpty else { return }
+        shareTarget = DiscordMessageShareTarget(items: items)
+    }
+
     private func forward(
         _ message: DiscordMessage,
         to destination: DiscordConversation
@@ -2548,6 +2573,27 @@ private enum EmojiPickerTarget: Identifiable {
     }
 }
 
+private struct DiscordMessageShareTarget: Identifiable {
+    let id = UUID()
+    let items: [Any]
+}
+
+private struct DiscordMessageShareSheet: UIViewControllerRepresentable {
+    let items: [Any]
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(
+            activityItems: items,
+            applicationActivities: nil
+        )
+    }
+
+    func updateUIViewController(
+        _ controller: UIActivityViewController,
+        context: Context
+    ) {}
+}
+
 private struct DiscordMessageLink {
     let guildID: String
     let channelID: String
@@ -2767,6 +2813,7 @@ private struct DiscordMessageRow: View {
     let onAddReaction: () -> Void
     let onCopyLink: () -> Void
     let onForward: () -> Void
+    let onShare: () -> Void
     let onOpenLink: (URL) -> Void
     let channelName: (String) -> String?
     let onOpenChannel: (String) -> Void
@@ -2984,6 +3031,12 @@ private struct DiscordMessageRow: View {
                 onCopyLink()
             } label: {
                 Label("Copy Message Link", systemImage: "link")
+            }
+
+            Button {
+                onShare()
+            } label: {
+                Label("Share Message", systemImage: "square.and.arrow.up")
             }
 
             if !message.content.isEmpty {
