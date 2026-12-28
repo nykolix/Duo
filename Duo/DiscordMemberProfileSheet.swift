@@ -32,6 +32,8 @@ struct DiscordMemberProfileSheet: View {
     @State private var selectedAvatarItem: PhotosPickerItem?
     @State private var isUpdatingAvatar = false
     @State private var avatarError: String?
+    @State private var copyNotice: String?
+    @State private var copyNoticeToken = UUID()
     @State private var confirmBlock = false
     @State private var confirmRemoveFriend = false
     @State private var updatingRelationshipAction: String?
@@ -854,6 +856,22 @@ struct DiscordMemberProfileSheet: View {
         URL(string: "https://discord.com/users/\(displayUser.id)")
     }
 
+    private func copyUserID() {
+        let userID = displayUser.id
+        guard !userID.isEmpty else { return }
+
+        UIPasteboard.general.string = userID
+        let token = UUID()
+        copyNoticeToken = token
+        copyNotice = "User ID copied"
+
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            guard copyNoticeToken == token else { return }
+            copyNotice = nil
+        }
+    }
+
     private var changeAvatarAction: some View {
         VStack(spacing: 8) {
             if isUpdatingAvatar {
@@ -970,6 +988,47 @@ struct DiscordMemberProfileSheet: View {
             .buttonStyle(.plain)
             .disabled(profileShareURL == nil)
             .accessibilityLabel("Share Profile")
+
+            Button {
+                copyUserID()
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "doc.on.doc")
+                        .font(.system(size: 14, weight: .semibold))
+
+                    Text("Copy User ID")
+                        .font(.system(size: 15, weight: .semibold))
+                }
+                .foregroundStyle(DiscordTheme.text)
+                .frame(maxWidth: .infinity)
+                .frame(height: 46)
+                .background(
+                    DiscordTheme.surface,
+                    in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                )
+                .overlay {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .stroke(DiscordTheme.divider, lineWidth: 1)
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Copy User ID")
+
+            if let copyNotice {
+                HStack(spacing: 6) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(DiscordTheme.green)
+
+                    Text(copyNotice)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(DiscordTheme.green)
+                }
+                .frame(maxWidth: .infinity)
+                .multilineTextAlignment(.center)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(copyNotice)
+            }
 
             if isOwnProfile {
                 changeAvatarAction
