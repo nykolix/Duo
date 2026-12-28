@@ -130,6 +130,7 @@ final class DiscordSession: ObservableObject {
     @Published private(set) var guildActionError: String?
     @Published private(set) var actionConfirmation: String?
     @Published private(set) var blockedUserIDs: Set<String> = []
+    @Published private(set) var friendUserIDs: Set<String> = []
 
     private var client: DiscordAPIClient?
     private var liveGateway: DiscordGatewayClient?
@@ -548,6 +549,7 @@ final class DiscordSession: ObservableObject {
         self.guildActionError = nil
         self.actionConfirmation = nil
         self.blockedUserIDs = []
+        self.friendUserIDs = []
         self.clearAllTyping()
         self.voiceStates = [:]
 
@@ -694,6 +696,7 @@ final class DiscordSession: ObservableObject {
         guildActionError = nil
         actionConfirmation = nil
         blockedUserIDs = []
+        friendUserIDs = []
         leavingGuildIDs = []
         leavingGroupIDs = []
         clearAllTyping()
@@ -1859,6 +1862,7 @@ final class DiscordSession: ObservableObject {
         guard generation == connectGeneration, self.client != nil else {
             return false
         }
+        friendUserIDs.insert(userID)
         return true
     }
 
@@ -1878,8 +1882,8 @@ final class DiscordSession: ObservableObject {
         return true
     }
 
-    /// Loads which users you have blocked from Discord.
-    func loadBlockedUsers() async {
+    /// Loads your friends and which users you have blocked from Discord.
+    func loadRelationships() async {
         guard let client else { return }
 
         let generation = connectGeneration
@@ -1891,10 +1895,19 @@ final class DiscordSession: ObservableObject {
                 .filter { $0.type == 2 }
                 .map(\.id)
         )
+        friendUserIDs = Set(
+            relationships
+                .filter { $0.type == 1 }
+                .map(\.id)
+        )
     }
 
     func isUserBlocked(_ userID: String) -> Bool {
         blockedUserIDs.contains(userID)
+    }
+
+    func isUserFriend(_ userID: String) -> Bool {
+        friendUserIDs.contains(userID)
     }
 
     /// Blocks a user through Discord, updating the state right away and
@@ -1903,7 +1916,9 @@ final class DiscordSession: ObservableObject {
         guard let client, !userID.isEmpty else { return false }
 
         let wasBlocked = blockedUserIDs.contains(userID)
+        let wasFriend = friendUserIDs.contains(userID)
         blockedUserIDs.insert(userID)
+        friendUserIDs.remove(userID)
 
         let generation = connectGeneration
         do {
@@ -1916,6 +1931,9 @@ final class DiscordSession: ObservableObject {
                 blockedUserIDs.insert(userID)
             } else {
                 blockedUserIDs.remove(userID)
+            }
+            if wasFriend {
+                friendUserIDs.insert(userID)
             }
             return false
         }
@@ -1939,6 +1957,29 @@ final class DiscordSession: ObservableObject {
             }
             if wasBlocked {
                 blockedUserIDs.insert(userID)
+            }
+            return false
+        }
+        return true
+    }
+
+    /// Removes a friend through Discord, updating the state right away and
+    /// restoring it when Discord refuses the request.
+    func removeFriend(_ userID: String) async -> Bool {
+        guard let client, !userID.isEmpty else { return false }
+
+        let wasFriend = friendUserIDs.contains(userID)
+        friendUserIDs.remove(userID)
+
+        let generation = connectGeneration
+        do {
+            try await client.removeRelationship(userID: userID)
+        } catch {
+            guard generation == connectGeneration, self.client != nil else {
+                return false
+            }
+            if wasFriend {
+                friendUserIDs.insert(userID)
             }
             return false
         }
@@ -2569,15 +2610,23 @@ final class DiscordSession: ObservableObject {
         }
 
         var blocked = Set<String>()
+        var friends = Set<String>()
         for entry in entries {
-            guard let type = entry["type"] as? Int, type == 2 else { continue }
-            if let userID = entry["id"] as? String, !userID.isEmpty {
+            guard let type = entry["type"] as? Int else { continue }
+            guard type == 1 || type == 2 else { continue }
+
+            let userID = (entry["id"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+                ?? (entry["user_id"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            guard let userID else { continue }
+
+            if type == 2 {
                 blocked.insert(userID)
-            } else if let userID = entry["user_id"] as? String, !userID.isEmpty {
-                blocked.insert(userID)
+            } else {
+                friends.insert(userID)
             }
         }
         blockedUserIDs = blocked
+        friendUserIDs = friends
     }
 
     private func applyPresenceStatus(_ resolved: DiscordPresenceStatus) {

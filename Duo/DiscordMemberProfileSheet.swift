@@ -26,8 +26,9 @@ struct DiscordMemberProfileSheet: View {
     @State private var rolesUnavailable = false
     @State private var showsAvatarViewer = false
     @State private var confirmBlock = false
-    @State private var isUpdatingBlock = false
-    @State private var blockError: String?
+    @State private var confirmRemoveFriend = false
+    @State private var updatingRelationshipAction: String?
+    @State private var actionError: String?
     @State private var note = ""
     @State private var savedNote = ""
     @State private var isLoadingNote = true
@@ -93,6 +94,10 @@ struct DiscordMemberProfileSheet: View {
 
     private var isBlocked: Bool {
         session.isUserBlocked(displayUser.id)
+    }
+
+    private var isFriend: Bool {
+        session.isUserFriend(displayUser.id)
     }
 
     private var trimmedNote: String {
@@ -282,8 +287,21 @@ struct DiscordMemberProfileSheet: View {
         } message: {
             Text("You won’t see each other’s messages or be able to message each other.")
         }
+        .confirmationDialog(
+            "Remove \(displayName)?",
+            isPresented: $confirmRemoveFriend,
+            titleVisibility: .visible
+        ) {
+            Button("Remove Friend", role: .destructive) {
+                removeFriend()
+            }
+
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("They’ll be removed from your friends list.")
+        }
         .task {
-            await session.loadBlockedUsers()
+            await session.loadRelationships()
         }
         .task {
             await loadNote()
@@ -723,52 +741,34 @@ struct DiscordMemberProfileSheet: View {
 
     private var blockAction: some View {
         VStack(spacing: 10) {
-            Button {
+            if isFriend {
+                relationshipButton(
+                    title: "Remove Friend",
+                    systemImage: "person.fill.xmark",
+                    tint: DiscordTheme.danger,
+                    isDestructive: true
+                ) {
+                    confirmRemoveFriend = true
+                }
+            }
+
+            relationshipButton(
+                title: isBlocked ? "Unblock User" : "Block User",
+                systemImage: isBlocked
+                    ? "person.crop.circle.badge.checkmark"
+                    : "nosign",
+                tint: isBlocked ? DiscordTheme.text : DiscordTheme.danger,
+                isDestructive: !isBlocked
+            ) {
                 if isBlocked {
                     unblock()
                 } else {
                     confirmBlock = true
                 }
-            } label: {
-                HStack(spacing: 8) {
-                    if isUpdatingBlock {
-                        ProgressView()
-                            .tint(isBlocked ? DiscordTheme.text : DiscordTheme.danger)
-                    } else {
-                        Image(
-                            systemName: isBlocked
-                                ? "person.crop.circle.badge.checkmark"
-                                : "nosign"
-                        )
-                        .font(.system(size: 14, weight: .semibold))
-                    }
-
-                    Text(isBlocked ? "Unblock User" : "Block User")
-                        .font(.system(size: 15, weight: .semibold))
-                }
-                .foregroundStyle(isBlocked ? DiscordTheme.text : DiscordTheme.danger)
-                .frame(maxWidth: .infinity)
-                .frame(height: 46)
-                .background(
-                    DiscordTheme.surface,
-                    in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-                )
-                .overlay {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .stroke(
-                            isBlocked
-                                ? DiscordTheme.divider
-                                : DiscordTheme.danger.opacity(0.4),
-                            lineWidth: 1
-                        )
-                }
             }
-            .buttonStyle(.plain)
-            .disabled(isUpdatingBlock)
-            .accessibilityLabel(isBlocked ? "Unblock User" : "Block User")
 
-            if let blockError {
-                Text(blockError)
+            if let actionError {
+                Text(actionError)
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(DiscordTheme.danger)
                     .multilineTextAlignment(.center)
@@ -777,34 +777,94 @@ struct DiscordMemberProfileSheet: View {
         }
     }
 
-    private func block() {
-        guard !isUpdatingBlock else { return }
+    private func relationshipButton(
+        title: String,
+        systemImage: String,
+        tint: Color,
+        isDestructive: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        let isBusy = updatingRelationshipAction == title
 
-        isUpdatingBlock = true
-        blockError = nil
+        return Button(action: action) {
+            HStack(spacing: 8) {
+                if isBusy {
+                    ProgressView()
+                        .tint(tint)
+                } else {
+                    Image(systemName: systemImage)
+                        .font(.system(size: 14, weight: .semibold))
+                }
+
+                Text(title)
+                    .font(.system(size: 15, weight: .semibold))
+            }
+            .foregroundStyle(tint)
+            .frame(maxWidth: .infinity)
+            .frame(height: 46)
+            .background(
+                DiscordTheme.surface,
+                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(
+                        isDestructive
+                            ? DiscordTheme.danger.opacity(0.4)
+                            : DiscordTheme.divider,
+                        lineWidth: 1
+                    )
+            }
+        }
+        .buttonStyle(.plain)
+        .disabled(updatingRelationshipAction != nil)
+        .accessibilityLabel(title)
+    }
+
+    private func block() {
+        guard updatingRelationshipAction == nil else { return }
+
+        updatingRelationshipAction = "Block User"
+        actionError = nil
 
         let userID = displayUser.id
         Task { @MainActor in
             let succeeded = await session.blockUser(userID)
-            isUpdatingBlock = false
+            updatingRelationshipAction = nil
             if !succeeded {
-                blockError = "Couldn’t block that user."
+                actionError = "Couldn’t block that user."
             }
         }
     }
 
     private func unblock() {
-        guard !isUpdatingBlock else { return }
+        guard updatingRelationshipAction == nil else { return }
 
-        isUpdatingBlock = true
-        blockError = nil
+        updatingRelationshipAction = "Unblock User"
+        actionError = nil
 
         let userID = displayUser.id
         Task { @MainActor in
             let succeeded = await session.unblockUser(userID)
-            isUpdatingBlock = false
+            updatingRelationshipAction = nil
             if !succeeded {
-                blockError = "Couldn’t unblock that user."
+                actionError = "Couldn’t unblock that user."
+            }
+        }
+    }
+
+    private func removeFriend() {
+        guard updatingRelationshipAction == nil else { return }
+
+        updatingRelationshipAction = "Remove Friend"
+        actionError = nil
+
+        let userID = displayUser.id
+        Task { @MainActor in
+            let succeeded = await session.removeFriend(userID)
+            updatingRelationshipAction = nil
+            if !succeeded {
+                actionError = "Couldn’t remove that friend."
             }
         }
     }
