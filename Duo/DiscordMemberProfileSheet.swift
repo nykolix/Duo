@@ -25,6 +25,9 @@ struct DiscordMemberProfileSheet: View {
     @State private var detailsUnavailable = false
     @State private var rolesUnavailable = false
     @State private var showsAvatarViewer = false
+    @State private var confirmBlock = false
+    @State private var isUpdatingBlock = false
+    @State private var blockError: String?
 
     init(
         session: DiscordSession,
@@ -81,6 +84,10 @@ struct DiscordMemberProfileSheet: View {
 
     private var presence: DiscordUserPresence? {
         session.presence(for: displayUser.id)
+    }
+
+    private var isBlocked: Bool {
+        session.isUserBlocked(displayUser.id)
     }
 
     private var badges: [DiscordProfileBadge] {
@@ -216,6 +223,8 @@ struct DiscordMemberProfileSheet: View {
                                 mutualFriendsCard(profile)
                             }
                         }
+
+                        blockAction
                     }
                     .padding(20)
                 }
@@ -244,6 +253,22 @@ struct DiscordMemberProfileSheet: View {
                 user: displayUser,
                 name: displayName
             )
+        }
+        .confirmationDialog(
+            "Block \(displayName)?",
+            isPresented: $confirmBlock,
+            titleVisibility: .visible
+        ) {
+            Button("Block", role: .destructive) {
+                block()
+            }
+
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("You won’t see each other’s messages or be able to message each other.")
+        }
+        .task {
+            await session.loadBlockedUsers()
         }
         .task {
             if let guildID {
@@ -517,6 +542,94 @@ struct DiscordMemberProfileSheet: View {
             profile = try await session.userProfile(userID: user.id)
         } catch {
             profile = nil
+        }
+    }
+
+    private var blockAction: some View {
+        VStack(spacing: 10) {
+            Button {
+                if isBlocked {
+                    unblock()
+                } else {
+                    confirmBlock = true
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    if isUpdatingBlock {
+                        ProgressView()
+                            .tint(isBlocked ? DiscordTheme.text : DiscordTheme.danger)
+                    } else {
+                        Image(
+                            systemName: isBlocked
+                                ? "person.crop.circle.badge.checkmark"
+                                : "nosign"
+                        )
+                        .font(.system(size: 14, weight: .semibold))
+                    }
+
+                    Text(isBlocked ? "Unblock User" : "Block User")
+                        .font(.system(size: 15, weight: .semibold))
+                }
+                .foregroundStyle(isBlocked ? DiscordTheme.text : DiscordTheme.danger)
+                .frame(maxWidth: .infinity)
+                .frame(height: 46)
+                .background(
+                    DiscordTheme.surface,
+                    in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                )
+                .overlay {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .stroke(
+                            isBlocked
+                                ? DiscordTheme.divider
+                                : DiscordTheme.danger.opacity(0.4),
+                            lineWidth: 1
+                        )
+                }
+            }
+            .buttonStyle(.plain)
+            .disabled(isUpdatingBlock)
+            .accessibilityLabel(isBlocked ? "Unblock User" : "Block User")
+
+            if let blockError {
+                Text(blockError)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(DiscordTheme.danger)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+            }
+        }
+    }
+
+    private func block() {
+        guard !isUpdatingBlock else { return }
+
+        isUpdatingBlock = true
+        blockError = nil
+
+        let userID = displayUser.id
+        Task { @MainActor in
+            let succeeded = await session.blockUser(userID)
+            isUpdatingBlock = false
+            if !succeeded {
+                blockError = "Couldn’t block that user."
+            }
+        }
+    }
+
+    private func unblock() {
+        guard !isUpdatingBlock else { return }
+
+        isUpdatingBlock = true
+        blockError = nil
+
+        let userID = displayUser.id
+        Task { @MainActor in
+            let succeeded = await session.unblockUser(userID)
+            isUpdatingBlock = false
+            if !succeeded {
+                blockError = "Couldn’t unblock that user."
+            }
         }
     }
 

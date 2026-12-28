@@ -587,6 +587,21 @@ final class DiscordAPIClient: @unchecked Sendable {
         )
     }
 
+    func blockUser(userID: String) async throws {
+        try await requestEmpty(
+            "users/@me/relationships/\(userID)",
+            method: "PUT",
+            body: ["type": 2]
+        )
+    }
+
+    func unblockUser(userID: String) async throws {
+        try await requestEmpty(
+            "users/@me/relationships/\(userID)",
+            method: "DELETE"
+        )
+    }
+
     func createDM(recipientID: String) async throws -> DiscordDMChannel {
         try await request(
             "users/@me/channels",

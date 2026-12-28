@@ -122,6 +122,7 @@ final class DiscordSession: ObservableObject {
     @Published var channelError: String?
     @Published private(set) var readActionError: String?
     @Published private(set) var guildActionError: String?
+    @Published private(set) var blockedUserIDs: Set<String> = []
 
     private var client: DiscordAPIClient?
     private var liveGateway: DiscordGatewayClient?
@@ -536,6 +537,7 @@ final class DiscordSession: ObservableObject {
         self.presences = [:]
         self.readActionError = nil
         self.guildActionError = nil
+        self.blockedUserIDs = []
         self.clearAllTyping()
         self.voiceStates = [:]
 
@@ -680,6 +682,7 @@ final class DiscordSession: ObservableObject {
         presences = [:]
         readActionError = nil
         guildActionError = nil
+        blockedUserIDs = []
         leavingGuildIDs = []
         clearAllTyping()
         voiceStates = [:]
@@ -1670,6 +1673,73 @@ final class DiscordSession: ObservableObject {
         try await client.sendFriendRequest(username: trimmed)
     }
 
+    /// Loads which users you have blocked from Discord.
+    func loadBlockedUsers() async {
+        guard let client else { return }
+
+        let generation = connectGeneration
+        guard let relationships = try? await client.relationships() else { return }
+        guard generation == connectGeneration, self.client != nil else { return }
+
+        blockedUserIDs = Set(
+            relationships
+                .filter { $0.type == 2 }
+                .map(\.id)
+        )
+    }
+
+    func isUserBlocked(_ userID: String) -> Bool {
+        blockedUserIDs.contains(userID)
+    }
+
+    /// Blocks a user through Discord, updating the state right away and
+    /// restoring it when Discord refuses the request.
+    func blockUser(_ userID: String) async -> Bool {
+        guard let client, !userID.isEmpty else { return false }
+
+        let wasBlocked = blockedUserIDs.contains(userID)
+        blockedUserIDs.insert(userID)
+
+        let generation = connectGeneration
+        do {
+            try await client.blockUser(userID: userID)
+        } catch {
+            guard generation == connectGeneration, self.client != nil else {
+                return false
+            }
+            if wasBlocked {
+                blockedUserIDs.insert(userID)
+            } else {
+                blockedUserIDs.remove(userID)
+            }
+            return false
+        }
+        return true
+    }
+
+    /// Unblocks a user through Discord, updating the state right away and
+    /// restoring it when Discord refuses the request.
+    func unblockUser(_ userID: String) async -> Bool {
+        guard let client, !userID.isEmpty else { return false }
+
+        let wasBlocked = blockedUserIDs.contains(userID)
+        blockedUserIDs.remove(userID)
+
+        let generation = connectGeneration
+        do {
+            try await client.unblockUser(userID: userID)
+        } catch {
+            guard generation == connectGeneration, self.client != nil else {
+                return false
+            }
+            if wasBlocked {
+                blockedUserIDs.insert(userID)
+            }
+            return false
+        }
+        return true
+    }
+
     func createInvite(channelID: String) async throws -> String {
         guard let client else {
             throw DiscordSessionError.notConnected
@@ -2199,6 +2269,7 @@ final class DiscordSession: ObservableObject {
     }
 
     private func handleGatewayReady(_ ready: [String: Any]) {
+        applyRelationships(fromReady: ready)
         scanDiscordPresence(in: ready, ownUserID: user?.id)
         scanPresences(in: ready)
         seedVoiceStates(fromReady: ready)
@@ -2221,6 +2292,23 @@ final class DiscordSession: ObservableObject {
            status.lowercased() != "unknown" {
             applyPresenceStatus(DiscordPresenceStatus(settingsValue: status))
         }
+    }
+
+    private func applyRelationships(fromReady ready: [String: Any]) {
+        guard let entries = ready["relationships"] as? [[String: Any]] else {
+            return
+        }
+
+        var blocked = Set<String>()
+        for entry in entries {
+            guard let type = entry["type"] as? Int, type == 2 else { continue }
+            if let userID = entry["id"] as? String, !userID.isEmpty {
+                blocked.insert(userID)
+            } else if let userID = entry["user_id"] as? String, !userID.isEmpty {
+                blocked.insert(userID)
+            }
+        }
+        blockedUserIDs = blocked
     }
 
     private func applyPresenceStatus(_ resolved: DiscordPresenceStatus) {
