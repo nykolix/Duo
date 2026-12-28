@@ -2734,7 +2734,7 @@ final class DiscordSession: ObservableObject {
             DiscordSpotifyPresence.shared.start(gateway: liveGateway)
             DiscordRobloxPresence.shared.start()
             DiscordRobloxPresence.shared.resendActivity()
-            DiscordInstagramPresence.shared.reapplyActivityIfNeeded()
+            DiscordAppPresence.shared.reapplyActivityIfNeeded()
             return
         }
 
@@ -2801,7 +2801,7 @@ final class DiscordSession: ObservableObject {
         DiscordSpotifyPresence.shared.start(gateway: gateway)
         DiscordRobloxPresence.shared.start()
         DiscordRobloxPresence.shared.resendActivity()
-        DiscordInstagramPresence.shared.reapplyActivityIfNeeded()
+        DiscordAppPresence.shared.reapplyActivityIfNeeded()
         gateway.start()
     }
 
@@ -3487,7 +3487,7 @@ final class DiscordSession: ObservableObject {
         DiscordGraceAudio.shared.ensurePlaying()
 
         let presenceActive = DiscordRobloxPresence.shared.isActive ||
-            DiscordInstagramPresence.shared.isActive
+            DiscordAppPresence.shared.isActive
         if presenceActive != robloxWasActive {
             robloxWasActive = presenceActive
             if !presenceActive {
@@ -3503,9 +3503,9 @@ final class DiscordSession: ObservableObject {
         let remaining = Int(ceil((graceDeadline ?? Date()).timeIntervalSinceNow))
         if remaining <= 0 {
             if DiscordRobloxPresence.shared.isActive ||
-                DiscordInstagramPresence.shared.isActive {
-                // Keep the Gateway online while Roblox or Instagram is open,
-                // rolling the countdown forward instead of ending the freeze.
+                DiscordAppPresence.shared.isActive {
+                // Keep the Gateway online while Roblox or a selected app is
+                // open, rolling the countdown forward instead of ending the freeze.
                 robloxWasActive = true
                 extendGrace(to: Date().addingTimeInterval(60 * 60))
                 return
@@ -3729,7 +3729,7 @@ final class DiscordSession: ObservableObject {
     /// background.
     func wakeForBackgroundRefresh() async {
         guard DiscordRobloxPresence.shared.isConfigured ||
-            DiscordInstagramPresence.shared.isActive else {
+            DiscordAppPresence.shared.isActive else {
             return
         }
         if UIApplication.shared.applicationState == .active { return }
@@ -3749,7 +3749,7 @@ final class DiscordSession: ObservableObject {
         beginRobloxWakeTask()
 
         if hasFinishedGraceForCurrentAway {
-            if DiscordInstagramPresence.shared.isActive {
+            if DiscordAppPresence.shared.isActive {
                 startGatewayForRoblox()
             } else {
                 beginRobloxWatch()

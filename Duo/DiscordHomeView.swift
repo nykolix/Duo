@@ -3299,7 +3299,7 @@ private struct DiscordNewMessageSheet: View {
 private struct DiscordAccountSheet: View {
     @ObservedObject var session: DiscordSession
     @ObservedObject private var spotify = SpotifyAuthManager.shared
-    @ObservedObject private var instagram = DiscordInstagramPresence.shared
+    @ObservedObject private var appPresence = DiscordAppPresence.shared
     @ObservedObject private var theme = DiscordThemeManager.shared
     @ObservedObject private var savedAccounts = DiscordSavedAccountsStore.shared
     let user: DiscordUser
@@ -3336,6 +3336,32 @@ private struct DiscordAccountSheet: View {
 
     private var selectedAutoLock: DiscordAutoLockDelay {
         DiscordAutoLockDelay(rawValue: autoLockMinutes) ?? .immediately
+    }
+
+    private func appPresencePill(_ title: String) -> some View {
+        HStack(spacing: 4) {
+            Text(title)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(DiscordTheme.accent)
+                .lineLimit(1)
+
+            Image(systemName: "chevron.up.chevron.down")
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(DiscordTheme.subtle)
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 32)
+        .background(
+            DiscordTheme.selected,
+            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+        )
+    }
+
+    private var appPresenceHint: String {
+        if let app = appPresence.app, let activity = appPresence.activity {
+            return "Showing \(activity.title) on Discord. Open \(app.name) to launch it, or pick Off when you leave."
+        }
+        return "Choose an app and what you are doing to launch its RPC when you open it."
     }
 
     private var orderedSavedAccounts: [DiscordSavedAccount] {
@@ -4038,7 +4064,7 @@ private struct DiscordAccountSheet: View {
                     }
 
                     HStack(spacing: 12) {
-                        Image(systemName: "camera.fill")
+                        Image(systemName: appPresence.app?.systemImage ?? "square.stack.3d.up.fill")
                             .font(.system(size: 16, weight: .semibold))
                             .foregroundStyle(DiscordTheme.accent)
                             .frame(width: 36, height: 36)
@@ -4048,58 +4074,87 @@ private struct DiscordAccountSheet: View {
                             )
 
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("Instagram presence")
+                            Text("App presence")
                                 .font(.system(size: 15, weight: .semibold))
                                 .foregroundStyle(DiscordTheme.text)
 
-                            Menu {
-                                Button {
-                                    instagram.set(nil)
-                                } label: {
-                                    if instagram.activity == nil {
-                                        Label("Off", systemImage: "checkmark")
-                                    } else {
-                                        Text("Off")
-                                    }
-                                }
-                                ForEach(DiscordInstagramActivity.allCases) { option in
+                            HStack(spacing: 8) {
+                                Menu {
                                     Button {
-                                        instagram.set(option)
+                                        appPresence.clear()
                                     } label: {
-                                        if instagram.activity == option {
-                                            Label(option.title, systemImage: "checkmark")
+                                        if appPresence.app == nil {
+                                            Label("Off", systemImage: "checkmark")
                                         } else {
-                                            Text(option.title)
+                                            Text("Off")
                                         }
                                     }
-                                }
-                            } label: {
-                                HStack(spacing: 4) {
-                                    Text(instagram.activity?.title ?? "Off")
-                                        .font(.system(size: 14, weight: .semibold))
-                                        .foregroundStyle(DiscordTheme.accent)
 
-                                    Image(systemName: "chevron.up.chevron.down")
-                                        .font(.system(size: 10, weight: .bold))
-                                        .foregroundStyle(DiscordTheme.subtle)
+                                    ForEach(DiscordAppPresenceCatalog.apps) { app in
+                                        Button {
+                                            appPresence.select(app: app)
+                                        } label: {
+                                            if appPresence.app?.id == app.id {
+                                                Label(app.name, systemImage: "checkmark")
+                                            } else {
+                                                Text(app.name)
+                                            }
+                                        }
+                                    }
+                                } label: {
+                                    appPresencePill(appPresence.app?.name ?? "Off")
                                 }
-                                .padding(.horizontal, 10)
-                                .frame(height: 32)
-                                .background(
-                                    DiscordTheme.selected,
-                                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                )
+                                .accessibilityLabel("App presence app")
+
+                                if let app = appPresence.app {
+                                    Menu {
+                                        ForEach(app.activities) { option in
+                                            Button {
+                                                appPresence.select(activity: option)
+                                            } label: {
+                                                if appPresence.activity?.id == option.id {
+                                                    Label(option.title, systemImage: "checkmark")
+                                                } else {
+                                                    Text(option.title)
+                                                }
+                                            }
+                                        }
+                                    } label: {
+                                        appPresencePill(
+                                            appPresence.activity?.title ?? "Activity"
+                                        )
+                                    }
+                                    .accessibilityLabel("App presence activity")
+                                }
                             }
-                            .accessibilityLabel("Instagram presence activity")
 
-                            Text(
-                                instagram.activity == nil
-                                    ? "Choose an activity to show on Discord."
-                                    : "Showing on Discord. Pick Off when you leave Instagram."
-                            )
-                            .font(.system(size: 11))
-                            .foregroundStyle(DiscordTheme.muted)
-                            .fixedSize(horizontal: false, vertical: true)
+                            if let app = appPresence.app {
+                                Button {
+                                    appPresence.openSelectedApp()
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        Image(systemName: app.systemImage)
+                                            .font(.system(size: 12, weight: .semibold))
+
+                                        Text("Open \(app.name)")
+                                            .font(.system(size: 13, weight: .semibold))
+                                    }
+                                    .foregroundStyle(DiscordTheme.accent)
+                                    .padding(.horizontal, 10)
+                                    .frame(height: 32)
+                                    .background(
+                                        DiscordTheme.selected,
+                                        in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Open \(app.name) and launch its RPC")
+                            }
+
+                            Text(appPresenceHint)
+                                .font(.system(size: 11))
+                                .foregroundStyle(DiscordTheme.muted)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                     .padding(.horizontal, 14)
@@ -4600,13 +4655,11 @@ private struct DiscordProfileActivityCard: View {
         activity.name.lowercased() == "spotify"
     }
 
-    private var isInstagram: Bool {
-        activity.name.lowercased() == "instagram"
-    }
-
     private var iconName: String {
         if isSpotify { return "waveform" }
-        if isInstagram { return "camera.fill" }
+        if let app = DiscordAppPresenceCatalog.app(named: activity.name) {
+            return app.systemImage
+        }
         return "gamecontroller.fill"
     }
 

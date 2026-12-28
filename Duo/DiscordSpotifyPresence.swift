@@ -398,13 +398,13 @@ final class DiscordSpotifyPresence {
         setOverrideActivity(source: "roblox", payload: payload, displayed: displayed)
     }
 
-    /// Replaces the Spotify activity with an Instagram activity, or removes the
-    /// override and resumes Spotify when `payload` is nil.
-    func setInstagramActivity(
+    /// Replaces the Spotify activity with a selected app's activity, or removes
+    /// the override and resumes Spotify when `payload` is nil.
+    func setAppActivity(
         payload: [String: Any]?,
         displayed: DiscordPresenceActivity?
     ) {
-        setOverrideActivity(source: "instagram", payload: payload, displayed: displayed)
+        setOverrideActivity(source: "app", payload: payload, displayed: displayed)
     }
 
     private func setOverrideActivity(
