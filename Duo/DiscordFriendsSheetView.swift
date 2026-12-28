@@ -11,6 +11,8 @@ struct DiscordFriendsSheet: View {
     @State private var loadError: String?
     @State private var openError: String?
     @State private var openingID: String?
+    @State private var selectedFriend: DiscordUser?
+    @State private var pendingConversation: DiscordConversation?
 
     private var trimmedQuery: String {
         query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -94,6 +96,25 @@ struct DiscordFriendsSheet: View {
         .preferredColorScheme(DiscordTheme.preferredColorScheme)
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
+        .sheet(
+            item: $selectedFriend,
+            onDismiss: {
+                guard let conversation = pendingConversation else { return }
+                pendingConversation = nil
+                onOpen(conversation)
+                dismiss()
+            }
+        ) { friend in
+            DiscordMemberProfileSheet(
+                session: session,
+                guildID: nil,
+                user: friend,
+                onOpenConversation: { conversation in
+                    pendingConversation = conversation
+                    selectedFriend = nil
+                }
+            )
+        }
         .task {
             await load()
         }
@@ -197,55 +218,73 @@ struct DiscordFriendsSheet: View {
         let presence = session.presence(for: friend.id)
         let status = presence?.status ?? .offline
 
-        return Button {
-            open(friend)
-        } label: {
-            HStack(spacing: 10) {
-                DiscordAvatar(
-                    url: friend.avatarURL,
-                    name: friend.displayName,
-                    size: 40,
-                    status: status
-                )
+        return HStack(spacing: 4) {
+            Button {
+                open(friend)
+            } label: {
+                HStack(spacing: 10) {
+                    DiscordAvatar(
+                        url: friend.avatarURL,
+                        name: friend.displayName,
+                        size: 40,
+                        status: status
+                    )
 
-                VStack(alignment: .leading, spacing: 1) {
-                    HStack(spacing: 6) {
-                        Text(friend.displayName)
-                            .font(.system(size: 16, weight: .medium))
-                            .foregroundStyle(DiscordTheme.text)
+                    VStack(alignment: .leading, spacing: 1) {
+                        HStack(spacing: 6) {
+                            Text(friend.displayName)
+                                .font(.system(size: 16, weight: .medium))
+                                .foregroundStyle(DiscordTheme.text)
+                                .lineLimit(1)
+
+                            if let tag = friend.primaryGuild?.displayTag {
+                                DiscordTagBadge(tag: tag)
+                            }
+                        }
+
+                        Text("@\(friend.username)")
+                            .font(.system(size: 13))
+                            .foregroundStyle(DiscordTheme.muted)
                             .lineLimit(1)
 
-                        if let tag = friend.primaryGuild?.displayTag {
-                            DiscordTagBadge(tag: tag)
+                        if let statusText = presence?.statusText, !statusText.isEmpty {
+                            Text(statusText)
+                                .font(.system(size: 12))
+                                .foregroundStyle(DiscordTheme.muted)
+                                .lineLimit(1)
                         }
                     }
 
-                    Text("@\(friend.username)")
-                        .font(.system(size: 13))
-                        .foregroundStyle(DiscordTheme.muted)
-                        .lineLimit(1)
+                    Spacer(minLength: 0)
 
-                    if let statusText = presence?.statusText, !statusText.isEmpty {
-                        Text(statusText)
-                            .font(.system(size: 12))
-                            .foregroundStyle(DiscordTheme.muted)
-                            .lineLimit(1)
+                    if openingID == friend.id {
+                        ProgressView()
+                            .tint(DiscordTheme.accent)
                     }
                 }
-
-                Spacer(minLength: 0)
-
-                if openingID == friend.id {
-                    ProgressView()
-                        .tint(DiscordTheme.accent)
-                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 7)
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 7)
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .disabled(openingID != nil)
+
+            Button {
+                showProfile(friend)
+            } label: {
+                Image(systemName: "person.crop.circle")
+                    .font(.system(size: 19, weight: .regular))
+                    .foregroundStyle(DiscordTheme.muted)
+                    .frame(width: 38, height: 40)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Profile, \(friend.displayName)")
         }
-        .buttonStyle(.plain)
-        .disabled(openingID != nil)
+    }
+
+    private func showProfile(_ friend: DiscordUser) {
+        selectedFriend = friend
     }
 
     private func status(for friend: DiscordUser) -> DiscordPresenceStatus {
