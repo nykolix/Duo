@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct DiscordRootView: View {
-    @StateObject private var session = DiscordSession()
+    @StateObject private var session = DiscordSession.shared
     @StateObject private var appLock = DiscordAppLockController()
     @ObservedObject private var theme = DiscordThemeManager.shared
     @Environment(\.scenePhase) private var scenePhase

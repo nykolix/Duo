@@ -3409,6 +3409,11 @@ private struct DiscordAccountSheet: View {
                                 }
 
                             DiscordRobloxPresenceStatusText()
+
+                            Text("If Uno was closed, a Shortcuts automation (App → Roblox → Is Opened → Wake Uno) wakes it in the background.")
+                                .font(.system(size: 11))
+                                .foregroundStyle(DiscordTheme.muted)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                     .padding(.horizontal, 14)

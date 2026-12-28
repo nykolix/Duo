@@ -111,8 +111,10 @@ enum DiscordBackgroundRefresh {
     static func handle(_ task: BGAppRefreshTask) {
         scheduleNext()
 
-        let work = Task {
-            await DiscordUnreadChecker.run()
+        let work = Task { () -> Bool in
+            await DiscordWakeBridge.wakeForBackgroundRefresh()
+            let success = await DiscordUnreadChecker.run()
+            return success && !Task.isCancelled
         }
 
         task.expirationHandler = {

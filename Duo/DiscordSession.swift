@@ -107,6 +107,8 @@ enum DiscordSessionError: LocalizedError {
 
 @MainActor
 final class DiscordSession: ObservableObject {
+    static let shared = DiscordSession()
+
     @Published private(set) var user: DiscordUser?
     @Published private(set) var guilds: [DiscordGuild] = []
     @Published private(set) var dmConversations: [DiscordConversation] = []
@@ -436,6 +438,9 @@ final class DiscordSession: ObservableObject {
                 platformIndicator: platformIndicator,
                 webLoginProperties: DiscordClientProperties.webLoginProperties
             )
+        } else if !connected {
+            // Let a later launch or background wake try restoring again.
+            hasRestored = false
         }
     }
 
@@ -2383,6 +2388,7 @@ final class DiscordSession: ObservableObject {
         guard let client else { return }
 
         installTerminationObserverIfNeeded()
+        DiscordRobloxPresence.shared.setPollingInterval(isApplicationActive ? 30 : 5)
 
         if let userID = user?.id {
             DiscordSpotifyPresence.shared.configure(userID: userID)
@@ -3328,6 +3334,43 @@ final class DiscordSession: ObservableObject {
 
         UIApplication.shared.endBackgroundTask(robloxWakeBackgroundTaskID)
         robloxWakeBackgroundTaskID = .invalid
+    }
+
+    /// Wakes the background watch and Discord connection when iOS runs a
+    /// background refresh or a Shortcuts automation while Uno is in the
+    /// background.
+    func wakeForBackgroundRefresh() async {
+        guard DiscordRobloxPresence.shared.isConfigured else { return }
+        if UIApplication.shared.applicationState == .active { return }
+
+        isApplicationActive = false
+
+        if user == nil || client == nil, !hasRestored {
+            await restoreIfNeeded()
+        }
+        guard user != nil, client != nil else { return }
+
+        installBackgroundHandlers()
+        DiscordGraceAudio.shared.ensurePlaying()
+        DiscordRobloxPresence.shared.start()
+        DiscordRobloxPresence.shared.setPollingInterval(5)
+        DiscordRobloxPresence.shared.refreshNow()
+        beginRobloxWakeTask()
+
+        if hasFinishedGraceForCurrentAway {
+            beginRobloxWatch()
+        } else {
+            startLiveGatewayIfNeeded()
+            if isInGracePeriod {
+                beginRobloxWatch()
+            } else {
+                beginOfflineGracePeriod()
+            }
+        }
+
+        if DiscordRobloxPresence.shared.isActive {
+            handleRobloxActiveWhileAway()
+        }
     }
 
     private func endGraceBackgroundTask() {
@@ -4336,5 +4379,19 @@ final class DiscordSession: ObservableObject {
 
     func messageError(for channelID: String) -> String? {
         messageErrors[channelID]
+    }
+}
+
+@MainActor
+enum DiscordWakeBridge {
+    static func wakeForBackgroundRefresh() async {
+        await DiscordSession.shared.wakeForBackgroundRefresh()
+    }
+
+    static func wakeFromShortcut() async {
+        await DiscordSession.shared.wakeForBackgroundRefresh()
+        // Keep the process alive briefly so the Gateway can connect and send
+        // the Roblox activity before the intent finishes.
+        try? await Task.sleep(nanoseconds: 3_000_000_000)
     }
 }
