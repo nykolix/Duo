@@ -673,6 +673,17 @@ final class DiscordAPIClient: @unchecked Sendable {
         )
     }
 
+    func groupDMChannel(channelID: String) async throws -> DiscordDMChannel {
+        try await request("channels/\(channelID)")
+    }
+
+    func addGroupDMRecipient(channelID: String, userID: String) async throws {
+        try await requestEmpty(
+            "channels/\(channelID)/recipients/\(userID)",
+            method: "PUT"
+        )
+    }
+
     func userNote(userID: String) async throws -> DiscordUserNote {
         try await request("users/@me/notes/\(userID)")
     }

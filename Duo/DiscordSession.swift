@@ -1658,6 +1658,86 @@ final class DiscordSession: ObservableObject {
         return updated
     }
 
+    /// Loads a group DM's current recipients from Discord.
+    func loadGroupDM(
+        _ conversation: DiscordConversation
+    ) async throws -> (
+        conversation: DiscordConversation,
+        recipientIDs: Set<String>
+    ) {
+        guard conversation.kind == .groupDM, !conversation.id.isEmpty else {
+            throw DiscordSessionError.invalidConversation
+        }
+        guard let client else {
+            throw DiscordSessionError.notConnected
+        }
+
+        let generation = connectGeneration
+        let channel = try await client.groupDMChannel(channelID: conversation.id)
+        guard generation == connectGeneration, self.client != nil else {
+            throw DiscordSessionError.notConnected
+        }
+        guard let refreshed = DiscordConversation(dm: channel) else {
+            throw DiscordSessionError.invalidConversation
+        }
+
+        refreshDMConversation(refreshed)
+        let recipientIDs = Set((channel.recipients ?? []).map(\.id))
+        return (refreshed, recipientIDs)
+    }
+
+    /// Adds a friend to a group DM through Discord and updates it right away.
+    func addFriend(
+        _ friend: DiscordUser,
+        toGroupDM conversation: DiscordConversation
+    ) async throws -> DiscordConversation {
+        guard conversation.kind == .groupDM, !conversation.id.isEmpty else {
+            throw DiscordSessionError.invalidConversation
+        }
+        guard let client else {
+            throw DiscordSessionError.notConnected
+        }
+
+        let generation = connectGeneration
+        try await client.addGroupDMRecipient(
+            channelID: conversation.id,
+            userID: friend.id
+        )
+        guard generation == connectGeneration, self.client != nil else {
+            throw DiscordSessionError.notConnected
+        }
+
+        if let channel = try? await client.groupDMChannel(channelID: conversation.id),
+           let refreshed = DiscordConversation(dm: channel) {
+            guard generation == connectGeneration, self.client != nil else {
+                throw DiscordSessionError.notConnected
+            }
+            refreshDMConversation(refreshed)
+            return refreshed
+        }
+
+        let updated = conversation.addingGroupRecipient(friend)
+        refreshDMConversation(updated)
+        return updated
+    }
+
+    private func refreshDMConversation(_ updated: DiscordConversation) {
+        let previous = dmConversations.first(where: { $0.id == updated.id })
+            ?? (activeConversation?.id == updated.id ? activeConversation : nil)
+        let conversation = previous.map {
+            updated.preservingLastMessageID(from: $0)
+        } ?? updated
+
+        if let index = dmConversations.firstIndex(where: { $0.id == conversation.id }) {
+            dmConversations[index] = conversation
+        } else {
+            dmConversations.insert(conversation, at: 0)
+        }
+        if activeConversation?.id == conversation.id {
+            activeConversation = conversation
+        }
+    }
+
     /// Leaves a group DM through Discord and removes it from the DM list.
     func leaveGroupDM(_ conversation: DiscordConversation) {
         guard conversation.kind == .groupDM,

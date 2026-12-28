@@ -801,15 +801,20 @@ struct DiscordConversation: Identifiable, Hashable {
         self.recipientID = nil
     }
 
-    private init(copying conversation: DiscordConversation, title: String) {
+    private init(
+        copying conversation: DiscordConversation,
+        title: String,
+        detail: String? = nil,
+        lastMessageID: String? = nil
+    ) {
         self.id = conversation.id
         self.title = title
-        self.detail = conversation.detail
+        self.detail = detail ?? conversation.detail
         self.kind = conversation.kind
         self.avatarURL = conversation.avatarURL
         self.symbol = conversation.symbol
         self.guildID = conversation.guildID
-        self.lastMessageID = conversation.lastMessageID
+        self.lastMessageID = lastMessageID ?? conversation.lastMessageID
         self.primaryTag = conversation.primaryTag
         self.recipientID = conversation.recipientID
     }
@@ -818,6 +823,35 @@ struct DiscordConversation: Identifiable, Hashable {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard kind == .groupDM, !trimmed.isEmpty else { return self }
         return DiscordConversation(copying: self, title: trimmed)
+    }
+
+    func preservingLastMessageID(from previous: DiscordConversation) -> DiscordConversation {
+        guard lastMessageID == nil, let previousID = previous.lastMessageID else {
+            return self
+        }
+        return DiscordConversation(
+            copying: self,
+            title: title,
+            detail: detail,
+            lastMessageID: previousID
+        )
+    }
+
+    func addingGroupRecipient(_ recipient: DiscordUser) -> DiscordConversation {
+        guard kind == .groupDM, !recipient.id.isEmpty else { return self }
+        let name = recipient.displayName
+        let separator = ", "
+
+        if detail == "Group DM" {
+            let newTitle = title.isEmpty || title == "Group DM"
+                ? name
+                : "\(title)\(separator)\(name)"
+            return DiscordConversation(copying: self, title: newTitle)
+        }
+
+        let names = detail.trimmingCharacters(in: .whitespacesAndNewlines)
+        let newDetail = names.isEmpty ? name : "\(names)\(separator)\(name)"
+        return DiscordConversation(copying: self, title: title, detail: newDetail)
     }
 
     init(id: String, title: String, kind: Kind, guildID: String?) {

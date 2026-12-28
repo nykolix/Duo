@@ -572,6 +572,7 @@ private struct DiscordDirectMessagesSidebarView: View {
     @State private var showNewMessage = false
     @State private var leavingGroup: DiscordConversation?
     @State private var renamingGroup: DiscordConversation?
+    @State private var addingPeopleToGroup: DiscordConversation?
     @FocusState private var searchFocused: Bool
 
     private var trimmedQuery: String {
@@ -692,6 +693,9 @@ private struct DiscordDirectMessagesSidebarView: View {
         .sheet(item: $renamingGroup) { conversation in
             DiscordRenameGroupSheet(session: session, conversation: conversation)
         }
+        .sheet(item: $addingPeopleToGroup) { conversation in
+            DiscordAddPeopleSheet(session: session, conversation: conversation)
+        }
         .confirmationDialog(
             "Leave Group?",
             isPresented: Binding(
@@ -808,6 +812,12 @@ private struct DiscordDirectMessagesSidebarView: View {
 
             if conversation.kind == .groupDM {
                 Divider()
+
+                Button {
+                    addingPeopleToGroup = conversation
+                } label: {
+                    Label("Add People", systemImage: "person.fill.badge.plus")
+                }
 
                 Button {
                     renamingGroup = conversation
