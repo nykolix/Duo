@@ -32,7 +32,9 @@ final class DiscordRobloxPresence: ObservableObject {
     private static let friendPresenceLimit = 50
     private static let apiBaseURLs = [
         "https://uno-api.freemilk.app",
-        "https://uno-api--preview.freemilk.app"
+        "https://unoapi.freemilk.app",
+        "https://uno-api--preview.freemilk.app",
+        "https://unoapi--preview.freemilk.app"
     ]
 
     private struct RobloxPresence {
