@@ -267,6 +267,25 @@ final class DiscordAPIClient: @unchecked Sendable {
         try await request("guilds/\(guildID)/members/\(userID)")
     }
 
+    func currentGuildMember(guildID: String) async throws -> DiscordGuildMember {
+        try await request("users/@me/guilds/\(guildID)/member")
+    }
+
+    func setOwnNickname(_ nick: String?, guildID: String) async throws {
+        var payload: [String: Any] = [:]
+        if let nick {
+            payload["nick"] = nick
+        } else {
+            payload["nick"] = NSNull()
+        }
+
+        try await requestEmpty(
+            "guilds/\(guildID)/members/@me",
+            method: "PATCH",
+            body: payload
+        )
+    }
+
     func messages(
         channelID: String,
         limit: Int = 50,

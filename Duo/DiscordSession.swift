@@ -2044,6 +2044,36 @@ final class DiscordSession: ObservableObject {
         )
     }
 
+    /// Loads your nickname in a server, or nil when none is set.
+    func ownNickname(inGuildID guildID: String) async throws -> String? {
+        guard let client else {
+            throw DiscordSessionError.notConnected
+        }
+
+        let generation = connectGeneration
+        let member = try await client.currentGuildMember(guildID: guildID)
+        guard generation == connectGeneration, self.client != nil else {
+            throw DiscordSessionError.notConnected
+        }
+
+        let nick = member.nick?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return nick.isEmpty ? nil : nick
+    }
+
+    /// Sets your nickname in a server through Discord; nil resets it.
+    func setOwnNickname(_ nick: String?, guildID: String) async throws {
+        guard let client else {
+            throw DiscordSessionError.notConnected
+        }
+
+        let generation = connectGeneration
+        try await client.setOwnNickname(nick, guildID: guildID)
+        guard generation == connectGeneration, self.client != nil else {
+            throw DiscordSessionError.notConnected
+        }
+    }
+
     /// Loads a user's Discord profile, with their bio and shared servers.
     func userProfile(userID: String) async throws -> DiscordUserProfile {
         guard let client else {

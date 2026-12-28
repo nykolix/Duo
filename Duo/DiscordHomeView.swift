@@ -175,6 +175,7 @@ private struct DiscordServerRailView: View {
     @State private var openFolder: DiscordServerFolder?
     @State private var editorTarget: DiscordFolderEditorTarget?
     @State private var leavingGuild: DiscordGuild?
+    @State private var nicknameGuild: DiscordGuild?
 
     private var ungroupedGuilds: [DiscordGuild] {
         let grouped = folders.groupedGuildIDs
@@ -287,6 +288,12 @@ private struct DiscordServerRailView: View {
                             Label("Mute for 24 Hours", systemImage: "clock")
                         }
 
+                        Button {
+                            nicknameGuild = guild
+                        } label: {
+                            Label("Change Nickname", systemImage: "pencil")
+                        }
+
                         Divider()
 
                         Button(role: .destructive) {
@@ -339,6 +346,9 @@ private struct DiscordServerRailView: View {
         }
         .sheet(item: $editorTarget) { target in
             DiscordFolderEditorSheet(session: session, folder: target.folder)
+        }
+        .sheet(item: $nicknameGuild) { guild in
+            DiscordChangeNicknameSheet(session: session, guild: guild)
         }
         .confirmationDialog(
             "Leave Server?",
