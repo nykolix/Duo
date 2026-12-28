@@ -2242,6 +2242,33 @@ final class DiscordSession: ObservableObject {
         return invite.code
     }
 
+    /// Creates an invite link for a server's first text channel for sharing.
+    func createShareInviteURL(forGuildID guildID: String) async -> URL? {
+        guard let client else { return nil }
+
+        let channelID: String?
+        if let loaded = loadedTextChannels(guildID: guildID).first {
+            channelID = loaded.id
+        } else if let channels = try? await client.guildChannels(guildID: guildID) {
+            channelID = channels.first(where: { $0.type == 0 })?.id
+        } else {
+            channelID = nil
+        }
+
+        guard let channelID else {
+            flashGuildActionError("Couldn’t create an invite link for that server.")
+            return nil
+        }
+
+        do {
+            let invite = try await client.createInvite(channelID: channelID)
+            return URL(string: "https://discord.gg/\(invite.code)")
+        } catch {
+            flashGuildActionError("Couldn’t create an invite link for that server.")
+            return nil
+        }
+    }
+
     /// Creates an invite for a channel, copies the link, and shows a short confirmation.
     func createAndCopyInviteLink(for conversation: DiscordConversation) {
         let channelID = conversation.id

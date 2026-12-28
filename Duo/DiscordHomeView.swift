@@ -227,6 +227,7 @@ private struct DiscordServerRailView: View {
     @State private var editorTarget: DiscordFolderEditorTarget?
     @State private var leavingGuild: DiscordGuild?
     @State private var nicknameGuild: DiscordGuild?
+    @State private var shareTarget: DiscordServerShareTarget?
 
     private var ungroupedGuilds: [DiscordGuild] {
         let grouped = folders.groupedGuildIDs
@@ -345,6 +346,12 @@ private struct DiscordServerRailView: View {
                             Label("Change Nickname", systemImage: "pencil")
                         }
 
+                        Button {
+                            shareServerInvite(guild)
+                        } label: {
+                            Label("Share Server", systemImage: "square.and.arrow.up")
+                        }
+
                         Divider()
 
                         Button(role: .destructive) {
@@ -401,6 +408,9 @@ private struct DiscordServerRailView: View {
         .sheet(item: $nicknameGuild) { guild in
             DiscordChangeNicknameSheet(session: session, guild: guild)
         }
+        .sheet(item: $shareTarget) { target in
+            DiscordServerShareSheet(url: target.url)
+        }
         .confirmationDialog(
             "Leave Server?",
             isPresented: Binding(
@@ -430,6 +440,38 @@ private struct DiscordServerRailView: View {
             total + session.guildUnreadCount(guildID)
         }
     }
+
+    private func shareServerInvite(_ guild: DiscordGuild) {
+        Task { @MainActor in
+            guard let url = await session.createShareInviteURL(
+                forGuildID: guild.id
+            ) else {
+                return
+            }
+            shareTarget = DiscordServerShareTarget(url: url)
+        }
+    }
+}
+
+private struct DiscordServerShareTarget: Identifiable {
+    let id = UUID()
+    let url: URL
+}
+
+private struct DiscordServerShareSheet: UIViewControllerRepresentable {
+    let url: URL
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(
+            activityItems: [url],
+            applicationActivities: nil
+        )
+    }
+
+    func updateUIViewController(
+        _ controller: UIActivityViewController,
+        context: Context
+    ) {}
 }
 
 private struct DiscordRailButton<Content: View>: View {
