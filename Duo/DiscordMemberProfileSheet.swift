@@ -30,6 +30,7 @@ struct DiscordMemberProfileSheet: View {
     @State private var confirmRemoveFriend = false
     @State private var updatingRelationshipAction: String?
     @State private var actionError: String?
+    @State private var actionConfirmation: String?
     @State private var isOpeningMessage = false
     @State private var messageError: String?
     @State private var note = ""
@@ -103,6 +104,14 @@ struct DiscordMemberProfileSheet: View {
 
     private var isFriend: Bool {
         session.isUserFriend(displayUser.id)
+    }
+
+    private var isOwnProfile: Bool {
+        displayUser.id == session.user?.id
+    }
+
+    private var hasSentFriendRequest: Bool {
+        session.isUserFriendRequestPending(displayUser.id)
     }
 
     private var trimmedNote: String {
@@ -826,6 +835,23 @@ struct DiscordMemberProfileSheet: View {
                 ) {
                     confirmRemoveFriend = true
                 }
+            } else if !isBlocked, !isOwnProfile {
+                if hasSentFriendRequest {
+                    relationshipStatusRow(
+                        title: "Friend Request Sent",
+                        systemImage: "checkmark.circle.fill",
+                        tint: DiscordTheme.green
+                    )
+                } else {
+                    relationshipButton(
+                        title: "Add Friend",
+                        systemImage: "person.fill.badge.plus",
+                        tint: DiscordTheme.accent,
+                        isDestructive: false
+                    ) {
+                        addFriend()
+                    }
+                }
             }
 
             relationshipButton(
@@ -843,6 +869,22 @@ struct DiscordMemberProfileSheet: View {
                 }
             }
 
+            if let actionConfirmation {
+                HStack(spacing: 6) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(DiscordTheme.green)
+
+                    Text(actionConfirmation)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(DiscordTheme.green)
+                }
+                .frame(maxWidth: .infinity)
+                .multilineTextAlignment(.center)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(actionConfirmation)
+            }
+
             if let actionError {
                 Text(actionError)
                     .font(.system(size: 13, weight: .medium))
@@ -851,6 +893,33 @@ struct DiscordMemberProfileSheet: View {
                     .frame(maxWidth: .infinity)
             }
         }
+    }
+
+    private func relationshipStatusRow(
+        title: String,
+        systemImage: String,
+        tint: Color
+    ) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: systemImage)
+                .font(.system(size: 14, weight: .semibold))
+
+            Text(title)
+                .font(.system(size: 15, weight: .semibold))
+        }
+        .foregroundStyle(tint)
+        .frame(maxWidth: .infinity)
+        .frame(height: 46)
+        .background(
+            DiscordTheme.surface,
+            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(DiscordTheme.divider, lineWidth: 1)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(title)
     }
 
     private func relationshipButton(
@@ -897,11 +966,31 @@ struct DiscordMemberProfileSheet: View {
         .accessibilityLabel(title)
     }
 
+    private func addFriend() {
+        guard updatingRelationshipAction == nil else { return }
+
+        updatingRelationshipAction = "Add Friend"
+        actionError = nil
+        actionConfirmation = nil
+
+        let userID = displayUser.id
+        Task { @MainActor in
+            let succeeded = await session.sendFriendRequest(to: userID)
+            updatingRelationshipAction = nil
+            if succeeded {
+                actionConfirmation = "Friend request sent."
+            } else {
+                actionError = "Couldn’t send that friend request."
+            }
+        }
+    }
+
     private func block() {
         guard updatingRelationshipAction == nil else { return }
 
         updatingRelationshipAction = "Block User"
         actionError = nil
+        actionConfirmation = nil
 
         let userID = displayUser.id
         Task { @MainActor in
@@ -918,6 +1007,7 @@ struct DiscordMemberProfileSheet: View {
 
         updatingRelationshipAction = "Unblock User"
         actionError = nil
+        actionConfirmation = nil
 
         let userID = displayUser.id
         Task { @MainActor in
@@ -934,6 +1024,7 @@ struct DiscordMemberProfileSheet: View {
 
         updatingRelationshipAction = "Remove Friend"
         actionError = nil
+        actionConfirmation = nil
 
         let userID = displayUser.id
         Task { @MainActor in

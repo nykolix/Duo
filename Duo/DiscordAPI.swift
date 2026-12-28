@@ -651,6 +651,14 @@ final class DiscordAPIClient: @unchecked Sendable {
         )
     }
 
+    func addFriend(userID: String) async throws {
+        try await requestEmpty(
+            "users/@me/relationships/\(userID)",
+            method: "PUT",
+            body: [:]
+        )
+    }
+
     func removeRelationship(userID: String) async throws {
         try await requestEmpty(
             "users/@me/relationships/\(userID)",
