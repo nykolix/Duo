@@ -4636,126 +4636,131 @@ private struct DiscordRobloxPresencePreviewCard: View {
 
     var body: some View {
         if let preview = roblox.preview {
-            HStack(spacing: 10) {
-                AsyncImage(url: preview.iconURL ?? preview.avatarURL) { phase in
-                    if let image = phase.image {
-                        image
-                            .resizable()
-                            .scaledToFill()
-                    } else {
-                        fallbackIcon(preview)
-                    }
-                }
-                .frame(width: 46, height: 46)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(preview.title)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(DiscordTheme.text)
-                        .lineLimit(1)
-
-                    if let state = preview.state, !state.isEmpty {
-                        Text(state)
-                            .font(.system(size: 11))
-                            .foregroundStyle(DiscordTheme.muted)
-                            .lineLimit(2)
-                    }
-
-                    if let label = preview.roundLabel, !label.isEmpty {
-                        if let endsAt = preview.roundEndsAt {
-                            TimelineView(.periodic(from: Date(), by: 1)) { context in
-                                Text("\(label) \(countdownText(to: endsAt, from: context.date)) left")
-                                    .font(.system(size: 10, weight: .semibold).monospacedDigit())
-                                    .foregroundStyle(DiscordTheme.accent)
-                            }
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 10) {
+                    AsyncImage(url: preview.iconURL ?? preview.avatarURL) { phase in
+                        if let image = phase.image {
+                            image
+                                .resizable()
+                                .scaledToFill()
                         } else {
-                            Text(label)
-                                .font(.system(size: 10, weight: .semibold))
-                                .foregroundStyle(DiscordTheme.accent)
+                            fallbackIcon(preview)
                         }
                     }
+                    .frame(width: 46, height: 46)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
 
-                    if let serverDetails = preview.serverDetails, !serverDetails.isEmpty {
-                        Text(serverDetails)
-                            .font(.system(size: 10, weight: .medium))
-                            .foregroundStyle(DiscordTheme.subtle)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(preview.title)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(DiscordTheme.text)
                             .lineLimit(1)
-                    }
 
-                    if let gameStats = preview.gameStats, !gameStats.isEmpty {
-                        Text(gameStats)
-                            .font(.system(size: 10))
-                            .foregroundStyle(DiscordTheme.subtle)
-                            .lineLimit(2)
-                    }
-
-                    if let startedAt = preview.startedAt {
-                        TimelineView(.periodic(from: startedAt, by: 1)) { context in
-                            Text("Session \(sessionText(from: startedAt, to: context.date))")
-                                .font(.system(size: 10, weight: .medium).monospacedDigit())
-                                .foregroundStyle(DiscordTheme.subtle)
+                        if let state = preview.state, !state.isEmpty {
+                            Text(state)
+                                .font(.system(size: 11))
+                                .foregroundStyle(DiscordTheme.muted)
+                                .lineLimit(2)
                         }
-                    }
 
-                    if roblox.canSyncRound {
-                        HStack(spacing: 6) {
-                            Button {
-                                roblox.syncRound()
-                            } label: {
-                                Label(
-                                    preview.roundSynced ? "Resync Round" : "Sync Round",
-                                    systemImage: "timer"
-                                )
-                                .font(.system(size: 10, weight: .semibold))
-                                .foregroundStyle(DiscordTheme.accent)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 4)
-                                .background(DiscordTheme.surface, in: Capsule())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Sync Roblox Round Timer")
-
-                            Button {
-                                roblox.scanGameScripts()
-                            } label: {
-                                Label("Scan Scripts", systemImage: "doc.text.magnifyingglass")
+                        if let label = preview.roundLabel, !label.isEmpty {
+                            if let endsAt = preview.roundEndsAt {
+                                TimelineView(.periodic(from: Date(), by: 1)) { context in
+                                    Text("\(label) \(countdownText(to: endsAt, from: context.date)) left")
+                                        .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                                        .foregroundStyle(DiscordTheme.accent)
+                                }
+                            } else {
+                                Text(label)
                                     .font(.system(size: 10, weight: .semibold))
                                     .foregroundStyle(DiscordTheme.accent)
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 4)
-                                    .background(DiscordTheme.surface, in: Capsule())
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Scan Roblox Game Scripts")
                         }
-                        .padding(.top, 2)
+
+                        if let serverDetails = preview.serverDetails, !serverDetails.isEmpty {
+                            Text(serverDetails)
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundStyle(DiscordTheme.subtle)
+                                .lineLimit(1)
+                        }
+
+                        if let gameStats = preview.gameStats, !gameStats.isEmpty {
+                            Text(gameStats)
+                                .font(.system(size: 10))
+                                .foregroundStyle(DiscordTheme.subtle)
+                                .lineLimit(2)
+                        }
+
+                        if let startedAt = preview.startedAt {
+                            TimelineView(.periodic(from: startedAt, by: 1)) { context in
+                                Text("Session \(sessionText(from: startedAt, to: context.date))")
+                                    .font(.system(size: 10, weight: .medium).monospacedDigit())
+                                    .foregroundStyle(DiscordTheme.subtle)
+                            }
+                        }
+                    }
+
+                    Spacer(minLength: 0)
+
+                    if let url = preview.primaryLinkURL {
+                        Button {
+                            UIApplication.shared.open(url)
+                        } label: {
+                            Image(
+                                systemName: preview.isGame
+                                    ? "arrow.up.forward.app.fill"
+                                    : "person.crop.circle"
+                            )
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(DiscordTheme.accent)
+                            .frame(width: 30, height: 30)
+                            .background(
+                                DiscordTheme.surface,
+                                in: Circle()
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(
+                            preview.isGame ? "Open game on Roblox" : "Open Roblox profile"
+                        )
                     }
                 }
 
-                Spacer(minLength: 0)
+                if roblox.canSyncRound {
+                    HStack(spacing: 8) {
+                        Button {
+                            roblox.syncRound()
+                        } label: {
+                            Label(
+                                preview.roundSynced ? "Resync Round" : "Sync Round",
+                                systemImage: "timer"
+                            )
+                            .font(.system(size: 10, weight: .semibold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                            .foregroundStyle(DiscordTheme.accent)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 6)
+                            .background(DiscordTheme.surface, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Sync Roblox Round Timer")
 
-                if let url = preview.primaryLinkURL {
-                    Button {
-                        UIApplication.shared.open(url)
-                    } label: {
-                        Image(
-                            systemName: preview.isGame
-                                ? "arrow.up.forward.app.fill"
-                                : "person.crop.circle"
-                        )
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(DiscordTheme.accent)
-                        .frame(width: 30, height: 30)
-                        .background(
-                            DiscordTheme.surface,
-                            in: Circle()
-                        )
+                        Button {
+                            roblox.scanGameScripts()
+                        } label: {
+                            Label("Scan Scripts", systemImage: "doc.text.magnifyingglass")
+                                .font(.system(size: 10, weight: .semibold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                                .foregroundStyle(DiscordTheme.accent)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 6)
+                                .background(DiscordTheme.surface, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Scan Roblox Game Scripts")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(
-                        preview.isGame ? "Open game on Roblox" : "Open Roblox profile"
-                    )
                 }
             }
             .padding(10)

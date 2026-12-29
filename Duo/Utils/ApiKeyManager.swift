@@ -55,16 +55,27 @@ class ApiKeyManager {
             kSecAttrService as String: service,
             kSecAttrAccount as String: key,
             kSecReturnData as String: true,
+            kSecReturnAttributes as String: true,
             kSecMatchLimit as String: kSecMatchLimitOne
         ]
         
         var result: AnyObject?
         let status = SecItemCopyMatching(query as CFDictionary, &result)
         
-        if status == errSecSuccess,
-           let data = result as? Data,
-           let string = String(data: data, encoding: .utf8) {
-            return string
+        if status == errSecSuccess {
+            if let item = result as? [String: Any] {
+                if let data = item[kSecValueData as String] as? Data,
+                   let string = String(data: data, encoding: .utf8) {
+                    let accessible = item[kSecAttrAccessible as String] as? String
+                    if accessible != kSecAttrAccessibleAfterFirstUnlock as String {
+                        updateAccessibility(key: key)
+                    }
+                    return string
+                }
+            } else if let data = result as? Data,
+                      let string = String(data: data, encoding: .utf8) {
+                return string
+            }
         }
         
         return nil
@@ -86,6 +97,20 @@ class ApiKeyManager {
     /// Remove a key from Keychain.
     func remove(key: String) {
         _ = delete(key: key)
+    }
+    
+    /// Moves an existing key to after-first-unlock so background sessions can
+    /// still read it while the device is locked.
+    private func updateAccessibility(key: String) {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: key
+        ]
+        let attributes: [String: Any] = [
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock
+        ]
+        _ = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
     }
     
     // MARK: - Private Methods
@@ -192,19 +217,27 @@ class ApiKeyManager {
             return false
         }
         
-        // Delete existing item first (if any)
-        delete(key: key)
-        
-        // Create query for saving
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
-            kSecAttrAccount as String: key,
-            kSecValueData as String: data,
-            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlocked
+            kSecAttrAccount as String: key
         ]
+        let attributes: [String: Any] = [
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock
+        ]
+        let updateStatus = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
+        if updateStatus == errSecSuccess {
+            return true
+        }
+        guard updateStatus == errSecItemNotFound else {
+            return false
+        }
         
-        let status = SecItemAdd(query as CFDictionary, nil)
+        var addQuery = query
+        addQuery[kSecValueData as String] = data
+        addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+        let status = SecItemAdd(addQuery as CFDictionary, nil)
         return status == errSecSuccess
     }
     

@@ -31,10 +31,7 @@ final class DiscordRobloxPresence: ObservableObject {
     private static let gameBaseURL = "https://www.roblox.com/games/"
     private static let friendPresenceLimit = 50
     private static let defaultAPIBaseURLs = [
-        "https://uno-api-yymr.freemilk.app",
-        "https://uno-api-yymr--preview.freemilk.app",
-        "https://uno-api.freemilk.app",
-        "https://unoapi.freemilk.app"
+        "https://uno-api-yymr.freemilk.app"
     ]
     private static let apiBaseURLDefaultsKey = "UnoRobloxAPIBaseURL"
     private static let roundAnchorDefaultsKey = "UnoRobloxRoundAnchors"
@@ -196,6 +193,7 @@ final class DiscordRobloxPresence: ObservableObject {
     private var activeRoundGameKey: String?
     private var activeRoundServerID: String?
     private var lastResyncAttempts: [String: Date] = [:]
+    private var phaseRefreshTask: Task<Void, Never>?
     private var isScanningGame = false
     private var lookupKey: String?
     private var resolvedUserID: Int?
@@ -263,6 +261,8 @@ final class DiscordRobloxPresence: ObservableObject {
         pollInterval = Self.defaultPollInterval
         refreshTask?.cancel()
         refreshTask = nil
+        phaseRefreshTask?.cancel()
+        phaseRefreshTask = nil
         pollGeneration += 1
         pollTask?.cancel()
         pollTask = nil
@@ -314,6 +314,7 @@ final class DiscordRobloxPresence: ObservableObject {
                     ],
                     cookie: ""
                 )
+                self.lastResyncAttempts[serverID.lowercased()] = Date()
                 self.saveRoundAnchor(for: serverID)
                 self.setStatus("Round timer synced.")
                 self.currentActivitySignature = nil
@@ -324,8 +325,10 @@ final class DiscordRobloxPresence: ObservableObject {
                 }
             } catch {
                 self.setStatus(
-                    (error as? LocalizedError)?.errorDescription
-                        ?? "Couldn't sync the round timer."
+                    Self.actionErrorDescription(
+                        error,
+                        fallback: "Couldn't sync the round timer."
+                    )
                 )
             }
         }
@@ -380,8 +383,10 @@ final class DiscordRobloxPresence: ObservableObject {
                 }
             } catch {
                 self.setStatus(
-                    (error as? LocalizedError)?.errorDescription
-                        ?? "Couldn't scan game scripts."
+                    Self.actionErrorDescription(
+                        error,
+                        fallback: "Couldn't scan game scripts."
+                    )
                 )
             }
         }
@@ -412,6 +417,8 @@ final class DiscordRobloxPresence: ObservableObject {
         canSyncRound = false
         activeRoundGameKey = nil
         activeRoundServerID = nil
+        phaseRefreshTask?.cancel()
+        phaseRefreshTask = nil
         guard currentActivityIdentity != nil || currentActivitySignature != nil else {
             return
         }
@@ -741,51 +748,61 @@ final class DiscordRobloxPresence: ObservableObject {
         cookie: String
     ) async -> RoundState? {
         let trimmedServer = serverID?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hasServer = !(trimmedServer ?? "").isEmpty
         var path = "v1/games/\(gameKey)/round"
         if let trimmedServer,
-           !trimmedServer.isEmpty,
+           hasServer,
            let encoded = trimmedServer.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
             path += "?serverId=\(encoded)"
         }
-        guard let root = try? await requestJSON(
+        var parsed: RoundState?
+        if let root = try? await requestJSON(
             path: path,
             method: "GET",
             body: nil,
             cookie: cookie
         ),
-              let state = root["state"] as? [String: Any] else {
-            return nil
+           let state = root["state"] as? [String: Any] {
+            parsed = Self.parseRoundState(state)
         }
-        let parsed = Self.parseRoundState(state)
-        if let trimmedServer,
-           !trimmedServer.isEmpty,
-           !parsed.synced,
-           parsed.supported {
-            let key = trimmedServer.lowercased()
-            let lastAttempt = lastResyncAttempts[key] ?? .distantPast
-            if Date().timeIntervalSince(lastAttempt) > 20 {
-                lastResyncAttempts[key] = Date()
-                let savedAnchor = savedRoundAnchor(for: trimmedServer)
-                var body: [String: Any] = [
-                    "serverId": trimmedServer,
-                    "phase": "round"
-                ]
-                if let savedAnchor {
-                    body["roundStartedAt"] = savedAnchor
-                }
-                if let syncRoot = try? await requestJSON(
-                    path: "v1/games/\(gameKey)/round/sync",
-                    method: "POST",
-                    body: body,
-                    cookie: cookie
-                ),
-                   let syncState = syncRoot["state"] as? [String: Any] {
-                    if savedAnchor == nil {
-                        saveRoundAnchor(for: trimmedServer)
-                    }
-                    return Self.parseRoundState(syncState)
-                }
+        if let parsed, parsed.synced {
+            return parsed
+        }
+        if let parsed, !parsed.supported {
+            return parsed
+        }
+        guard let trimmedServer, hasServer else {
+            return parsed
+        }
+
+        // Auto-sync the round timer when Uno API has no anchor for this
+        // server yet (for example after an API restart).
+        let key = trimmedServer.lowercased()
+        let lastAttempt = lastResyncAttempts[key] ?? .distantPast
+        if Date().timeIntervalSince(lastAttempt) <= 20 {
+            return parsed
+        }
+        lastResyncAttempts[key] = Date()
+        let savedAnchor = savedRoundAnchor(for: trimmedServer)
+        var body: [String: Any] = [
+            "serverId": trimmedServer,
+            "phase": "round"
+        ]
+        if let savedAnchor {
+            body["roundStartedAt"] = savedAnchor
+        }
+        if let syncRoot = try? await requestJSON(
+            path: "v1/games/\(gameKey)/round/sync",
+            method: "POST",
+            body: body,
+            cookie: ""
+        ),
+           let syncState = syncRoot["state"] as? [String: Any] {
+            let synced = Self.parseRoundState(syncState)
+            if synced.synced, savedAnchor == nil {
+                saveRoundAnchor(for: trimmedServer)
             }
+            return synced
         }
         return parsed
     }
@@ -1521,10 +1538,38 @@ final class DiscordRobloxPresence: ObservableObject {
         if preview != newPreview {
             preview = newPreview
         }
+        schedulePhaseRefresh(
+            round: presence.type == 2 ? context.round : nil
+        )
         DiscordSpotifyPresence.shared.setRobloxActivity(
             payload: activity,
             displayed: displayed
         )
+    }
+
+    /// Refreshes presence right when the synced round phase changes so the
+    /// countdown never sits at 0:00 waiting for the next poll.
+    private func schedulePhaseRefresh(round: RoundState?) {
+        phaseRefreshTask?.cancel()
+        phaseRefreshTask = nil
+        guard let round, round.synced, let endsAt = round.roundEndsAt else {
+            return
+        }
+        let delay = endsAt.timeIntervalSinceNow + 0.75
+        let sleepSeconds: TimeInterval
+        if delay <= 0 {
+            sleepSeconds = 0.5
+        } else if delay > 6 * 60 * 60 {
+            return
+        } else {
+            sleepSeconds = delay
+        }
+        let nanoseconds = UInt64(max(0.2, sleepSeconds) * 1_000_000_000)
+        phaseRefreshTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: nanoseconds)
+            guard !Task.isCancelled else { return }
+            self?.refreshNow()
+        }
     }
 
     private static func assetsPayload(_ artwork: PresenceArtwork) -> [String: String] {
@@ -1657,6 +1702,31 @@ final class DiscordRobloxPresence: ObservableObject {
         return nil
     }
 
+    private static func actionErrorDescription(
+        _ error: Error,
+        fallback: String
+    ) -> String {
+        guard let presence = error as? PresenceError else { return fallback }
+        switch presence {
+        case .invalidCookie:
+            return presence.errorDescription ?? fallback
+        case .api(let message):
+            return message
+        case .accountNotFound, .requestFailed:
+            return fallback
+        }
+    }
+
+    private static func pathUsesCookie(_ path: String) -> Bool {
+        if path.hasPrefix("v1/games/") && path.hasSuffix("/analysis") {
+            return true
+        }
+        return path.hasPrefix("v1/roblox/users/authenticated")
+            || path.hasPrefix("v1/roblox/presence/users")
+            || path.hasPrefix("v1/roblox/friends/")
+            || path.hasPrefix("v1/roblox/places/")
+    }
+
     private func requestJSONValue(
         path: String,
         method: String,
@@ -1665,23 +1735,24 @@ final class DiscordRobloxPresence: ObservableObject {
         timeout: TimeInterval? = nil
     ) async throws -> Any {
         let normalized = path.hasPrefix("/") ? String(path.dropFirst()) : path
+        let usesCookie = Self.pathUsesCookie(normalized)
         let apiBaseURLs = Self.apiBaseURLs
         var lastError: Error = PresenceError.requestFailed
         let apiIsUsable = (apiUnavailableUntil ?? .distantPast) <= Date()
-        var didReachAPI = false
+        var sawAPIResponse = false
         if apiIsUsable {
             for base in apiBaseURLs {
                 guard let url = URL(string: "\(base)/\(normalized)") else { continue }
                 var request = URLRequest(url: url)
                 request.httpMethod = method
-                if let timeout {
-                    request.timeoutInterval = timeout
-                }
+                request.timeoutInterval = timeout ?? 8
                 request.setValue("application/json", forHTTPHeaderField: "Accept")
                 request.setValue("Uno/1.0 (iOS)", forHTTPHeaderField: "User-Agent")
-                let activeCookie = robloxCookie.isEmpty ? cookie : robloxCookie
-                if !activeCookie.isEmpty {
-                    request.setValue(activeCookie, forHTTPHeaderField: "X-Roblox-Cookie")
+                if usesCookie {
+                    let activeCookie = robloxCookie.isEmpty ? cookie : robloxCookie
+                    if !activeCookie.isEmpty {
+                        request.setValue(activeCookie, forHTTPHeaderField: "X-Roblox-Cookie")
+                    }
                 }
                 if let body {
                     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -1693,9 +1764,30 @@ final class DiscordRobloxPresence: ObservableObject {
                         lastError = PresenceError.requestFailed
                         continue
                     }
-                    acceptCookieUpdate(from: http)
+                    if http.statusCode < 500 {
+                        sawAPIResponse = true
+                    }
+                    let cookieUpdated = acceptCookieUpdate(from: http)
                     if http.statusCode == 401 {
-                        throw PresenceError.invalidCookie
+                        if usesCookie, cookieUpdated, !robloxCookie.isEmpty {
+                            var retry = request
+                            retry.setValue(robloxCookie, forHTTPHeaderField: "X-Roblox-Cookie")
+                            if let (retryData, retryResponse) = try? await session.data(for: retry),
+                               let retryHTTP = retryResponse as? HTTPURLResponse,
+                               (200..<300).contains(retryHTTP.statusCode) {
+                                acceptCookieUpdate(from: retryHTTP)
+                                apiUnavailableUntil = nil
+                                return try JSONSerialization.jsonObject(with: retryData)
+                            }
+                        }
+                        if usesCookie {
+                            throw PresenceError.invalidCookie
+                        }
+                        if let message = Self.apiErrorMessage(from: data) {
+                            throw PresenceError.api(message)
+                        }
+                        lastError = PresenceError.requestFailed
+                        continue
                     }
                     if (200..<300).contains(http.statusCode) {
                         apiUnavailableUntil = nil
@@ -1707,9 +1799,6 @@ final class DiscordRobloxPresence: ObservableObject {
                         let message = Self.apiErrorMessage(from: data)
                         throw PresenceError.api(message ?? "Uno API rejected the request (\(http.statusCode)).")
                     }
-                    if http.statusCode != 404 && http.statusCode < 500 {
-                        didReachAPI = true
-                    }
                     lastError = PresenceError.requestFailed
                     continue
                 } catch let error as PresenceError {
@@ -1719,10 +1808,10 @@ final class DiscordRobloxPresence: ObservableObject {
                     continue
                 }
             }
-            if !didReachAPI {
-                // Every Uno API host is unpublished or down: go straight to
-                // Roblox for the next few minutes instead of retrying them all.
-                apiUnavailableUntil = Date().addingTimeInterval(300)
+            if !sawAPIResponse {
+                // Uno API is unreachable: go straight to Roblox for a short
+                // while instead of waiting on it for every single call.
+                apiUnavailableUntil = Date().addingTimeInterval(20)
             }
         }
         if let fallback = try await directFallback(
