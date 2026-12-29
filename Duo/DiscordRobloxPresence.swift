@@ -36,6 +36,7 @@ final class DiscordRobloxPresence: ObservableObject {
         "https://uno-api--preview.freemilk.app",
         "https://unoapi--preview.freemilk.app"
     ]
+    private static let roundAnchorDefaultsKey = "UnoRobloxRoundAnchors"
 
     private struct RobloxPresence {
         let userID: Int
@@ -165,6 +166,7 @@ final class DiscordRobloxPresence: ObservableObject {
     private var robloxCookie = ""
     private var activeRoundGameKey: String?
     private var activeRoundServerID: String?
+    private var lastResyncAttempts: [String: Date] = [:]
     private var lookupKey: String?
     private var resolvedUserID: Int?
     private var resolvedUsername: String?
@@ -281,6 +283,7 @@ final class DiscordRobloxPresence: ObservableObject {
                     ],
                     cookie: ""
                 )
+                self.saveRoundAnchor(for: serverID)
                 self.setStatus("Round timer synced.")
                 self.currentActivitySignature = nil
                 if self.isPolling {
@@ -290,6 +293,42 @@ final class DiscordRobloxPresence: ObservableObject {
                 }
             } catch {
                 self.setStatus("Couldn't sync the round timer.")
+            }
+        }
+    }
+
+    /// Asks Uno API to download the current game's place file with the
+    /// Roblox cookie and scan its scripts for round timers, endpoints and
+    /// values.
+    func scanGameScripts() {
+        guard let gameKey = activeRoundGameKey else { return }
+        setStatus("Scanning game scripts…")
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                let json = try await self.requestJSON(
+                    path: "v1/games/\(gameKey)/analysis",
+                    method: "POST",
+                    body: [:],
+                    cookie: ""
+                )
+                if let analysis = json["analysis"] as? [String: Any] {
+                    let scripts = (analysis["scriptCount"] as? NSNumber)?.intValue ?? 0
+                    let urls = (analysis["urls"] as? [[String: Any]])?.count ?? 0
+                    let guesses = analysis["roundGuesses"] as? [[String: Any]]
+                    var parts = ["Scanned \(scripts) scripts"]
+                    if urls > 0 {
+                        parts.append("\(urls) API URLs")
+                    }
+                    if let value = (guesses?.first?["value"] as? NSNumber)?.intValue {
+                        parts.append("\(value)s round guess")
+                    }
+                    self.setStatus(parts.joined(separator: " · "))
+                } else {
+                    self.setStatus("Game scripts scanned.")
+                }
+            } catch {
+                self.setStatus("Couldn't scan game scripts.")
             }
         }
     }
@@ -647,10 +686,11 @@ final class DiscordRobloxPresence: ObservableObject {
         serverID: String?,
         cookie: String
     ) async -> RoundState? {
+        let trimmedServer = serverID?.trimmingCharacters(in: .whitespacesAndNewlines)
         var path = "v1/games/\(gameKey)/round"
-        if let serverID,
-           !serverID.isEmpty,
-           let encoded = serverID.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
+        if let trimmedServer,
+           !trimmedServer.isEmpty,
+           let encoded = trimmedServer.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
             path += "?serverId=\(encoded)"
         }
         guard let root = try? await requestJSON(
@@ -662,6 +702,35 @@ final class DiscordRobloxPresence: ObservableObject {
               let state = root["state"] as? [String: Any] else {
             return nil
         }
+        let parsed = Self.parseRoundState(state)
+        if let trimmedServer,
+           !trimmedServer.isEmpty,
+           !parsed.synced,
+           parsed.supported,
+           let anchor = savedRoundAnchor(for: trimmedServer) {
+            let key = trimmedServer.lowercased()
+            let lastAttempt = lastResyncAttempts[key] ?? .distantPast
+            if Date().timeIntervalSince(lastAttempt) > 30 {
+                lastResyncAttempts[key] = Date()
+                if let syncRoot = try? await requestJSON(
+                    path: "v1/games/\(gameKey)/round/sync",
+                    method: "POST",
+                    body: [
+                        "serverId": trimmedServer,
+                        "phase": "round",
+                        "roundStartedAt": anchor
+                    ],
+                    cookie: cookie
+                ),
+                   let syncState = syncRoot["state"] as? [String: Any] {
+                    return Self.parseRoundState(syncState)
+                }
+            }
+        }
+        return parsed
+    }
+
+    private static func parseRoundState(_ state: [String: Any]) -> RoundState {
         let synced = (state["synced"] as? Bool) ?? false
         let supported = (state["supported"] as? Bool) ?? false
         let phaseLabel = state["phaseLabel"] as? String
@@ -676,6 +745,38 @@ final class DiscordRobloxPresence: ObservableObject {
             remainingSeconds: remaining,
             roundEndsAt: endsAt
         )
+    }
+
+    private func savedRoundAnchor(for serverID: String) -> Double? {
+        let key = serverID.lowercased()
+        let raw = UserDefaults.standard.dictionary(forKey: Self.roundAnchorDefaultsKey) ?? [:]
+        guard let number = raw[key] as? NSNumber else { return nil }
+        let value = number.doubleValue
+        let age = Date().timeIntervalSince1970 * 1000 - value
+        guard age >= 0, age < 6 * 60 * 60 * 1000 else { return nil }
+        return value
+    }
+
+    private func saveRoundAnchor(for serverID: String) {
+        let key = serverID.lowercased()
+        var raw = UserDefaults.standard.dictionary(forKey: Self.roundAnchorDefaultsKey) ?? [:]
+        let now = Date().timeIntervalSince1970 * 1000
+        raw = raw.filter { entry in
+            guard let number = entry.value as? NSNumber else { return false }
+            return now - number.doubleValue < 6 * 60 * 60 * 1000
+        }
+        raw[key] = NSNumber(value: now)
+        if raw.count > 12 {
+            let sorted = raw
+                .compactMap { entry -> (String, Double)? in
+                    guard let number = entry.value as? NSNumber else { return nil }
+                    return (entry.key, number.doubleValue)
+                }
+                .sorted { $0.1 > $1.1 }
+                .prefix(12)
+            raw = Dictionary(uniqueKeysWithValues: sorted.map { ($0.0, NSNumber(value: $0.1)) })
+        }
+        UserDefaults.standard.set(raw, forKey: Self.roundAnchorDefaultsKey)
     }
 
     /// Counts friends who are in the same game (or the same server) as the

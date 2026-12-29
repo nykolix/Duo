@@ -4717,21 +4717,36 @@ private struct DiscordRobloxPresencePreviewCard: View {
                     }
 
                     if roblox.canSyncRound {
-                        Button {
-                            roblox.syncRound()
-                        } label: {
-                            Label(
-                                preview.roundSynced ? "Resync Round" : "Sync Round",
-                                systemImage: "timer"
-                            )
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(DiscordTheme.accent)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(DiscordTheme.surface, in: Capsule())
+                        HStack(spacing: 6) {
+                            Button {
+                                roblox.syncRound()
+                            } label: {
+                                Label(
+                                    preview.roundSynced ? "Resync Round" : "Sync Round",
+                                    systemImage: "timer"
+                                )
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(DiscordTheme.accent)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(DiscordTheme.surface, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Sync Roblox Round Timer")
+
+                            Button {
+                                roblox.scanGameScripts()
+                            } label: {
+                                Label("Scan Scripts", systemImage: "doc.text.magnifyingglass")
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .foregroundStyle(DiscordTheme.accent)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                                    .background(DiscordTheme.surface, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Scan Roblox Game Scripts")
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Sync Roblox Round Timer")
                         .padding(.top, 2)
                     }
                 }
