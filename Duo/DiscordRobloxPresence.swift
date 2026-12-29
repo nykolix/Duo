@@ -796,25 +796,26 @@ final class DiscordRobloxPresence: ObservableObject {
         let phaseLabel = state["phaseLabel"] as? String
         let remaining = (state["remainingSeconds"] as? NSNumber)?.intValue
         let roundSeconds = (state["roundSeconds"] as? NSNumber)?.intValue
-        var endsAt = (synced && remaining != nil)
-            ? Date().addingTimeInterval(TimeInterval(max(0, remaining ?? 0)))
-            : nil
+        var endsAt: Date?
         var roundStartedAt: Date?
-        if let startedMs = (state["roundStartedAtMs"] as? NSNumber)?.doubleValue,
-           startedMs > 0 {
-            roundStartedAt = Date(timeIntervalSince1970: startedMs / 1000)
-        }
-        if let started = roundStartedAt, let roundSeconds, roundSeconds > 0 {
-            let exactEnd = started.addingTimeInterval(TimeInterval(roundSeconds))
-            if let computed = endsAt {
-                if abs(exactEnd.timeIntervalSince(computed)) <= 2 {
-                    endsAt = exactEnd
-                }
-            } else {
-                roundStartedAt = nil
+        if synced {
+            if let endMs = (state["phaseEndsAtMs"] as? NSNumber)?.doubleValue,
+               endMs > 0 {
+                endsAt = Date(timeIntervalSince1970: endMs / 1000)
             }
-        } else if roundStartedAt == nil, let endsAt, let roundSeconds, roundSeconds > 0 {
-            roundStartedAt = endsAt.addingTimeInterval(-TimeInterval(roundSeconds))
+            if let startMs = (state["phaseStartedAtMs"] as? NSNumber)?.doubleValue,
+               startMs > 0 {
+                roundStartedAt = Date(timeIntervalSince1970: startMs / 1000)
+            }
+            if endsAt == nil, let remaining {
+                endsAt = Date().addingTimeInterval(TimeInterval(max(0, remaining)))
+            }
+            if roundStartedAt == nil,
+               let endsAt,
+               let roundSeconds,
+               roundSeconds > 0 {
+                roundStartedAt = endsAt.addingTimeInterval(-TimeInterval(roundSeconds))
+            }
         }
         return RoundState(
             synced: synced,
@@ -1303,7 +1304,8 @@ final class DiscordRobloxPresence: ObservableObject {
                 if let fps = server.fps, fps > 0 {
                     parts.append("\(Int(fps.rounded())) FPS")
                 }
-            } else if let playing = context.totalPlaying, playing > 0 {
+            }
+            if let playing = context.totalPlaying, playing > 0 {
                 parts.append("\(Self.compactCount(playing)) playing")
             }
             if context.friendsInServer > 0 {
@@ -1318,26 +1320,6 @@ final class DiscordRobloxPresence: ObservableObject {
                         ? "1 friend playing"
                         : "\(context.friendsInGame) friends playing"
                 )
-            }
-            if let rating = context.ratingPercent, rating > 0 {
-                parts.append("\(rating)% liked")
-            }
-            if let genre = context.genre?
-                .trimmingCharacters(in: .whitespacesAndNewlines),
-               !genre.isEmpty {
-                parts.append(Self.clamped(genre, 24))
-            }
-            if let visits = context.visits, visits > 0 {
-                parts.append("\(Self.compactCount(visits)) visits")
-            }
-            if let tagline = profile?.tagline, !tagline.isEmpty {
-                parts.append(tagline)
-            }
-            if let creator = context.creatorName?.trimmingCharacters(
-                in: .whitespacesAndNewlines
-            ),
-               !creator.isEmpty {
-                parts.append("by \(Self.clamped(creator, 40))")
             }
             state = Self.joined(parts, limit: 128)
 
