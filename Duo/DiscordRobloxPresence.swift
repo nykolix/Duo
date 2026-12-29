@@ -152,6 +152,7 @@ final class DiscordRobloxPresence: ObservableObject {
         case invalidCookie
         case accountNotFound
         case requestFailed
+        case api(String)
 
         var errorDescription: String? {
             switch self {
@@ -161,6 +162,8 @@ final class DiscordRobloxPresence: ObservableObject {
                 return "Couldn't find that Roblox account."
             case .requestFailed:
                 return "Couldn't load Roblox presence."
+            case .api(let message):
+                return message
             }
         }
     }
@@ -217,7 +220,7 @@ final class DiscordRobloxPresence: ObservableObject {
         configuration.httpShouldSetCookies = false
         configuration.httpCookieStorage = nil
         configuration.timeoutIntervalForRequest = 12
-        configuration.timeoutIntervalForResource = 60
+        configuration.timeoutIntervalForResource = 180
         return URLSession(configuration: configuration)
     }()
 
@@ -318,7 +321,10 @@ final class DiscordRobloxPresence: ObservableObject {
                     self.poll()
                 }
             } catch {
-                self.setStatus("Couldn't sync the round timer.")
+                self.setStatus(
+                    (error as? LocalizedError)?.errorDescription
+                        ?? "Couldn't sync the round timer."
+                )
             }
         }
     }
@@ -330,6 +336,9 @@ final class DiscordRobloxPresence: ObservableObject {
         guard let gameKey = activeRoundGameKey, !isScanningGame else { return }
         isScanningGame = true
         setStatus("Scanning game scripts…")
+        let cookie = Self.cookieValue(
+            from: ApiKeyManager.shared.get(key: Self.cookieKey) ?? ""
+        )
         Task { @MainActor [weak self] in
             guard let self else { return }
             defer { self.isScanningGame = false }
@@ -338,8 +347,8 @@ final class DiscordRobloxPresence: ObservableObject {
                     path: "v1/games/\(gameKey)/analysis",
                     method: "POST",
                     body: [:],
-                    cookie: "",
-                    timeout: 55
+                    cookie: cookie,
+                    timeout: 150
                 )
                 if let analysis = json["analysis"] as? [String: Any] {
                     let scripts = (analysis["scriptCount"] as? NSNumber)?.intValue ?? 0
@@ -349,15 +358,29 @@ final class DiscordRobloxPresence: ObservableObject {
                     if urls > 0 {
                         parts.append("\(urls) API URLs")
                     }
-                    if let value = (guesses?.first?["value"] as? NSNumber)?.intValue {
-                        parts.append("\(value)s round guess")
+                    if let guess = guesses?.first,
+                       let value = (guess["value"] as? NSNumber)?.intValue {
+                        if let name = guess["name"] as? String, !name.isEmpty {
+                            parts.append("\(value)s in \(name)")
+                        } else {
+                            parts.append("\(value)s round guess")
+                        }
                     }
                     self.setStatus(parts.joined(separator: " · "))
+                    self.currentActivitySignature = nil
+                    if self.isPolling {
+                        self.pendingPoll = true
+                    } else {
+                        self.poll()
+                    }
                 } else {
                     self.setStatus("Game scripts scanned.")
                 }
             } catch {
-                self.setStatus("Couldn't scan game scripts.")
+                self.setStatus(
+                    (error as? LocalizedError)?.errorDescription
+                        ?? "Couldn't scan game scripts."
+                )
             }
         }
     }
@@ -1597,6 +1620,19 @@ final class DiscordRobloxPresence: ObservableObject {
         return json
     }
 
+    private static func apiErrorMessage(from data: Data) -> String? {
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return nil
+        }
+        if let message = object["message"] as? String, !message.isEmpty {
+            return message
+        }
+        if let error = object["error"] as? String, !error.isEmpty {
+            return error.replacingOccurrences(of: "_", with: " ").capitalized + "."
+        }
+        return nil
+    }
+
     private func requestJSONValue(
         path: String,
         method: String,
@@ -1640,6 +1676,12 @@ final class DiscordRobloxPresence: ObservableObject {
                     if (200..<300).contains(http.statusCode) {
                         apiUnavailableUntil = nil
                         return try JSONSerialization.jsonObject(with: data)
+                    }
+                    if (400..<500).contains(http.statusCode),
+                       http.statusCode != 404,
+                       http.statusCode != 429 {
+                        let message = Self.apiErrorMessage(from: data)
+                        throw PresenceError.api(message ?? "Uno API rejected the request (\(http.statusCode)).")
                     }
                     if http.statusCode != 404 && http.statusCode < 500 {
                         didReachAPI = true
