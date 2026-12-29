@@ -4613,6 +4613,7 @@ private struct DiscordRobloxPresenceStatusText: View {
 
 private struct DiscordRobloxPresencePreviewCard: View {
     @ObservedObject private var roblox = DiscordRobloxPresence.shared
+    @State private var showRoundSync = false
 
     var body: some View {
         if let preview = roblox.preview {
@@ -4705,12 +4706,32 @@ private struct DiscordRobloxPresencePreviewCard: View {
                         )
                     }
                 }
+
+                if preview.isGame, preview.roundLabel != nil {
+                    Button {
+                        showRoundSync = true
+                    } label: {
+                        Label("Match Game Timer", systemImage: "timer")
+                            .font(.system(size: 10, weight: .semibold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                            .foregroundStyle(DiscordTheme.accent)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 6)
+                            .background(DiscordTheme.surface, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Match Timer to Game")
+                }
             }
             .padding(10)
             .background(
                 DiscordTheme.selected,
                 in: RoundedRectangle(cornerRadius: 12, style: .continuous)
             )
+            .sheet(isPresented: $showRoundSync) {
+                DiscordRobloxRoundSyncSheet()
+            }
         }
     }
 

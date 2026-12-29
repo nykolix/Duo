@@ -15,6 +15,17 @@ struct DiscordRobloxPresencePreview: Equatable {
     let roundEndsAt: Date?
 }
 
+struct DiscordRobloxRoundPhaseChoice: Identifiable, Equatable {
+    let id: Int
+    let title: String
+    let seconds: Int
+}
+
+struct DiscordRobloxRoundSyncSelection: Equatable {
+    let phaseIndex: Int
+    let remainingSeconds: Int
+}
+
 /// Polls Roblox's presence API for the cookie account (or the configured
 /// username) and turns Roblox activity into Discord rich presence while Uno
 /// is connected.
@@ -79,11 +90,13 @@ final class DiscordRobloxPresence: ObservableObject {
         let roundEndsAt: Date?
         let roundStartedAt: Date?
         let roundSeconds: Int?
+        let phaseIndex: Int
     }
 
     private struct LocalRoundProfile {
         struct Phase {
             let label: String
+            let syncTitle: String
             let seconds: Int
         }
 
@@ -629,22 +642,31 @@ final class DiscordRobloxPresence: ObservableObject {
             // Evade: three 3-minute rounds per map, then map voting and the
             // loading screen before the next map starts.
             return LocalRoundProfile(phases: [
-                .init(label: "Round", seconds: 180),
-                .init(label: "Round", seconds: 180),
-                .init(label: "Round", seconds: 180),
-                .init(label: "Voting Active", seconds: 30),
-                .init(label: "Loading", seconds: 12)
+                .init(label: "Round", syncTitle: "Round 1", seconds: 180),
+                .init(label: "Round", syncTitle: "Round 2", seconds: 180),
+                .init(label: "Round", syncTitle: "Round 3", seconds: 180),
+                .init(label: "Voting Active", syncTitle: "Voting Active", seconds: 30),
+                .init(label: "Loading", syncTitle: "Loading", seconds: 12)
             ])
         case 3717264063:
             // Nico's Nextbots Arcade: round, intermission, preparation.
             return LocalRoundProfile(phases: [
-                .init(label: "Round", seconds: 300),
-                .init(label: "Intermission", seconds: 20),
-                .init(label: "Preparation", seconds: 20)
+                .init(label: "Round", syncTitle: "Round", seconds: 300),
+                .init(label: "Intermission", syncTitle: "Intermission", seconds: 20),
+                .init(label: "Preparation", syncTitle: "Preparation", seconds: 20)
             ])
         default:
             return nil
         }
+    }
+
+    private func localRoundAnchorKey(universeID: Int, serverID: String?) -> String {
+        let trimmedServer = serverID?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let serverKey = (trimmedServer?.isEmpty == false)
+            ? trimmedServer!.lowercased()
+            : "u\(universeID)"
+        return "\(universeID):\(serverKey)"
     }
 
     /// Runs the round cycle from an anchor saved for the current server, so
@@ -656,12 +678,10 @@ final class DiscordRobloxPresence: ObservableObject {
         guard let profile = Self.localRoundProfile(universeID: universeID) else {
             return nil
         }
-        let trimmedServer = serverID?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        let serverKey = (trimmedServer?.isEmpty == false)
-            ? trimmedServer!.lowercased()
-            : "u\(universeID)"
-        let anchorKey = "\(universeID):\(serverKey)"
+        let anchorKey = localRoundAnchorKey(
+            universeID: universeID,
+            serverID: serverID
+        )
         let now = Date()
         let anchor: Date
         if let saved = savedLocalRoundAnchor(for: anchorKey) {
@@ -676,7 +696,7 @@ final class DiscordRobloxPresence: ObservableObject {
         let elapsed = max(0, now.timeIntervalSince(anchor))
         let position = elapsed.truncatingRemainder(dividingBy: cycleSeconds)
         var offset = 0.0
-        for phase in profile.phases {
+        for (index, phase) in profile.phases.enumerated() {
             let duration = Double(phase.seconds)
             if position < offset + duration {
                 let phaseStart = now.addingTimeInterval(-(position - offset))
@@ -689,12 +709,78 @@ final class DiscordRobloxPresence: ObservableObject {
                     remainingSeconds: remaining,
                     roundEndsAt: phaseEnd,
                     roundStartedAt: phaseStart,
-                    roundSeconds: phase.seconds
+                    roundSeconds: phase.seconds,
+                    phaseIndex: index
                 )
             }
             offset += duration
         }
         return nil
+    }
+
+    func localRoundSyncChoices() -> [DiscordRobloxRoundPhaseChoice] {
+        guard let presence = appliedPresence,
+              presence.type == 2,
+              let universeID = presence.universeID,
+              let profile = Self.localRoundProfile(universeID: universeID) else {
+            return []
+        }
+        return profile.phases.enumerated().map { index, phase in
+            DiscordRobloxRoundPhaseChoice(
+                id: index,
+                title: phase.syncTitle,
+                seconds: phase.seconds
+            )
+        }
+    }
+
+    func localRoundSyncSelection() -> DiscordRobloxRoundSyncSelection? {
+        guard let presence = appliedPresence,
+              presence.type == 2,
+              let universeID = presence.universeID,
+              let state = localRoundState(
+                  universeID: universeID,
+                  serverID: presence.serverID
+              ) else {
+            return nil
+        }
+        let remaining = state.roundEndsAt
+            .map { max(1, Int($0.timeIntervalSinceNow.rounded(.up))) }
+            ?? state.remainingSeconds
+            ?? 1
+        return DiscordRobloxRoundSyncSelection(
+            phaseIndex: state.phaseIndex,
+            remainingSeconds: remaining
+        )
+    }
+
+    /// Aligns the local round cycle with the phase and countdown the game is
+    /// showing right now.
+    func syncLocalRound(phaseIndex: Int, remainingSeconds: Int) {
+        guard let presence = appliedPresence,
+              presence.type == 2,
+              let universeID = presence.universeID,
+              let profile = Self.localRoundProfile(universeID: universeID),
+              profile.phases.indices.contains(phaseIndex) else {
+            return
+        }
+        let phase = profile.phases[phaseIndex]
+        let remaining = min(max(remainingSeconds, 1), phase.seconds)
+        let offset = profile.phases[..<phaseIndex]
+            .reduce(0) { $0 + $1.seconds }
+        let elapsedInPhase = phase.seconds - remaining
+        let cycleStart = Date().addingTimeInterval(
+            -Double(offset + elapsedInPhase)
+        )
+        saveLocalRoundAnchor(
+            for: localRoundAnchorKey(
+                universeID: universeID,
+                serverID: presence.serverID
+            ),
+            at: cycleStart
+        )
+        refreshLocalPhase()
+        setStatus("Round timer matched to the game.")
     }
 
     private func savedLocalRoundAnchor(for key: String) -> Date? {
