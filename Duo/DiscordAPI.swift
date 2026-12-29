@@ -202,6 +202,20 @@ final class DiscordAPIClient: @unchecked Sendable {
         )
     }
 
+    func createCategory(
+        guildID: String,
+        name: String
+    ) async throws -> DiscordChannel {
+        try await request(
+            "guilds/\(guildID)/channels",
+            method: "POST",
+            body: [
+                "name": name,
+                "type": 4
+            ]
+        )
+    }
+
     func dmChannels() async throws -> [DiscordDMChannel] {
         try await request("users/@me/channels")
     }

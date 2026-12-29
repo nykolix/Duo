@@ -1277,6 +1277,7 @@ private struct DiscordGuildSidebarView: View {
     @State private var showEventsSheet = false
     @State private var showMessageSearch = false
     @State private var showCreateChannelSheet = false
+    @State private var showCreateCategorySheet = false
     @State private var editingTopicConversation: DiscordConversation?
     @State private var slowModeConversation: DiscordConversation?
     @State private var boostInfo: DiscordGuildBoostInfo?
@@ -1451,6 +1452,9 @@ private struct DiscordGuildSidebarView: View {
             DiscordCreateChannelSheet(session: session, guild: guild) { conversation in
                 openConversation(conversation)
             }
+        }
+        .sheet(isPresented: $showCreateCategorySheet) {
+            DiscordCreateCategorySheet(session: session, guild: guild)
         }
         .sheet(item: $editingTopicConversation) { conversation in
             DiscordEditTopicSheet(session: session, conversation: conversation)
@@ -1749,8 +1753,18 @@ private struct DiscordGuildSidebarView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Events")
 
-                Button {
-                    showCreateChannelSheet = true
+                Menu {
+                    Button {
+                        showCreateChannelSheet = true
+                    } label: {
+                        Label("Create Channel", systemImage: "number")
+                    }
+
+                    Button {
+                        showCreateCategorySheet = true
+                    } label: {
+                        Label("Create Category", systemImage: "folder.badge.plus")
+                    }
                 } label: {
                     Image(systemName: "plus")
                         .font(.system(size: 17, weight: .semibold))
@@ -1761,8 +1775,7 @@ private struct DiscordGuildSidebarView: View {
                             in: RoundedRectangle(cornerRadius: 12, style: .continuous)
                         )
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Create Channel")
+                .accessibilityLabel("Create Channel or Category")
             }
         }
     }
@@ -1808,8 +1821,9 @@ private struct DiscordGuildSidebarView: View {
             !(entry.isText && pinnedStore.isPinned(entry.conversation.id))
         }
         let isCollapsed = collapsedCategories.isCollapsed(section.id, in: guild.id)
+        let showsEmptyCategory = entries.isEmpty && section.channels.isEmpty && section.title != nil
 
-        if !entries.isEmpty {
+        if !entries.isEmpty || showsEmptyCategory {
             if let title = section.title {
                 Button {
                     withAnimation(.easeInOut(duration: 0.16)) {

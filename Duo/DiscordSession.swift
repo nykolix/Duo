@@ -82,6 +82,7 @@ enum DiscordSessionError: LocalizedError {
     case emptyUsername
     case emptyServerName
     case emptyChannelName
+    case emptyCategoryName
     case emptyGroupName
     case invalidConversation
 
@@ -97,6 +98,8 @@ enum DiscordSessionError: LocalizedError {
             return "Enter a server name."
         case .emptyChannelName:
             return "Enter a channel name."
+        case .emptyCategoryName:
+            return "Enter a category name."
         case .emptyGroupName:
             return "Enter a group name."
         case .invalidConversation:
@@ -892,8 +895,6 @@ final class DiscordSession: ObservableObject {
                 .filter { $0.parentId == category.id }
                 .sorted { ($0.position ?? 0) < ($1.position ?? 0) }
 
-            guard !children.isEmpty else { continue }
-
             sections.append(
                 DiscordChannelSection(
                     id: category.id,
@@ -1630,6 +1631,37 @@ final class DiscordSession: ObservableObject {
     private static func normalizedChannelName(_ name: String) -> String {
         let parts = name.lowercased().split(whereSeparator: { $0.isWhitespace })
         return parts.joined(separator: "-")
+    }
+
+    /// Creates a channel category in a server and refreshes the sidebar so it
+    /// shows up ready to hold channels.
+    @discardableResult
+    func createCategory(
+        named name: String,
+        inGuildID guildID: String
+    ) async throws -> DiscordChannel {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            throw DiscordSessionError.emptyCategoryName
+        }
+        guard let client else {
+            throw DiscordSessionError.notConnected
+        }
+
+        let generation = connectGeneration
+        let category = try await client.createCategory(
+            guildID: guildID,
+            name: trimmed
+        )
+        guard generation == connectGeneration, self.client != nil else {
+            throw DiscordSessionError.notConnected
+        }
+
+        if selectedGuildID == guildID {
+            await loadGuildChannels(id: guildID)
+        }
+
+        return category
     }
 
     /// Renames a group DM through Discord and updates the DM list right away.
