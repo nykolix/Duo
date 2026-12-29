@@ -23,8 +23,6 @@ jobs:
   build:
     runs-on: macos-15
     timeout-minutes: 30
-    env:
-      DERIVED: ${{ runner.temp }}/DerivedData
     steps:
       - uses: actions/checkout@v4
 
@@ -48,6 +46,7 @@ jobs:
       - name: Build unsigned app
         run: |
           set -o pipefail
+          DERIVED="$RUNNER_TEMP/DerivedData"
           xcodebuild build \
             -project Duo.xcodeproj \
             -scheme Duo \
@@ -64,6 +63,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          DERIVED="$RUNNER_TEMP/DerivedData"
           WORK="$RUNNER_TEMP/ipa"
           APP="$WORK/Payload/Duo.app"
           mkdir -p "$WORK/Payload"
