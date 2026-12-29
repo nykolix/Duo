@@ -3314,6 +3314,7 @@ private struct DiscordAccountSheet: View {
     @State private var switchingAccountID: String?
     @State private var accountSwitchError: String?
     @AppStorage("UnoRobloxUsername") private var robloxUsername = ""
+    @AppStorage("UnoRobloxAPIBaseURL") private var robloxAPIBaseURL = ""
     @AppStorage(DiscordConfig.appLockEnabledKey) private var faceIDLockEnabled = false
     @AppStorage(DiscordConfig.appAutoLockMinutesKey) private var autoLockMinutes = 0
     @AppStorage(DiscordConfig.friendRequestNotificationsEnabledKey)
@@ -4038,6 +4039,25 @@ private struct DiscordAccountSheet: View {
                                     DiscordRobloxPresence.shared.refreshNow()
                                 }
                                 .onChange(of: robloxUsername) { _, _ in
+                                    DiscordRobloxPresence.shared.scheduleRefresh()
+                                }
+
+                            TextField("Uno API URL (optional)", text: $robloxAPIBaseURL)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .keyboardType(.URL)
+                                .font(.system(size: 13))
+                                .foregroundStyle(DiscordTheme.text)
+                                .padding(.horizontal, 10)
+                                .frame(height: 32)
+                                .background(
+                                    DiscordTheme.selected,
+                                    in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                )
+                                .onSubmit {
+                                    DiscordRobloxPresence.shared.refreshNow()
+                                }
+                                .onChange(of: robloxAPIBaseURL) { _, _ in
                                     DiscordRobloxPresence.shared.scheduleRefresh()
                                 }
 

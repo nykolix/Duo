@@ -30,13 +30,37 @@ final class DiscordRobloxPresence: ObservableObject {
     private static let profileBaseURL = "https://www.roblox.com/users/"
     private static let gameBaseURL = "https://www.roblox.com/games/"
     private static let friendPresenceLimit = 50
-    private static let apiBaseURLs = [
+    private static let defaultAPIBaseURLs = [
         "https://uno-api.freemilk.app",
         "https://unoapi.freemilk.app",
         "https://uno-api--preview.freemilk.app",
         "https://unoapi--preview.freemilk.app"
     ]
+    private static let apiBaseURLDefaultsKey = "UnoRobloxAPIBaseURL"
     private static let roundAnchorDefaultsKey = "UnoRobloxRoundAnchors"
+
+    private static var apiBaseURLs: [String] {
+        let raw = (UserDefaults.standard.string(forKey: apiBaseURLDefaultsKey) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        var urls: [String] = []
+        if !raw.isEmpty {
+            var normalized = raw
+            let lower = normalized.lowercased()
+            if !lower.hasPrefix("http://") && !lower.hasPrefix("https://") {
+                normalized = "https://" + normalized
+            }
+            while normalized.hasSuffix("/") {
+                normalized.removeLast()
+            }
+            if !normalized.isEmpty {
+                urls.append(normalized)
+            }
+        }
+        for base in defaultAPIBaseURLs where !urls.contains(base) {
+            urls.append(base)
+        }
+        return urls
+    }
 
     private struct RobloxPresence {
         let userID: Int
@@ -167,6 +191,7 @@ final class DiscordRobloxPresence: ObservableObject {
     private var activeRoundGameKey: String?
     private var activeRoundServerID: String?
     private var lastResyncAttempts: [String: Date] = [:]
+    private var isScanningGame = false
     private var lookupKey: String?
     private var resolvedUserID: Int?
     private var resolvedUsername: String?
@@ -191,7 +216,7 @@ final class DiscordRobloxPresence: ObservableObject {
         configuration.httpShouldSetCookies = false
         configuration.httpCookieStorage = nil
         configuration.timeoutIntervalForRequest = 12
-        configuration.timeoutIntervalForResource = 20
+        configuration.timeoutIntervalForResource = 60
         return URLSession(configuration: configuration)
     }()
 
@@ -301,16 +326,19 @@ final class DiscordRobloxPresence: ObservableObject {
     /// Roblox cookie and scan its scripts for round timers, endpoints and
     /// values.
     func scanGameScripts() {
-        guard let gameKey = activeRoundGameKey else { return }
+        guard let gameKey = activeRoundGameKey, !isScanningGame else { return }
+        isScanningGame = true
         setStatus("Scanning game scripts…")
         Task { @MainActor [weak self] in
             guard let self else { return }
+            defer { self.isScanningGame = false }
             do {
                 let json = try await self.requestJSON(
                     path: "v1/games/\(gameKey)/analysis",
                     method: "POST",
                     body: [:],
-                    cookie: ""
+                    cookie: "",
+                    timeout: 55
                 )
                 if let analysis = json["analysis"] as? [String: Any] {
                     let scripts = (analysis["scriptCount"] as? NSNumber)?.intValue ?? 0
@@ -1552,13 +1580,15 @@ final class DiscordRobloxPresence: ObservableObject {
         path: String,
         method: String,
         body: [String: Any]?,
-        cookie: String
+        cookie: String,
+        timeout: TimeInterval? = nil
     ) async throws -> [String: Any] {
         let value = try await requestJSONValue(
             path: path,
             method: method,
             body: body,
-            cookie: cookie
+            cookie: cookie,
+            timeout: timeout
         )
         guard let json = value as? [String: Any] else {
             throw PresenceError.requestFailed
@@ -1570,14 +1600,19 @@ final class DiscordRobloxPresence: ObservableObject {
         path: String,
         method: String,
         body: [String: Any]?,
-        cookie: String
+        cookie: String,
+        timeout: TimeInterval? = nil
     ) async throws -> Any {
         let normalized = path.hasPrefix("/") ? String(path.dropFirst()) : path
+        let apiBaseURLs = Self.apiBaseURLs
         var lastError: Error = PresenceError.requestFailed
-        for (index, base) in Self.apiBaseURLs.enumerated() {
+        for (index, base) in apiBaseURLs.enumerated() {
             guard let url = URL(string: "\(base)/\(normalized)") else { continue }
             var request = URLRequest(url: url)
             request.httpMethod = method
+            if let timeout {
+                request.timeoutInterval = timeout
+            }
             request.setValue("application/json", forHTTPHeaderField: "Accept")
             request.setValue("Uno/1.0 (iOS)", forHTTPHeaderField: "User-Agent")
             let activeCookie = robloxCookie.isEmpty ? cookie : robloxCookie
@@ -1595,7 +1630,7 @@ final class DiscordRobloxPresence: ObservableObject {
                     continue
                 }
                 if (http.statusCode == 404 || http.statusCode >= 500),
-                   index + 1 < Self.apiBaseURLs.count {
+                   index + 1 < apiBaseURLs.count {
                     lastError = PresenceError.requestFailed
                     continue
                 }
@@ -1614,7 +1649,259 @@ final class DiscordRobloxPresence: ObservableObject {
                 continue
             }
         }
+        if let fallback = try await directFallback(
+            path: normalized,
+            method: method,
+            body: body,
+            cookie: cookie
+        ) {
+            return fallback
+        }
         throw lastError
+    }
+
+    /// Last-resort path when every Uno API host is unreachable or not
+    /// published yet, so Roblox presence keeps working with enough of the
+    /// original API surface.
+    private func directFallback(
+        path: String,
+        method: String,
+        body: [String: Any]?,
+        cookie: String
+    ) async throws -> Any? {
+        if path.hasPrefix("v1/games/") {
+            let rest = String(path.dropFirst("v1/games/".count))
+            let segments = rest.split(separator: "/").map(String.init)
+            guard segments.count == 1, let universeID = Int(segments[0]) else {
+                return nil
+            }
+            return try await directGameFallback(universeID: universeID, cookie: cookie)
+        }
+        guard path.hasPrefix("v1/roblox/") else { return nil }
+        let rest = String(path.dropFirst("v1/roblox/".count))
+        let queryIndex = rest.firstIndex(of: "?")
+        let route = queryIndex.map { String(rest[..<$0]) } ?? rest
+        let query = queryIndex.map { String(rest[rest.index(after: $0)...]) } ?? ""
+        let segments = route.split(separator: "/").map(String.init)
+        var urlString: String?
+        if route == "usernames" {
+            urlString = "https://users.roblox.com/v1/usernames/users"
+        } else if route == "users/authenticated" {
+            urlString = "https://users.roblox.com/v1/users/authenticated"
+        } else if route == "presence/users" {
+            urlString = "https://presence.roblox.com/v1/presence/users"
+        } else if segments.count == 2, segments[0] == "friends" {
+            urlString = "https://friends.roblox.com/v1/users/\(segments[1])/friends"
+                + (query.isEmpty ? "" : "?\(query)")
+        } else if route == "thumbnails/avatar" {
+            urlString = "https://thumbnails.roblox.com/v1/users/avatar-headshot?"
+                + query.replacingOccurrences(of: "userId=", with: "userIds=")
+        } else if route == "thumbnails/game" {
+            urlString = "https://thumbnails.roblox.com/v1/games/icons?"
+                + query.replacingOccurrences(of: "universeId=", with: "universeIds=")
+        } else if segments.count == 3, segments[0] == "games", segments[2] == "servers" {
+            let limitQuery = query.contains("limit=") ? query : "limit=100"
+            urlString = "https://games.roblox.com/v1/games/\(segments[1])/servers/Public?\(limitQuery)"
+        } else if segments.count == 2, segments[0] == "places" {
+            urlString = "https://games.roblox.com/v1/games/multiget-place-details?placeIds=\(segments[1])"
+        } else if segments.count == 2, segments[0] == "games", let universeID = Int(segments[1]) {
+            return try await directGameFallback(universeID: universeID, cookie: cookie)
+        }
+        guard let urlString else { return nil }
+        return try await directRobloxRequest(
+            urlString: urlString,
+            method: method,
+            body: body,
+            cookie: cookie
+        )
+    }
+
+    private func directGameFallback(
+        universeID: Int,
+        cookie: String
+    ) async throws -> Any {
+        let raw = try await directRobloxRequest(
+            urlString: "https://games.roblox.com/v1/games?universeIds=\(universeID)",
+            method: "GET",
+            body: nil,
+            cookie: cookie
+        ) as? [String: Any] ?? [:]
+        let rows = raw["data"] as? [[String: Any]] ?? []
+        guard let first = rows.first else {
+            throw PresenceError.requestFailed
+        }
+
+        var rating: Int?
+        if let votes = try? await directRobloxRequest(
+            urlString: "https://games.roblox.com/v1/games/votes?universeIds=\(universeID)",
+            method: "GET",
+            body: nil,
+            cookie: cookie
+        ) as? [String: Any],
+           let voteRows = votes["data"] as? [[String: Any]] {
+            let row = voteRows.first(where: { ($0["id"] as? Int) == universeID }) ?? voteRows.first
+            if let up = row?["upVotes"] as? Int,
+               let down = row?["downVotes"] as? Int,
+               up + down > 0 {
+                rating = Int((Double(up) / Double(up + down) * 100).rounded())
+            }
+        }
+
+        let rawGenre = (first["genre_l2"] as? String)
+            ?? (first["genre_l1"] as? String)
+            ?? (first["genre"] as? String)
+        let genre = rawGenre?.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        var live: [String: Any] = [
+            "universeId": first["id"] as? Int ?? universeID,
+            "name": first["name"] as? String ?? "",
+            "creatorName": (first["creator"] as? [String: Any])?["name"] as? String ?? "",
+            "playing": first["playing"] as? Int ?? 0,
+            "visits": first["visits"] as? Int ?? 0,
+            "favoritedCount": first["favoritedCount"] as? Int ?? 0,
+            "maxPlayers": first["maxPlayers"] as? Int ?? 0
+        ]
+        if let rootPlaceID = first["rootPlaceId"] as? Int {
+            live["rootPlaceId"] = rootPlaceID
+        }
+        if let genre, !genre.isEmpty, genre.caseInsensitiveCompare("All") != .orderedSame {
+            live["genre"] = genre
+        }
+        if let rating {
+            live["ratingPercent"] = rating
+        }
+
+        var game: [String: Any] = ["universeId": universeID]
+        if let rootPlaceID = first["rootPlaceId"] as? Int {
+            game["rootPlaceId"] = rootPlaceID
+        }
+        if let profile = Self.fallbackGameProfile(universeID: universeID) {
+            for (key, value) in profile {
+                game[key] = value
+            }
+        } else {
+            game["displayName"] = first["name"] as? String ?? ""
+        }
+        return ["game": game, "live": live]
+    }
+
+    private static func fallbackGameProfile(universeID: Int) -> [String: Any]? {
+        switch universeID {
+        case 3647333358:
+            return [
+                "slug": "evade",
+                "displayName": "Evade",
+                "tagline": "Outrun the nextbots",
+                "round": [
+                    "roundSeconds": 180,
+                    "supportsSync": true
+                ]
+            ]
+        case 3717264063:
+            return [
+                "slug": "nicos-nextbots",
+                "displayName": "Nico's Nextbots",
+                "tagline": "Escaping the nextbots",
+                "round": [
+                    "roundSeconds": 300,
+                    "supportsSync": true
+                ]
+            ]
+        default:
+            return nil
+        }
+    }
+
+    private func directRobloxRequest(
+        urlString: String,
+        method: String,
+        body: [String: Any]?,
+        cookie: String,
+        csrfRetry: Bool = true
+    ) async throws -> Any {
+        guard let url = URL(string: urlString) else {
+            throw PresenceError.requestFailed
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = method
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("https://www.roblox.com", forHTTPHeaderField: "Origin")
+        request.setValue("https://www.roblox.com/", forHTTPHeaderField: "Referer")
+        request.setValue(
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
+            forHTTPHeaderField: "User-Agent"
+        )
+        let activeCookie = robloxCookie.isEmpty ? cookie : robloxCookie
+        if !activeCookie.isEmpty {
+            request.setValue(".ROBLOSECURITY=\(activeCookie)", forHTTPHeaderField: "Cookie")
+        }
+        if let body {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        }
+
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse else {
+            throw PresenceError.requestFailed
+        }
+        if http.statusCode == 401 {
+            if let updated = Self.rotatedCookie(from: http), updated != robloxCookie {
+                robloxCookie = updated
+                _ = ApiKeyManager.shared.set(key: Self.cookieKey, value: updated)
+            }
+            throw PresenceError.invalidCookie
+        }
+        if http.statusCode == 403,
+           csrfRetry,
+           let token = http.value(forHTTPHeaderField: "x-csrf-token")
+               ?? http.value(forHTTPHeaderField: "X-CSRF-TOKEN"),
+           !token.isEmpty {
+            var retryRequest = request
+            retryRequest.setValue(token, forHTTPHeaderField: "X-CSRF-TOKEN")
+            let (retryData, retryResponse) = try await session.data(for: retryRequest)
+            guard let retryHttp = retryResponse as? HTTPURLResponse,
+                  (200..<300).contains(retryHttp.statusCode) else {
+                throw PresenceError.requestFailed
+            }
+            if let updated = Self.rotatedCookie(from: retryHttp), updated != robloxCookie {
+                robloxCookie = updated
+                _ = ApiKeyManager.shared.set(key: Self.cookieKey, value: updated)
+            }
+            return try JSONSerialization.jsonObject(with: retryData)
+        }
+        guard (200..<300).contains(http.statusCode) else {
+            throw PresenceError.requestFailed
+        }
+        if let updated = Self.rotatedCookie(from: http), updated != robloxCookie {
+            robloxCookie = updated
+            _ = ApiKeyManager.shared.set(key: Self.cookieKey, value: updated)
+        }
+        return try JSONSerialization.jsonObject(with: data)
+    }
+
+    private static func rotatedCookie(from response: HTTPURLResponse) -> String? {
+        let marker = ".ROBLOSECURITY="
+        for (key, value) in response.allHeaderFields {
+            guard let key = key as? String,
+                  key.caseInsensitiveCompare("Set-Cookie") == .orderedSame,
+                  let header = value as? String,
+                  let range = header.range(of: marker, options: .caseInsensitive) else {
+                continue
+            }
+            let remainder = header[range.upperBound...]
+            let end = remainder.firstIndex(where: {
+                $0 == ";" || $0 == "," || $0.isWhitespace || $0.isNewline
+            }) ?? remainder.endIndex
+            var cookieValue = String(remainder[..<end])
+            if cookieValue.hasPrefix("\""), cookieValue.hasSuffix("\""), cookieValue.count >= 2 {
+                cookieValue = String(cookieValue.dropFirst().dropLast())
+            }
+            cookieValue = cookieValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !cookieValue.isEmpty, cookieValue.lowercased() != "deleted" {
+                return cookieValue
+            }
+        }
+        return nil
     }
 
     /// Uno API forwards `.ROBLOSECURITY` rotations from Roblox in this
