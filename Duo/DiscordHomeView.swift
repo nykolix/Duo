@@ -4196,7 +4196,7 @@ private struct DiscordAccountSheet: View {
                         }
                         .buttonStyle(.plain)
 
-                        Text("On your PC, open UnoFallGuysBridge.bat and type this code once. Leave its window open while you play — it checks for Fall Guys every few seconds and Uno shows your presence with live player counts.")
+                        Text("On your PC, open UnoFallGuysBridge.bat and type this code once. Leave its window open while you play — it follows each show, from matchmaking and loading a map through the round, leaderboard and results, and Uno shows it live.")
                             .font(.system(size: 11))
                             .foregroundStyle(DiscordTheme.muted)
                             .fixedSize(horizontal: false, vertical: true)
@@ -4790,7 +4790,13 @@ private struct DiscordFallGuysPresencePreviewCard: View {
                             .lineLimit(2)
                     }
 
-                    if let startedAt = preview.startedAt {
+                    if let endAt = preview.countdownEndsAt, let tickFrom = preview.startedAt {
+                        TimelineView(.periodic(from: tickFrom, by: 1)) { context in
+                            Text("Ends in \(countdownText(to: endAt, from: context.date))")
+                                .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                                .foregroundStyle(DiscordTheme.accent)
+                        }
+                    } else if let startedAt = preview.startedAt {
                         TimelineView(.periodic(from: startedAt, by: 1)) { context in
                             Text("Session \(sessionText(from: startedAt, to: context.date))")
                                 .font(.system(size: 10, weight: .medium).monospacedDigit())
@@ -4845,6 +4851,13 @@ private struct DiscordFallGuysPresencePreviewCard: View {
         if hours > 0 {
             return String(format: "%d:%02d:%02d", hours, minutes, remaining)
         }
+        return String(format: "%d:%02d", minutes, remaining)
+    }
+
+    private func countdownText(to end: Date, from now: Date) -> String {
+        let seconds = max(0, Int(end.timeIntervalSince(now)))
+        let minutes = seconds / 60
+        let remaining = seconds % 60
         return String(format: "%d:%02d", minutes, remaining)
     }
 }

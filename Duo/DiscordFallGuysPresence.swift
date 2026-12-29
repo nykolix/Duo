@@ -7,6 +7,7 @@ struct DiscordFallGuysPresencePreview: Equatable {
     let iconURL: URL?
     let statusLine: String?
     let startedAt: Date?
+    let countdownEndsAt: Date?
     let linkURL: URL?
 }
 
@@ -25,7 +26,7 @@ final class DiscordFallGuysPresence: ObservableObject {
     private static let fallGuysStoreURL = "https://store.steampowered.com/app/1097150/"
     private static let epicStoreURL = "https://store.epicgames.com/p/fall-guys"
     private static let fallGuysImageURL = "https://cdn.cloudflare.steamstatic.com/steam/apps/1097150/header.jpg"
-    private static let pollInterval: TimeInterval = 5
+    private static let pollInterval: TimeInterval = 2
     private static let playerCountTTL: TimeInterval = 15
     private static let statsTTL: TimeInterval = 300
 
@@ -58,13 +59,31 @@ final class DiscordFallGuysPresence: ObservableObject {
         let achievementsTotal: Int?
     }
 
+    private enum MatchPhase: String {
+        case lobby
+        case matchmaking
+        case joining
+        case preparing
+        case playing
+        case leaderboard
+        case picking
+        case results
+    }
+
     private struct PCBridgeState {
         let online: Bool
         let playing: Bool
+        let phase: MatchPhase?
         let map: String?
         let players: Int?
         let alive: Int?
         let qualified: Int?
+        let qualify: Int?
+        let final: Bool
+        let round: Int?
+        let timeLeft: Int?
+        let localResult: String?
+        let position: Int?
     }
 
     @Published private(set) var status = ""
@@ -90,10 +109,18 @@ final class DiscordFallGuysPresence: ObservableObject {
     private var sessionStartedAt: Date?
     private var playerCount: Int?
     private var playerCountFetchedAt: Date?
+    private var matchPhase: MatchPhase?
     private var matchMap: String?
     private var matchPlayers: Int?
     private var matchAlive: Int?
     private var matchQualified: Int?
+    private var matchQualify: Int?
+    private var matchFinal = false
+    private var matchRound: Int?
+    private var matchTimeLeft: Int?
+    private var matchLocalResult: String?
+    private var matchPosition: Int?
+    private var roundEndsAt: Date?
     private var statsSteamID: String?
     private var stats: PlayerStats?
     private var statsFetchedAt: Date?
@@ -277,13 +304,26 @@ final class DiscordFallGuysPresence: ObservableObject {
         let playing = (json["playing"] as? NSNumber)?.boolValue ?? false
         let map = (json["map"] as? String)?
             .trimmingCharacters(in: .whitespacesAndNewlines)
+        let phaseRaw = (json["phase"] as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        let resultRaw = (json["localResult"] as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
         return PCBridgeState(
             online: online,
             playing: playing,
+            phase: phaseRaw.flatMap(MatchPhase.init(rawValue:)),
             map: (map?.isEmpty == false) ? map : nil,
             players: Self.intValue(json["players"]),
             alive: Self.intValue(json["alive"]),
-            qualified: Self.intValue(json["qualified"])
+            qualified: Self.intValue(json["qualified"]),
+            qualify: Self.intValue(json["qualify"]),
+            final: (json["final"] as? NSNumber)?.boolValue ?? false,
+            round: Self.intValue(json["round"]),
+            timeLeft: Self.intValue(json["timeLeft"]),
+            localResult: (resultRaw == "qualified" || resultRaw == "eliminated") ? resultRaw : nil,
+            position: Self.intValue(json["position"])
         )
     }
 
@@ -291,10 +331,28 @@ final class DiscordFallGuysPresence: ObservableObject {
         _ bridge: PCBridgeState,
         generation: Int
     ) async {
+        matchPhase = bridge.phase
         matchMap = bridge.map
         matchPlayers = bridge.players
         matchAlive = bridge.alive
         matchQualified = bridge.qualified
+        matchQualify = bridge.qualify
+        matchFinal = bridge.final
+        matchRound = bridge.round
+        matchTimeLeft = bridge.timeLeft
+        matchLocalResult = bridge.localResult
+        matchPosition = bridge.position
+        if bridge.phase == .playing, let timeLeft = bridge.timeLeft, timeLeft > 0 {
+            let candidate = Date().addingTimeInterval(TimeInterval(timeLeft))
+            if let existing = roundEndsAt,
+               abs(existing.timeIntervalSince(candidate)) <= 12 {
+                // Keep the anchored countdown to avoid drifting between polls.
+            } else {
+                roundEndsAt = candidate
+            }
+        } else {
+            roundEndsAt = nil
+        }
         let startedAt = beginSessionIfNeeded()
         await refreshPlayerCountIfNeeded()
         guard pollGeneration == generation else { return }
@@ -302,10 +360,18 @@ final class DiscordFallGuysPresence: ObservableObject {
     }
 
     private func clearMatchInfo() {
+        matchPhase = nil
         matchMap = nil
         matchPlayers = nil
         matchAlive = nil
         matchQualified = nil
+        matchQualify = nil
+        matchFinal = false
+        matchRound = nil
+        matchTimeLeft = nil
+        matchLocalResult = nil
+        matchPosition = nil
+        roundEndsAt = nil
     }
 
     private func pollSteamAPI(
@@ -630,22 +696,41 @@ final class DiscordFallGuysPresence: ObservableObject {
     }
 
     private func applyFallGuysActivity(startedAt: Date) {
-        let details = matchMap.map { Self.clamped($0, 128) } ?? "Playing on PC"
-        let stateParts = Self.activityParts(
-            alive: matchAlive,
+        let text = Self.presenceText(
+            phase: matchPhase,
+            map: matchMap,
             players: matchPlayers,
+            alive: matchAlive,
             qualified: matchQualified,
+            qualify: matchQualify,
+            isFinal: matchFinal,
+            round: matchRound,
+            localResult: matchLocalResult,
+            position: matchPosition,
             playerCount: playerCount,
             stats: stats
         )
-        let state = stateParts ?? "Playing on PC"
+        let details = text.details
+        let state = text.state
+        let now = Date()
+        let activeCountdownEnd: Date? = {
+            guard matchPhase == .playing, let end = roundEndsAt, end > now else { return nil }
+            return end
+        }()
         let profileURL = profileURLString
             ?? resolvedSteamID.map { "https://steamcommunity.com/profiles/\($0)" }
+        let timerSignature: String
+        if let activeCountdownEnd {
+            timerSignature = "end:\(Int(activeCountdownEnd.timeIntervalSince1970))"
+        } else {
+            timerSignature = "start:\(Int(startedAt.timeIntervalSince1970))"
+        }
         let signatureParts: [String] = [
             details,
             state,
             profileURL ?? "",
-            personaName ?? ""
+            personaName ?? "",
+            timerSignature
         ]
         let signature = signatureParts.joined(separator: "|")
 
@@ -655,6 +740,12 @@ final class DiscordFallGuysPresence: ObservableObject {
         }
         updateActiveState(true)
 
+        var timestamps: [String: Int] = [:]
+        if let activeCountdownEnd {
+            timestamps["end"] = Int(activeCountdownEnd.timeIntervalSince1970 * 1000)
+        } else {
+            timestamps["start"] = Int(startedAt.timeIntervalSince1970 * 1000)
+        }
         var activity: [String: Any] = [
             "name": "Fall Guys",
             "type": 0,
@@ -662,9 +753,7 @@ final class DiscordFallGuysPresence: ObservableObject {
             "details": details,
             "state": state,
             "status_display_type": 2,
-            "timestamps": [
-                "start": Int(startedAt.timeIntervalSince1970 * 1000)
-            ]
+            "timestamps": timestamps
         ]
         if let profileURL, !profileURL.isEmpty {
             activity["details_url"] = profileURL
@@ -698,6 +787,7 @@ final class DiscordFallGuysPresence: ObservableObject {
             iconURL: URL(string: Self.fallGuysImageURL),
             statusLine: state,
             startedAt: startedAt,
+            countdownEndsAt: activeCountdownEnd,
             linkURL: URL(string: profileURL ?? Self.epicStoreURL)
         )
         if preview != newPreview {
@@ -768,6 +858,134 @@ final class DiscordFallGuysPresence: ObservableObject {
         }
         guard !parts.isEmpty else { return nil }
         return clamped(parts.joined(separator: " · "), 128)
+    }
+
+    private static func presenceText(
+        phase: MatchPhase?,
+        map: String?,
+        players: Int?,
+        alive: Int?,
+        qualified: Int?,
+        qualify: Int?,
+        isFinal: Bool,
+        round: Int?,
+        localResult: String?,
+        position: Int?,
+        playerCount: Int?,
+        stats: PlayerStats?
+    ) -> (details: String, state: String) {
+        let steamPart: String? = {
+            guard let count = playerCount, count > 0 else { return nil }
+            return "\(compactCount(count)) playing on Steam"
+        }()
+
+        if let phase {
+            switch phase {
+            case .lobby:
+                return (
+                    "In Lobby",
+                    joined(["Main Menu", steamPart])
+                )
+            case .matchmaking:
+                return (
+                    "Matchmaking",
+                    joined(["Searching for a show", steamPart])
+                )
+            case .joining:
+                return (
+                    "Matchmaking",
+                    joined(["Joining show", steamPart])
+                )
+            case .preparing:
+                let title = map ?? "Fall Guys"
+                var parts: [String] = []
+                if isFinal { parts.append("Final Round") }
+                parts.append("Preparing")
+                if let round, round > 0, !isFinal { parts.append("Round \(round)") }
+                return (title, parts.joined(separator: " · "))
+            case .picking:
+                var parts: [String] = []
+                if let round, round > 0 {
+                    parts.append("Round \(round) next")
+                } else {
+                    parts.append("Waiting for the next round")
+                }
+                return ("Picking Next Map", parts.joined(separator: " · "))
+            case .leaderboard:
+                let title = map ?? "Round Results"
+                var parts: [String] = []
+                if let localResult {
+                    parts.append(localResult == "qualified" ? "Qualified" : "Eliminated")
+                }
+                parts.append("Leaderboard")
+                return (title, parts.joined(separator: " · "))
+            case .results:
+                var parts: [String] = []
+                if localResult == "qualified", isFinal {
+                    parts.append("Crown Winner")
+                } else if let position, position > 0 {
+                    parts.append("Show Complete")
+                    parts.append("\(ordinal(position)) place")
+                } else if localResult == "eliminated" {
+                    parts.append("Eliminated")
+                } else {
+                    parts.append("Show Complete")
+                }
+                return ("Show Results", parts.joined(separator: " · "))
+            case .playing:
+                let title = map ?? "Fall Guys"
+                var parts: [String] = []
+                if isFinal { parts.append("Final Round") }
+                if let alive {
+                    if let players, players > 0 {
+                        parts.append("\(alive)/\(players) alive")
+                    } else {
+                        parts.append("\(alive) alive")
+                    }
+                }
+                if let qualify, qualify > 0 {
+                    if isFinal {
+                        parts.append("1 to win")
+                    } else if let qualified, qualified > 0 {
+                        parts.append("\(min(qualified, qualify))/\(qualify) qualified")
+                    } else {
+                        parts.append("\(qualify) qualify")
+                    }
+                } else if let qualified, qualified > 0 {
+                    parts.append("\(qualified) qualified")
+                }
+                if let steamPart { parts.append(steamPart) }
+                return (title, parts.isEmpty ? "Playing on PC" : joined(parts))
+            }
+        }
+
+        let details = map.map { clamped($0, 128) } ?? "Playing on PC"
+        let legacy = activityParts(
+            alive: alive,
+            players: players,
+            qualified: qualified,
+            playerCount: playerCount,
+            stats: stats
+        )
+        return (details, legacy ?? "Playing on PC")
+    }
+
+    private static func joined(_ parts: [String?]) -> String {
+        let values = parts.compactMap { value -> String? in
+            guard let value, !value.isEmpty else { return nil }
+            return value
+        }
+        return values.isEmpty ? "Fall Guys" : clamped(values.joined(separator: " · "), 128)
+    }
+
+    private static func joined(_ parts: [String]) -> String {
+        clamped(parts.joined(separator: " · "), 128)
+    }
+
+    private static func ordinal(_ value: Int) -> String {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .ordinal
+        return formatter.string(from: NSNumber(value: value)) ?? String(value)
     }
 
     private static func statusText(
