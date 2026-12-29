@@ -42,6 +42,7 @@ function Get-FallGuysMapName {
     $raw = (($RoundId + ' ' + $SceneName).ToLowerInvariant()) -replace '[^a-z0-9]', ''
     if ($raw) {
         $known = @(
+            @('aerialtableau', 'Cylinder Stumble'),
             @('knockoutfp10squadsopener1', 'BLASTGON'),
             @('knockoutfp10squadsopener6', 'Winter Games'),
             @('knockoutfp10squadsopener7', 'NAUTICAL SHAMBLE'),
@@ -303,6 +304,88 @@ function Get-FallGuysMapName {
     return $null
 }
 
+function Get-FallGuysShareCodeName {
+    param([string]$Code)
+    if (-not $Code) { return $null }
+    $normalized = ($Code.ToUpperInvariant() -replace '[^0-9A-Z]', '')
+    if ($normalized -notmatch '^[0-9]{12}$') { return $null }
+    $names = @{
+        '815720064895' = 'Blunder Boat'
+        '854152530290' = 'Circle o'' Slime'
+        '966383559205' = 'Magnet Mayhem'
+        '108002621923' = 'Mind The Gap'
+        '100754958724' = 'Box Party'
+        '065607412282' = 'Chicken Gulch'
+        '384839632097' = 'Clumsy Carnival'
+        '805865424380' = 'Bubblegum Brew'
+        '324744332280' = 'Clumsy Caverns'
+        '244781300769' = 'Gold Rush'
+        '361347979449' = 'Gooprope Rodeo'
+        '057537713041' = 'Castle Siege'
+        '995334021607' = 'Dragon Dashers'
+        '396981923044' = 'Bubbling Brook'
+        '417355722924' = 'Clumsy Crusade'
+        '413020568814' = 'Dodge Dive Survive'
+        '563338209483' = 'Blunder Blocks'
+        '734126339896' = 'Cylinder Stumble'
+        '546075370756' = 'Pier Pressure'
+        '329097920888' = 'High Tide'
+        '736963275989' = 'Rotate & Eliminate'
+        '961703926848' = 'Slime Cycle'
+        '654318178151' = 'Space Bouncers'
+        '856551696669' = 'Tea Time'
+        '287526750032' = 'Shape Up'
+        '658129802261' = 'Slide N'' Smash'
+        '957613667102' = 'Sort It Out'
+        '725267877802' = 'Top of the Trash'
+        '073116389053' = 'Trick or Trapeze'
+        '720889289739' = 'Spooky Slingers'
+        '526298258649' = 'Roller Derby'
+        '057956794945' = 'Slime Saloon'
+        '329867264118' = 'Slimeball Showdown'
+        '027589670239' = 'Slippy Slopes'
+        '242620771977' = 'The Hop-a-Drome'
+        '524179783592' = 'Treasure Trove'
+        '571323088529' = 'Pine Climb'
+        '862234991900' = 'Rebound Run'
+        '819380866716' = 'Rooftop Rush'
+        '436125998293' = 'Seaside Sprint'
+        '413195120855' = 'Rollin'' Ruins'
+        '103763786667' = 'Eduardo Escapades'
+        '897137554404' = 'NAUTICAL SHAMBLE'
+        '055623361236' = 'WEBBED HEIGHTS'
+        '651183343856' = 'Fall Royale'
+        '485110754536' = 'Winter Games'
+        '278901416815' = 'BLASTGON'
+        '335963767570' = 'Hex-a-spectre'
+        '779241995269' = 'Breaking Blast Ball'
+        '145982674305' = 'FAN-SIEGE ROTATION'
+        '877361766758' = 'Trampillas Tramposas'
+        '495928875234' = 'Floatboat Heroes'
+        '300851347218' = 'Wipeout Waves'
+        '425032891615' = 'Invasion of the Bean Snatchers'
+        '539942029792' = 'Bouncy Travel'
+        '390410454784' = 'The Swirlygig'
+        '810518350724' = 'Bubble Gum Roll'
+        '462238645825' = 'Zero-G Zone'
+        '813725953209' = 'In-Egg-Out'
+        '507462681076' = 'Lake in the mountains'
+        '000133989703' = 'Speed attack'
+        '046415415306' = 'MEOW-FO ROYALE'
+        '618928623683' = 'Space Fall'
+        '890092533418' = 'Classico'
+        '911720384168' = 'Dual Climb'
+        '629667088109' = 'Extra-Beanestial'
+        '617771142813' = 'Heat ''n'' Balance'
+        '975220190960' = 'Lava on the Rhino!'
+        '281945032969' = 'OBSIDIAN PEAK'
+        '542567565615' = 'THE JUKEBOX'
+        '970082493134' = 'VIRTUAL VISTA'
+    }
+    if ($names.ContainsKey($normalized)) { return $names[$normalized] }
+    return $null
+}
+
 function Get-FallGuysSceneToken {
     param([string]$Line)
     $markers = @('Game level to load: ', 'Loading game level scene ', 'LoadGameLevelSceneASync COMPLETE for scene ')
@@ -347,6 +430,8 @@ function Start-FallGuysRound {
     $S.sceneName = $SceneName
     $S.sceneRoundStarted = $FromScene
     $S.map = Get-FallGuysMapName -RoundId $RoundId -SceneName $SceneName
+    $shareName = Get-FallGuysShareCodeName -Code $S.shareCode
+    if ($shareName) { $S.map = $shareName }
     $S.showCompleted = $false
     if (Test-FallGuysFinalRound -RoundId $RoundId -MapName $S.map) {
         $S.final = $true
@@ -377,6 +462,7 @@ function New-FallGuysState {
         sceneRoundStarted = $false
         roundPendingLoad = $false
         hadOptions = $false
+        shareCode = ''
         finishedMap = $null
         finishedLocalResult = ''
         showCompleted = $false
@@ -414,6 +500,7 @@ function Reset-FallGuysRound($S) {
 function Reset-FallGuysShow($S) {
     Reset-FallGuysRound $S
     $S.roundNumber = 0
+    $S.shareCode = ''
     $S.finishedMap = $null
     $S.finishedLocalResult = ''
     $S.showCompleted = $false
@@ -637,6 +724,7 @@ while ($true) {
                                                 'StateQualificationScreen' {
                                                     $St.phase = 'leaderboard'
                                                     $St.roundEnded = $true
+                                                    $St.shareCode = ''
                                                     if (-not $St.finishedMap) { $St.finishedMap = $St.map }
                                                     if (-not $St.finishedLocalResult) { $St.finishedLocalResult = $St.localResult }
                                                 }
@@ -703,6 +791,13 @@ while ($true) {
                                                     }
                                                 }
                                             }
+                                        } elseif ($line.Contains('[RoundLoader] Load UGC via share code: ')) {
+                                            $shareMatch = [regex]::Match($line, 'Load UGC via share code:\s*([0-9]{4}-[0-9]{4}-[0-9]{4})')
+                                            if ($shareMatch.Success) {
+                                                $St.shareCode = $shareMatch.Groups[1].Value.Trim().ToUpperInvariant()
+                                                $shareName = Get-FallGuysShareCodeName -Code $St.shareCode
+                                                if ($shareName) { $St.map = $shareName }
+                                            }
                                         } elseif ($line.Contains('Loading game level scene ') -or
                                                   $line.Contains('Game level to load: ') -or
                                                   $line.Contains('LoadGameLevelSceneASync COMPLETE for scene ')) {
@@ -750,10 +845,16 @@ while ($true) {
                                                     if (-not $St.hadOptions -and (Test-FallGuysFinalRound -RoundId $St.roundId -MapName $St.map)) { $St.final = $true }
                                                 }
                                             }
+                                            $shareName = Get-FallGuysShareCodeName -Code $St.shareCode
+                                            if ($shareName) {
+                                                $St.map = $shareName
+                                                if (-not $St.hadOptions -and (Test-FallGuysFinalRound -RoundId $St.roundId -MapName $St.map)) { $St.final = $true }
+                                            }
                                             $St.phase = 'preparing'
                                             $St.prepared = $true
                                             $St.roundEnded = $false
                                             $St.roundPendingLoad = $false
+                                            $St.shareCode = ''
                                             $St.finishedMap = $null
                                             $St.finishedLocalResult = ''
                                         } elseif ($line.Contains('[GameSession] Changing state from Countdown to Playing')) {
@@ -782,6 +883,7 @@ while ($true) {
                                             if ($St.phase -eq 'playing' -or $St.phase -eq 'preparing') {
                                                 $St.phase = 'leaderboard'
                                                 $St.roundEnded = $true
+                                                $St.shareCode = ''
                                                 if (-not $St.finishedMap) { $St.finishedMap = $St.map }
                                                 if (-not $St.finishedLocalResult) { $St.finishedLocalResult = $St.localResult }
                                                 $St.roundStartedAt = $null

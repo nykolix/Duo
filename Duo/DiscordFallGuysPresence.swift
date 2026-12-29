@@ -28,7 +28,6 @@ final class DiscordFallGuysPresence: ObservableObject {
     private static let epicStoreURL = "https://store.epicgames.com/p/fall-guys"
     private static let fallGuysImageURL = "https://cdn.cloudflare.steamstatic.com/steam/apps/1097150/header.jpg"
     private static let pollInterval: TimeInterval = 2
-    private static let playerCountTTL: TimeInterval = 15
     private static let statsTTL: TimeInterval = 300
 
     private enum FallGuysError: LocalizedError {
@@ -108,8 +107,7 @@ final class DiscordFallGuysPresence: ObservableObject {
     private var profileURLString: String?
     private var currentActivitySignature: String?
     private var sessionStartedAt: Date?
-    private var playerCount: Int?
-    private var playerCountFetchedAt: Date?
+    private var bridgeFailureCount = 0
     private var matchPhase: MatchPhase?
     private var matchMap: String?
     private var matchPlayers: Int?
@@ -176,6 +174,7 @@ final class DiscordFallGuysPresence: ObservableObject {
         pollTask = nil
         isPolling = false
         pendingPoll = false
+        bridgeFailureCount = 0
         clearActivity(clearSession: true)
         setStatus("")
     }
@@ -240,8 +239,9 @@ final class DiscordFallGuysPresence: ObservableObject {
                         generation: generation
                     ) {
                         guard self.pollGeneration == generation else { return }
+                        self.bridgeFailureCount = 0
                         if bridge.playing {
-                            await self.applyPCBridgeState(bridge, generation: generation)
+                            self.applyPCBridgeState(bridge)
                             return
                         }
                         self.clearMatchInfo()
@@ -256,9 +256,14 @@ final class DiscordFallGuysPresence: ObservableObject {
                         }
                     } else if steamInput.isEmpty {
                         guard self.pollGeneration == generation else { return }
-                        self.clearMatchInfo()
-                        self.clearActivity(clearSession: true)
-                        self.setStatus("Couldn't reach the Uno PC bridge. Check your connection.")
+                        self.bridgeFailureCount += 1
+                        if self.bridgeFailureCount >= 3 || !self.isActive {
+                            self.clearMatchInfo()
+                            self.clearActivity(clearSession: true)
+                            self.setStatus("Couldn't reach the Uno PC bridge. Check your connection.")
+                        } else {
+                            self.setStatus("Reconnecting to the Uno PC bridge...")
+                        }
                         return
                     } else {
                         self.clearMatchInfo()
@@ -328,10 +333,7 @@ final class DiscordFallGuysPresence: ObservableObject {
         )
     }
 
-    private func applyPCBridgeState(
-        _ bridge: PCBridgeState,
-        generation: Int
-    ) async {
+    private func applyPCBridgeState(_ bridge: PCBridgeState) {
         matchPhase = bridge.phase
         matchMap = bridge.map
         matchPlayers = bridge.players
@@ -355,8 +357,6 @@ final class DiscordFallGuysPresence: ObservableObject {
             roundEndsAt = nil
         }
         let startedAt = beginSessionIfNeeded()
-        await refreshPlayerCountIfNeeded()
-        guard pollGeneration == generation else { return }
         applyFallGuysActivity(startedAt: startedAt)
     }
 
@@ -529,8 +529,6 @@ final class DiscordFallGuysPresence: ObservableObject {
     }
 
     private func refreshLiveStats(steamID: String, key: String?) async {
-        await refreshPlayerCountIfNeeded()
-
         guard let key, !key.isEmpty else { return }
         let now = Date()
         let statsFresh = statsSteamID == steamID &&
@@ -549,32 +547,6 @@ final class DiscordFallGuysPresence: ObservableObject {
             statsSteamID = steamID
             statsFetchedAt = Date()
         }
-    }
-
-    private func refreshPlayerCountIfNeeded() async {
-        let now = Date()
-        if playerCount == nil ||
-            playerCountFetchedAt == nil ||
-            now.timeIntervalSince(playerCountFetchedAt ?? .distantPast) >= Self.playerCountTTL {
-            if let count = try? await fetchPlayerCount() {
-                playerCount = count
-                playerCountFetchedAt = Date()
-            }
-        }
-    }
-
-    private func fetchPlayerCount() async throws -> Int {
-        guard let url = URL(
-            string: "https://api.steampowered.com/ISteamUserStats/GetNumberOfCurrentPlayers/v1/?appid=\(Self.fallGuysAppID)"
-        ) else {
-            throw FallGuysError.requestFailed
-        }
-        let json = try await fetchJSON(url: url, key: nil)
-        guard let response = json["response"] as? [String: Any],
-              let count = (response["player_count"] as? NSNumber)?.intValue else {
-            throw FallGuysError.requestFailed
-        }
-        return count
     }
 
     private func fetchPlaytimeMinutes(
@@ -708,7 +680,6 @@ final class DiscordFallGuysPresence: ObservableObject {
             round: matchRound,
             localResult: matchLocalResult,
             position: matchPosition,
-            playerCount: playerCount,
             stats: stats
         )
         let details = text.details
@@ -833,7 +804,6 @@ final class DiscordFallGuysPresence: ObservableObject {
         alive: Int?,
         players: Int?,
         qualified: Int?,
-        playerCount: Int?,
         stats: PlayerStats?
     ) -> String? {
         var parts: [String] = []
@@ -846,9 +816,6 @@ final class DiscordFallGuysPresence: ObservableObject {
         }
         if let qualified, qualified > 0 {
             parts.append("\(qualified) qualified")
-        }
-        if let count = playerCount, count > 0 {
-            parts.append("\(compactCount(count)) playing on Steam")
         }
         if let minutes = stats?.playtimeMinutes, minutes > 0 {
             parts.append("\(formatPlaytime(minutes)) played")
@@ -873,37 +840,24 @@ final class DiscordFallGuysPresence: ObservableObject {
         round: Int?,
         localResult: String?,
         position: Int?,
-        playerCount: Int?,
         stats: PlayerStats?
     ) -> (details: String, state: String) {
-        let steamPart: String? = {
-            guard let count = playerCount, count > 0 else { return nil }
-            return "\(compactCount(count)) playing on Steam"
-        }()
-
         if let phase {
             switch phase {
             case .lobby:
-                return (
-                    "In Lobby",
-                    joined(["Main Menu", steamPart])
-                )
+                return ("In Lobby", "Main Menu")
             case .matchmaking:
-                return (
-                    "Matchmaking",
-                    joined(["Searching for a show", steamPart])
-                )
+                return ("Matchmaking", "Searching for a show")
             case .joining:
-                return (
-                    "Matchmaking",
-                    joined(["Joining show", steamPart])
-                )
+                return ("Matchmaking", "Joining show")
             case .preparing:
                 let title = map ?? "Fall Guys"
-                var parts: [String] = []
-                if isFinal { parts.append("Final Round") }
-                parts.append("Preparing")
-                if let round, round > 0, !isFinal { parts.append("Round \(round)") }
+                var parts: [String] = ["Preparing"]
+                if isFinal {
+                    parts.append("Final Round")
+                } else if let round, round > 0 {
+                    parts.append("Round \(round)")
+                }
                 return (title, parts.joined(separator: " · "))
             case .picking:
                 var parts: [String] = []
@@ -956,7 +910,6 @@ final class DiscordFallGuysPresence: ObservableObject {
                 } else if let qualified, qualified > 0 {
                     parts.append("\(qualified) qualified")
                 }
-                if let steamPart { parts.append(steamPart) }
                 return (title, parts.isEmpty ? "Playing on PC" : joined(parts))
             }
         }
@@ -966,7 +919,6 @@ final class DiscordFallGuysPresence: ObservableObject {
             alive: alive,
             players: players,
             qualified: qualified,
-            playerCount: playerCount,
             stats: stats
         )
         return (details, legacy ?? "Playing on PC")
@@ -1128,22 +1080,6 @@ final class DiscordFallGuysPresence: ObservableObject {
     private static func clamped(_ value: String, _ limit: Int) -> String {
         guard value.count > limit else { return value }
         return String(value.prefix(max(0, limit - 3))) + "..."
-    }
-
-    private static func compactCount(_ value: Int) -> String {
-        if value >= 1_000_000 {
-            let millions = Double(value) / 1_000_000
-            return millions >= 10
-                ? String(format: "%.0fM", millions)
-                : String(format: "%.1fM", millions)
-        }
-        if value >= 1_000 {
-            let thousands = Double(value) / 1_000
-            return thousands >= 10
-                ? String(format: "%.0fK", thousands)
-                : String(format: "%.1fK", thousands)
-        }
-        return String(value)
     }
 
     private static func formatPlaytime(_ minutes: Int) -> String {
