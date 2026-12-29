@@ -3359,7 +3359,6 @@ private struct DiscordAccountSheet: View {
     @State private var switchingAccountID: String?
     @State private var accountSwitchError: String?
     @AppStorage("UnoRobloxUsername") private var robloxUsername = ""
-    @AppStorage("UnoSteamProfile") private var steamProfile = ""
     @AppStorage("UnoPCBridgeCode") private var pcCode = ""
     @State private var pcCodeCopied = false
     @AppStorage(DiscordConfig.appLockEnabledKey) private var faceIDLockEnabled = false
@@ -4196,7 +4195,7 @@ private struct DiscordAccountSheet: View {
                         }
                         .buttonStyle(.plain)
 
-                        Text("On your PC, open UnoFallGuysBridge.bat and type this code once. Leave its window open while you play — it follows each show, from matchmaking and loading a map through the round, leaderboard and results, and Uno shows it live.")
+                        Text("On your PC, open UnoFallGuysBridge.bat and type this code once. Leave its window open while you play — it follows each show, from matchmaking and loading a map through the round, leaderboard and results, and Uno shows it live. No Steam account is needed.")
                             .font(.system(size: 11))
                             .foregroundStyle(DiscordTheme.muted)
                             .fixedSize(horizontal: false, vertical: true)
@@ -4204,24 +4203,6 @@ private struct DiscordAccountSheet: View {
                         DiscordFallGuysPresenceStatusText()
 
                         DiscordFallGuysPresencePreviewCard()
-
-                        TextField("Steam profile (optional)", text: $steamProfile)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .font(.system(size: 13))
-                            .foregroundStyle(DiscordTheme.text)
-                            .padding(.horizontal, 10)
-                            .frame(height: 32)
-                            .background(
-                                DiscordTheme.selected,
-                                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            )
-                            .onSubmit {
-                                DiscordFallGuysPresence.shared.refreshNow()
-                            }
-                            .onChange(of: steamProfile) { _, _ in
-                                DiscordFallGuysPresence.shared.scheduleRefresh()
-                            }
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
