@@ -4084,6 +4084,37 @@ private struct DiscordAccountSheet: View {
 
                             DiscordRobloxPresencePreviewCard()
 
+                            Button {
+                                if let url = URL(
+                                    string: "https://github.com/nykolix/Uno/blob/main/pc/UnoEvadeBridge.bat"
+                                ) {
+                                    UIApplication.shared.open(url)
+                                }
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "arrow.down.circle.fill")
+                                        .font(.system(size: 14, weight: .semibold))
+                                    Text("Get the Evade PC bridge")
+                                        .font(.system(size: 13, weight: .semibold))
+                                    Spacer(minLength: 0)
+                                    Image(systemName: "arrow.up.forward.app.fill")
+                                        .font(.system(size: 12, weight: .semibold))
+                                }
+                                .foregroundStyle(DiscordTheme.accent)
+                                .padding(.horizontal, 10)
+                                .frame(height: 34)
+                                .background(
+                                    DiscordTheme.selected,
+                                    in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                )
+                            }
+                            .buttonStyle(.plain)
+
+                            Text("Playing Evade on your PC? Open UnoEvadeBridge.bat and enter the same PC bridge code shown under Fall Guys on PC. While Roblox is in front, it reads the map vote, map, timer and result from the game and Uno shows them live.")
+                                .font(.system(size: 11))
+                                .foregroundStyle(DiscordTheme.muted)
+                                .fixedSize(horizontal: false, vertical: true)
+
                             Text("If Uno was closed, a Shortcuts automation (App → Roblox → Is Opened → Wake Uno) wakes it in the background.")
                                 .font(.system(size: 11))
                                 .foregroundStyle(DiscordTheme.muted)
@@ -4101,6 +4132,9 @@ private struct DiscordAccountSheet: View {
                             .stroke(Color.white.opacity(0.04), lineWidth: 1)
                     }
                     .onAppear {
+                        if pcCode.isEmpty {
+                            pcCode = Self.makePCBridgeCode()
+                        }
                         DiscordRobloxPresence.shared.refreshNow()
                     }
 

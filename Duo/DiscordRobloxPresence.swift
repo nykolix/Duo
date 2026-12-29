@@ -23,6 +23,10 @@ final class DiscordRobloxPresence: ObservableObject {
     private static let robloxApplicationID = "363445589247131668"
     private static let usernameDefaultsKey = "UnoRobloxUsername"
     private static let cookieKey = "ROBLOX_SECURITY_COOKIE"
+    private static let pcCodeDefaultsKey = "UnoPCBridgeCode"
+    private static let apiBaseURL = "https://uno-api-yymr.freemilk.app"
+    private static let evadeUniverseID = 3647333358
+    private static let evadeRootPlaceID = 9872472334
     private static let profileBaseURL = "https://www.roblox.com/users/"
     private static let gameBaseURL = "https://www.roblox.com/games/"
     private static let friendPresenceLimit = 50
@@ -101,6 +105,17 @@ final class DiscordRobloxPresence: ObservableObject {
         )
     }
 
+    private struct PCBridgeState: Equatable {
+        let phase: String?
+        let map: String?
+        let mapOptions: [String]
+        let timeLeft: Int?
+        let result: String?
+        let round: Int?
+        let placeID: String?
+        let serverID: String?
+    }
+
     private enum PresenceError: LocalizedError {
         case invalidCookie
         case accountNotFound
@@ -128,6 +143,12 @@ final class DiscordRobloxPresence: ObservableObject {
         !Self.cookieValue(
             from: ApiKeyManager.shared.get(key: Self.cookieKey) ?? ""
         ).isEmpty
+    }
+
+    private static var pcCode: String {
+        (UserDefaults.standard.string(forKey: pcCodeDefaultsKey) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .uppercased()
     }
 
     private static let defaultPollInterval: TimeInterval = 30
@@ -163,6 +184,21 @@ final class DiscordRobloxPresence: ObservableObject {
     )?
     private var thumbnailCache: [String: (url: String?, fetchedAt: Date)] = [:]
     private var externalAssetCache: [String: (path: String?, fetchedAt: Date)] = [:]
+    private var pcBridgeState: PCBridgeState?
+    private var pcBridgeWatching = false
+    private var pcBridgeWatchGeneration = 0
+    private var pcBridgeTimer: Timer?
+    private var pcBridgeRefreshInFlight = false
+    private var pcBridgeFailureCount = 0
+    private var pcBridgeRoundEndsAt: Date?
+    private var pcBridgePriorityKey: String?
+    private var lastSnapshot: (
+        presence: RobloxPresence,
+        context: PresenceContext,
+        artwork: PresenceArtwork,
+        accountID: Int,
+        accountName: String
+    )?
 
     private let session: URLSession = {
         let configuration = URLSessionConfiguration.default
@@ -265,6 +301,8 @@ final class DiscordRobloxPresence: ObservableObject {
 
     private func clearDisplayedActivity() {
         preview = nil
+        lastSnapshot = nil
+        stopPCBridgeWatch(clearState: true)
         guard currentActivityIdentity != nil || currentActivitySignature != nil else {
             return
         }
@@ -962,6 +1000,140 @@ final class DiscordRobloxPresence: ObservableObject {
         }
     }
 
+    private func startPCBridgeWatchIfNeeded() {
+        guard !pcBridgeWatching else { return }
+        pcBridgeWatching = true
+        pcBridgeWatchGeneration += 1
+        pcBridgeFailureCount = 0
+        let timer = Timer(timeInterval: 0.75, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.refreshPCBridgeIfNeeded()
+            }
+        }
+        timer.tolerance = 0.15
+        RunLoop.main.add(timer, forMode: .common)
+        pcBridgeTimer = timer
+        refreshPCBridgeIfNeeded()
+    }
+
+    private func stopPCBridgeWatch(clearState: Bool) {
+        pcBridgeWatching = false
+        pcBridgeWatchGeneration += 1
+        pcBridgeTimer?.invalidate()
+        pcBridgeTimer = nil
+        pcBridgeFailureCount = 0
+        guard clearState else { return }
+        pcBridgeState = nil
+        pcBridgeRoundEndsAt = nil
+        pcBridgePriorityKey = nil
+    }
+
+    private func refreshPCBridgeIfNeeded() {
+        guard pcBridgeWatching, !pcBridgeRefreshInFlight else { return }
+        let code = Self.pcCode
+        guard !code.isEmpty else { return }
+        let pollGen = pollGeneration
+        let watchGen = pcBridgeWatchGeneration
+        pcBridgeRefreshInFlight = true
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { self.pcBridgeRefreshInFlight = false }
+            do {
+                let state = try await self.fetchPCBridgeState(code: code)
+                guard self.pollGeneration == pollGen,
+                      self.pcBridgeWatchGeneration == watchGen,
+                      self.pcBridgeWatching else {
+                    return
+                }
+                self.pcBridgeFailureCount = 0
+                let changed: Bool
+                if let state {
+                    changed = self.pcBridgeState != state
+                    self.pcBridgeState = state
+                } else {
+                    changed = self.pcBridgeState != nil
+                    self.pcBridgeState = nil
+                    self.pcBridgeRoundEndsAt = nil
+                    self.pcBridgePriorityKey = nil
+                }
+                if changed, let snapshot = self.lastSnapshot {
+                    self.apply(
+                        snapshot.presence,
+                        context: snapshot.context,
+                        artwork: snapshot.artwork,
+                        accountID: snapshot.accountID,
+                        accountName: snapshot.accountName
+                    )
+                }
+            } catch {
+                guard self.pollGeneration == pollGen,
+                      self.pcBridgeWatchGeneration == watchGen,
+                      self.pcBridgeWatching else {
+                    return
+                }
+                self.pcBridgeFailureCount += 1
+                guard self.pcBridgeFailureCount >= 4, self.pcBridgeState != nil else {
+                    return
+                }
+                self.pcBridgeState = nil
+                self.pcBridgeRoundEndsAt = nil
+                self.pcBridgePriorityKey = nil
+                if let snapshot = self.lastSnapshot {
+                    self.apply(
+                        snapshot.presence,
+                        context: snapshot.context,
+                        artwork: snapshot.artwork,
+                        accountID: snapshot.accountID,
+                        accountName: snapshot.accountName
+                    )
+                }
+            }
+        }
+    }
+
+    private func fetchPCBridgeState(code: String) async throws -> PCBridgeState? {
+        guard var components = URLComponents(string: "\(Self.apiBaseURL)/v1/pc/roblox") else {
+            throw PresenceError.requestFailed
+        }
+        components.queryItems = [URLQueryItem(name: "code", value: code)]
+        guard let url = components.url else { throw PresenceError.requestFailed }
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.timeoutInterval = 3
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse,
+              (200..<300).contains(http.statusCode),
+              let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw PresenceError.requestFailed
+        }
+        let online = (json["online"] as? NSNumber)?.boolValue ?? false
+        let playing = (json["playing"] as? NSNumber)?.boolValue ?? false
+        guard online, playing else { return nil }
+        let app = (json["app"] as? String)?.lowercased()
+        guard app == nil || app == "evade" else { return nil }
+        let phase = (json["phase"] as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        let map = (json["map"] as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawOptions = json["mapOptions"] as? [String] ?? []
+        let options = rawOptions
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        let result = (json["result"] as? String)?.lowercased()
+        return PCBridgeState(
+            phase: (phase?.isEmpty == false) ? phase : nil,
+            map: (map?.isEmpty == false) ? map : nil,
+            mapOptions: Array(options.prefix(6)),
+            timeLeft: Self.intValue(json["timeLeft"]),
+            result: (result == "survived" || result == "downed") ? result : nil,
+            round: Self.intValue(json["round"]),
+            placeID: Self.stringValue(json["placeId"]),
+            serverID: Self.stringValue(json["serverId"])
+        )
+    }
+
     private func apply(
         _ presence: RobloxPresence,
         context: PresenceContext,
@@ -977,6 +1149,8 @@ final class DiscordRobloxPresence: ObservableObject {
             return
         }
 
+        lastSnapshot = (presence, context, artwork, accountID, accountName)
+
         let profileURL = "\(Self.profileBaseURL)\(accountID)/profile"
         let details: String
         let state: String?
@@ -986,14 +1160,62 @@ final class DiscordRobloxPresence: ObservableObject {
         var buttonURLs: [String] = []
         var statusDisplayType = 0
 
+        let rootPlaceID = context.rootPlaceID ?? presence.rootPlaceID
+        let knownGame = RobloxKnownGames.game(universeID: presence.universeID)
+            ?? RobloxKnownGames.game(rootPlaceID: rootPlaceID)
+        let isEvade = presence.type == 2 && (
+            presence.universeID == Self.evadeUniverseID
+                || rootPlaceID == Self.evadeRootPlaceID
+                || presence.placeID == Self.evadeRootPlaceID
+                || knownGame?.slug == "evade"
+        )
+        if isEvade, !Self.pcCode.isEmpty {
+            startPCBridgeWatchIfNeeded()
+        } else {
+            stopPCBridgeWatch(clearState: true)
+        }
+        var activeBridge: PCBridgeState?
+        if isEvade, let bridge = pcBridgeState {
+            if let bridgeServer = bridge.serverID, !bridgeServer.isEmpty,
+               let presenceServer = presence.serverID, !presenceServer.isEmpty,
+               bridgeServer.caseInsensitiveCompare(presenceServer) != .orderedSame {
+                activeBridge = nil
+            } else {
+                activeBridge = bridge
+            }
+        }
+        let bridgeKey: String? = activeBridge.map { bridge in
+            [
+                bridge.phase ?? "",
+                bridge.map ?? "",
+                bridge.result ?? "",
+                bridge.mapOptions.joined(separator: ","),
+                bridge.round.map { String($0) } ?? ""
+            ].joined(separator: "|")
+        }
+        let bridgeChanged = bridgeKey != pcBridgePriorityKey
+        pcBridgePriorityKey = bridgeKey
+        var bridgeCountdownEnd: Date?
+        if let activeBridge,
+           (activeBridge.phase == nil || activeBridge.phase == "voting" || activeBridge.phase == "playing"),
+           let timeLeft = activeBridge.timeLeft, timeLeft > 0 {
+            let candidate = Date().addingTimeInterval(TimeInterval(timeLeft))
+            if let existing = pcBridgeRoundEndsAt,
+               abs(existing.timeIntervalSince(candidate)) <= 12 {
+                bridgeCountdownEnd = existing
+            } else {
+                pcBridgeRoundEndsAt = candidate
+                bridgeCountdownEnd = candidate
+            }
+        } else {
+            pcBridgeRoundEndsAt = nil
+        }
+
         switch presence.type {
         case 2:
-            let rootPlaceID = context.rootPlaceID ?? presence.rootPlaceID
             let rawName = (presence.gameName ?? context.gameName ?? "")
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             let profile = context.profile
-            let knownGame = RobloxKnownGames.game(universeID: presence.universeID)
-                ?? RobloxKnownGames.game(rootPlaceID: rootPlaceID)
             let gameTitle = knownGame?.displayName
                 ?? profile?.displayName
                 ?? (rawName.isEmpty ? "A Roblox game" : rawName)
@@ -1002,36 +1224,42 @@ final class DiscordRobloxPresence: ObservableObject {
                 gameTitle: gameTitle,
                 knownGame: knownGame
             )
-            if let mapName, !mapName.isEmpty {
-                details = Self.clamped("\(gameTitle) · \(mapName)", 128)
+            if let activeBridge {
+                let scene = Self.bridgeText(activeBridge)
+                details = Self.clamped(scene.details, 128)
+                state = Self.clamped(scene.state, 128)
             } else {
-                details = Self.clamped(gameTitle, 128)
-            }
-
-            var parts: [String] = []
-            if let server = context.server {
-                parts.append("\(server.playing)/\(server.maxPlayers) in server")
-                if let fps = server.fps, fps > 0 {
-                    parts.append("\(Int(fps.rounded())) FPS")
+                if let mapName, !mapName.isEmpty {
+                    details = Self.clamped("\(gameTitle) · \(mapName)", 128)
+                } else {
+                    details = Self.clamped(gameTitle, 128)
                 }
+
+                var parts: [String] = []
+                if let server = context.server {
+                    parts.append("\(server.playing)/\(server.maxPlayers) in server")
+                    if let fps = server.fps, fps > 0 {
+                        parts.append("\(Int(fps.rounded())) FPS")
+                    }
+                }
+                if let playing = context.totalPlaying, playing > 0 {
+                    parts.append("\(Self.compactCount(playing)) playing")
+                }
+                if context.friendsInServer > 0 {
+                    parts.append(
+                        context.friendsInServer == 1
+                            ? "1 friend here"
+                            : "\(context.friendsInServer) friends here"
+                    )
+                } else if context.friendsInGame > 0 {
+                    parts.append(
+                        context.friendsInGame == 1
+                            ? "1 friend playing"
+                            : "\(context.friendsInGame) friends playing"
+                    )
+                }
+                state = Self.joined(parts, limit: 128)
             }
-            if let playing = context.totalPlaying, playing > 0 {
-                parts.append("\(Self.compactCount(playing)) playing")
-            }
-            if context.friendsInServer > 0 {
-                parts.append(
-                    context.friendsInServer == 1
-                        ? "1 friend here"
-                        : "\(context.friendsInServer) friends here"
-                )
-            } else if context.friendsInGame > 0 {
-                parts.append(
-                    context.friendsInGame == 1
-                        ? "1 friend playing"
-                        : "\(context.friendsInGame) friends playing"
-                )
-            }
-            state = Self.joined(parts, limit: 128)
 
             let gameURL = rootPlaceID.map { "\(Self.gameBaseURL)\($0)" }
             let joinURL: String? = {
@@ -1089,9 +1317,13 @@ final class DiscordRobloxPresence: ObservableObject {
             "platform": DiscordPlatformIndicator.current.activityPlatform,
             "details": details
         ]
-        activity["timestamps"] = [
-            "start": Int(startedAt.timeIntervalSince1970 * 1000)
-        ]
+        var timestamps: [String: Int] = [:]
+        if activeBridge != nil, let end = bridgeCountdownEnd {
+            timestamps["end"] = Int(end.timeIntervalSince1970 * 1000)
+        } else {
+            timestamps["start"] = Int(startedAt.timeIntervalSince1970 * 1000)
+        }
+        activity["timestamps"] = timestamps
         if let state {
             activity["state"] = state
         }
@@ -1207,8 +1439,50 @@ final class DiscordRobloxPresence: ObservableObject {
         DiscordSpotifyPresence.shared.setRobloxActivity(
             payload: activity,
             displayed: displayed,
-            priority: identityChanged ? .high : .low
+            priority: (identityChanged || bridgeChanged) ? .high : .low
         )
+    }
+
+    private static func bridgeText(_ bridge: PCBridgeState) -> (details: String, state: String) {
+        let phase = (bridge.phase ?? "playing").lowercased()
+        let map = bridge.map?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanMap = (map?.isEmpty == false) ? map : nil
+        switch phase {
+        case "voting":
+            let options = bridge.mapOptions.filter { !$0.isEmpty }
+            let text = options.isEmpty
+                ? "Voting for the next map"
+                : "Voting: " + options.joined(separator: " · ")
+            return ("Evade · Map Vote", text)
+        case "results":
+            let details = cleanMap.map { "Evade · \($0)" } ?? "Evade · Round Results"
+            let state: String
+            if bridge.result == "survived" {
+                state = "Survived the round"
+            } else if bridge.result == "downed" {
+                state = "Downed"
+            } else {
+                state = "Round complete"
+            }
+            return (details, state)
+        case "menu":
+            return ("Evade", "In the main menu")
+        default:
+            let details = cleanMap.map { "Evade · \($0)" } ?? "Evade"
+            let state: String
+            if let round = bridge.round, round > 0 {
+                state = "Round \(round) in progress"
+            } else {
+                state = "Round in progress"
+            }
+            return (details, state)
+        }
+    }
+
+    private static func intValue(_ raw: Any?) -> Int? {
+        if let number = raw as? NSNumber { return number.intValue }
+        if let value = raw as? Int { return value }
+        return nil
     }
 
     private static func assetsPayload(_ artwork: PresenceArtwork) -> [String: String] {
