@@ -570,6 +570,9 @@ Write-Host ''
 $lastPlaying = $false
 $first = $true
 $lastError = ''
+$lastPostedBody = ''
+$lastPostedAt = [datetime]::MinValue
+$nextPostAt = [datetime]::MinValue
 
 $logPath = $null
 $logFileKey = ''
@@ -692,6 +695,10 @@ while ($true) {
                                                     $St.phase = 'lobby'
                                                     Reset-FallGuysShow $St
                                                 }
+                                                'StatePrivateLobby' {
+                                                    $St.phase = 'lobby'
+                                                    Reset-FallGuysShow $St
+                                                }
                                                 'StateMatchmaking' {
                                                     $St.phase = 'matchmaking'
                                                     Reset-FallGuysShow $St
@@ -701,7 +708,7 @@ while ($true) {
                                                     Reset-FallGuysShow $St
                                                 }
                                                 'StateConnectToGame' {
-                                                    if ($St.phase -eq 'matchmaking' -or -not $St.phase) { $St.phase = 'joining' }
+                                                    if ($St.phase -eq 'matchmaking' -or $statePrev -eq 'StatePrivateLobby' -or -not $St.phase) { $St.phase = 'joining' }
                                                 }
                                                 'StateConnectionAuthentication' {
                                                     if ($St.phase -eq 'matchmaking' -or $St.phase -eq 'joining' -or -not $St.phase) {
@@ -963,6 +970,7 @@ while ($true) {
                     if ($elapsed -lt 0) { $elapsed = 0 }
                     $payload['elapsed'] = $elapsed
                 }
+                if ($St.localResult) { $payload['localResult'] = $St.localResult }
             }
             'leaderboard' {
                 if ($St.finishedMap) { $payload['map'] = $St.finishedMap }
@@ -991,30 +999,36 @@ while ($true) {
     }
 
     $body = $payload | ConvertTo-Json -Compress
-    $post = Send-BridgeStatus -Url "$apiBase/v1/pc/presence" -Body $body -HasCurl $hasCurl
-    if ($post.Ok) {
-        $lastError = ''
-        if ($first -or $playing -ne $lastPlaying) {
-            $stamp = Get-Date -Format 'HH:mm:ss'
-            if ($playing) {
-                Write-Host "$stamp Fall Guys is running - Uno is showing your presence."
-            } else {
-                Write-Host "$stamp Waiting for Fall Guys..."
+    $now = Get-Date
+    $bodyChanged = $body -ne $lastPostedBody
+    $heartbeatDue = ($now - $lastPostedAt).TotalSeconds -ge 5
+    $postDue = ($first -or $bodyChanged -or $heartbeatDue) -and ($now -ge $nextPostAt)
+    if ($postDue) {
+        $post = Send-BridgeStatus -Url "$apiBase/v1/pc/presence" -Body $body -HasCurl $hasCurl
+        if ($post.Ok) {
+            $lastError = ''
+            $lastPostedBody = $body
+            $lastPostedAt = Get-Date
+            $nextPostAt = [datetime]::MinValue
+            if ($first -or $playing -ne $lastPlaying) {
+                $stamp = Get-Date -Format 'HH:mm:ss'
+                if ($playing) {
+                    Write-Host "$stamp Fall Guys is running - Uno is showing your presence."
+                } else {
+                    Write-Host "$stamp Waiting for Fall Guys..."
+                }
+                $first = $false
+                $lastPlaying = $playing
             }
-            $first = $false
-            $lastPlaying = $playing
-        }
-    } else {
-        $message = "Cannot reach Uno API ($($post.Error)). Retrying..."
-        if ($lastError -ne $message) {
-            Write-Host (Get-Date -Format 'HH:mm:ss') $message
-            $lastError = $message
+        } else {
+            $nextPostAt = $now.AddSeconds(2)
+            $message = "Cannot reach Uno API ($($post.Error)). Retrying..."
+            if ($lastError -ne $message) {
+                Write-Host (Get-Date -Format 'HH:mm:ss') $message
+                $lastError = $message
+            }
         }
     }
 
-    if ($playing) {
-        Start-Sleep -Milliseconds 1000
-    } else {
-        Start-Sleep -Milliseconds 500
-    }
+    Start-Sleep -Milliseconds 500
 }

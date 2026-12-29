@@ -28,6 +28,7 @@ final class DiscordFallGuysPresence: ObservableObject {
     private static let epicStoreURL = "https://store.epicgames.com/p/fall-guys"
     private static let fallGuysImageURL = "https://cdn.cloudflare.steamstatic.com/steam/apps/1097150/header.jpg"
     private static let pollInterval: TimeInterval = 1
+    private static let livePollInterval: TimeInterval = 0.5
     private static let statsTTL: TimeInterval = 300
 
     private enum FallGuysError: LocalizedError {
@@ -101,11 +102,13 @@ final class DiscordFallGuysPresence: ObservableObject {
     private var pollGeneration = 0
     private var isPolling = false
     private var pendingPoll = false
+    private var lastPollStartedAt = Date.distantPast
     private var resolvedInput: String?
     private var resolvedSteamID: String?
     private var personaName: String?
     private var profileURLString: String?
     private var currentActivitySignature: String?
+    private var lastPresenceText: (details: String, state: String)?
     private var sessionStartedAt: Date?
     private var bridgeFailureCount = 0
     private var matchPhase: MatchPhase?
@@ -154,14 +157,22 @@ final class DiscordFallGuysPresence: ObservableObject {
 
     private func startTimer() {
         timer?.invalidate()
-        let timer = Timer(timeInterval: Self.pollInterval, repeats: true) { [weak self] _ in
+        let timer = Timer(timeInterval: Self.livePollInterval, repeats: true) { [weak self] _ in
             Task { @MainActor in
-                self?.poll()
+                self?.timerFired()
             }
         }
-        timer.tolerance = 0.2
+        timer.tolerance = 0.1
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
+    }
+
+    private func timerFired() {
+        let interval = matchPhase == nil ? Self.pollInterval : Self.livePollInterval
+        guard Date().timeIntervalSince(lastPollStartedAt) >= interval - 0.05 else {
+            return
+        }
+        poll()
     }
 
     func stop() {
@@ -199,6 +210,7 @@ final class DiscordFallGuysPresence: ObservableObject {
     func resendActivity() {
         guard currentActivitySignature != nil || preview != nil else { return }
         currentActivitySignature = nil
+        lastPresenceText = nil
         applyCurrentActivity()
         if isPolling {
             pendingPoll = true
@@ -210,6 +222,7 @@ final class DiscordFallGuysPresence: ObservableObject {
     private func poll() {
         guard !isPolling else { return }
         isPolling = true
+        lastPollStartedAt = Date()
         pollGeneration += 1
         let generation = pollGeneration
         pollTask = Task { @MainActor [weak self] in
@@ -712,6 +725,17 @@ final class DiscordFallGuysPresence: ObservableObject {
         }
         updateActiveState(true)
 
+        let priority: DiscordPresencePriority
+        if let previous = lastPresenceText,
+           previous.details == details,
+           Self.isStatOnlyState(previous.state),
+           Self.isStatOnlyState(state) {
+            priority = .low
+        } else {
+            priority = .high
+        }
+        lastPresenceText = (details, state)
+
         var timestamps: [String: Int] = [:]
         if let activeCountdownEnd {
             timestamps["end"] = Int(activeCountdownEnd.timeIntervalSince1970 * 1000)
@@ -751,7 +775,8 @@ final class DiscordFallGuysPresence: ObservableObject {
         )
         DiscordSpotifyPresence.shared.setFallGuysActivity(
             payload: activity,
-            displayed: displayed
+            displayed: displayed,
+            priority: priority
         )
 
         let newPreview = DiscordFallGuysPresencePreview(
@@ -777,6 +802,7 @@ final class DiscordFallGuysPresence: ObservableObject {
     private func clearActivity(clearSession: Bool) {
         updateActiveState(false)
         preview = nil
+        lastPresenceText = nil
         clearMatchInfo()
         if clearSession {
             self.clearSession()
@@ -889,6 +915,9 @@ final class DiscordFallGuysPresence: ObservableObject {
             case .playing:
                 let title = roundTitle(map: map, isFinal: isFinal, round: round)
                 var parts: [String] = []
+                if let localResult {
+                    parts.append(localResult == "qualified" ? "Qualified" : "Eliminated")
+                }
                 if let alive {
                     if let players, players > 0 {
                         parts.append("\(alive)/\(players) alive")
@@ -919,6 +948,25 @@ final class DiscordFallGuysPresence: ObservableObject {
             stats: stats
         )
         return (details, legacy ?? "Playing on PC")
+    }
+
+    private static func isStatOnlyState(_ state: String) -> Bool {
+        let parts = state.components(separatedBy: " · ")
+        guard !parts.isEmpty else { return false }
+        return parts.allSatisfy { part in
+            if part == "Playing" || part == "1 to win" { return true }
+            let tokens = part.split(separator: " ")
+            guard tokens.count >= 2,
+                  (tokens[tokens.count - 1] == "alive" ||
+                   tokens[tokens.count - 1] == "qualified") else {
+                return false
+            }
+            let numbers = tokens[0].split(separator: "/")
+            guard !numbers.isEmpty else { return false }
+            return numbers.allSatisfy { value in
+                !value.isEmpty && value.allSatisfy(\.isNumber)
+            }
+        }
     }
 
     private static func roundTitle(map: String?, isFinal: Bool, round: Int?) -> String {

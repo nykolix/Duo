@@ -1,5 +1,10 @@
 import Foundation
 
+enum DiscordPresencePriority {
+    case low
+    case high
+}
+
 @MainActor
 final class DiscordGatewayClient {
     private var token: String
@@ -22,6 +27,28 @@ final class DiscordGatewayClient {
     private var lastReceiveAt = Date()
     private var connectionPhase = "none"
     private var presenceSubscriptions: [String: Set<String>] = [:]
+
+    private struct PresenceUpdate {
+        let activities: [[String: Any]]
+        let status: String
+        let signature: String
+        let priority: DiscordPresencePriority
+        let force: Bool
+    }
+
+    private static let presenceBurstLimit: Double = 5
+    private static let presenceRefillPerSecond: Double = 5.0 / 60.0
+    private static let presenceLowMinInterval: TimeInterval = 5
+    private static let presenceHighMinInterval: TimeInterval = 1.5
+
+    private var desiredPresence: PresenceUpdate?
+    private var pendingPresence: PresenceUpdate?
+    private var lastSentPresenceSignature: String?
+    private var presenceSendTask: Task<Void, Never>?
+    private var presenceConnectionGeneration = 0
+    private var presenceTokens: Double = DiscordGatewayClient.presenceBurstLimit
+    private var presenceTokensUpdatedAt = Date()
+    private var lastPresenceSentAt: Date?
 
     private(set) var isReady = false
     var onMessageCreate: ((DiscordMessage) -> Void)?
@@ -81,6 +108,7 @@ final class DiscordGatewayClient {
         shouldRun = false
         reconnectTask?.cancel()
         reconnectTask = nil
+        desiredPresence = nil
         closeSocket()
     }
 
@@ -129,6 +157,7 @@ final class DiscordGatewayClient {
         let socket = session.webSocketTask(with: request)
         socket.maximumMessageSize = 64 * 1024 * 1024
         self.socket = socket
+        resetPresenceTransport()
         socket.resume()
 
         let socketForLoop = socket
@@ -284,6 +313,7 @@ final class DiscordGatewayClient {
             connectionTimeoutTask = nil
             connectionPhase = "ready"
             setReady(true)
+            schedulePresenceDrain()
             resendPresenceSubscriptions()
             onStatusChange?("Ready")
             onReadyData?(ready)
@@ -300,9 +330,20 @@ final class DiscordGatewayClient {
             connectionTimeoutTask?.cancel()
             connectionTimeoutTask = nil
             connectionPhase = "ready"
+            lastSentPresenceSignature = nil
+            if let desired = desiredPresence {
+                pendingPresence = PresenceUpdate(
+                    activities: desired.activities,
+                    status: desired.status,
+                    signature: desired.signature,
+                    priority: .high,
+                    force: false
+                )
+            }
             setReady(true)
             onStatusChange?("Ready (resumed)")
             onReady?()
+            schedulePresenceDrain()
 
         case "MESSAGE_CREATE":
             guard let data, let message = decodeMessage(data) else { return }
@@ -418,9 +459,12 @@ final class DiscordGatewayClient {
     }
 
     private func sendIdentify() async {
-        let status = initialPresenceStatus == "unknown"
-            ? "online"
-            : initialPresenceStatus
+        let status = desiredPresence?.status ?? (
+            initialPresenceStatus == "unknown"
+                ? "online"
+                : initialPresenceStatus
+        )
+        let activities: [[String: Any]] = desiredPresence?.activities ?? []
 
         var data: [String: Any] = [
             "token": token,
@@ -439,12 +483,16 @@ final class DiscordGatewayClient {
             "presence": [
                 "status": status,
                 "since": 0,
-                "activities": [Any](),
+                "activities": activities,
                 "afk": false
             ]
         ]
 
         data["qos_token"] = DiscordQoSToken.identifyToken()
+        lastSentPresenceSignature = Self.presenceSignature(
+            activities: activities,
+            status: status
+        )
 
         await sendPayload([
             "op": 2,
@@ -510,8 +558,18 @@ final class DiscordGatewayClient {
     }
 
     @discardableResult
-    func updatePresence(activity: [String: Any]?, status: String) -> Bool {
-        updatePresence(activities: activity.map { [$0] } ?? [], status: status)
+    func updatePresence(
+        activity: [String: Any]?,
+        status: String,
+        priority: DiscordPresencePriority = .high,
+        force: Bool = false
+    ) -> Bool {
+        updatePresence(
+            activities: activity.map { [$0] } ?? [],
+            status: status,
+            priority: priority,
+            force: force
+        )
     }
 
     /// Asks Discord to send presence and activity updates for specific
@@ -563,15 +621,164 @@ final class DiscordGatewayClient {
     }
 
     @discardableResult
-    func updatePresence(activities: [[String: Any]], status: String) -> Bool {
-        guard socket != nil, isReady else { return false }
+    func updatePresence(
+        activities: [[String: Any]],
+        status: String,
+        priority: DiscordPresencePriority = .high,
+        force: Bool = false
+    ) -> Bool {
+        guard let signature = Self.presenceSignature(
+            activities: activities,
+            status: status
+        ) else {
+            return false
+        }
+
+        let update = PresenceUpdate(
+            activities: activities,
+            status: status,
+            signature: signature,
+            priority: priority,
+            force: force
+        )
+        desiredPresence = update
+
+        if let pending = pendingPresence {
+            pendingPresence = PresenceUpdate(
+                activities: activities,
+                status: status,
+                signature: signature,
+                priority: pending.priority == .high || priority == .high
+                    ? .high
+                    : .low,
+                force: pending.force || force
+            )
+        } else {
+            pendingPresence = update
+        }
+
+        let isReadyNow = socket != nil && isReady
+        if isReadyNow {
+            schedulePresenceDrain()
+        }
+        return isReadyNow
+    }
+
+    private static func presenceSignature(
+        activities: [[String: Any]],
+        status: String
+    ) -> String? {
+        let object: [String: Any] = [
+            "status": status,
+            "activities": activities
+        ]
+        guard JSONSerialization.isValidJSONObject(object),
+              let data = try? JSONSerialization.data(
+                withJSONObject: object,
+                options: [.sortedKeys]
+              ) else {
+            return nil
+        }
+        return String(data: data, encoding: .utf8)
+    }
+
+    private func resetPresenceTransport() {
+        presenceConnectionGeneration += 1
+        presenceSendTask?.cancel()
+        presenceSendTask = nil
+        pendingPresence = nil
+        lastSentPresenceSignature = nil
+        presenceTokens = Self.presenceBurstLimit
+        presenceTokensUpdatedAt = Date()
+        lastPresenceSentAt = nil
+    }
+
+    private func refillPresenceTokens(now: Date) {
+        let elapsed = max(0, now.timeIntervalSince(presenceTokensUpdatedAt))
+        guard elapsed > 0 else { return }
+        presenceTokens = min(
+            Self.presenceBurstLimit,
+            presenceTokens + elapsed * Self.presenceRefillPerSecond
+        )
+        presenceTokensUpdatedAt = now
+    }
+
+    private func schedulePresenceDrain() {
+        presenceSendTask?.cancel()
+        presenceSendTask = nil
+
+        guard socket != nil, isReady, let pending = pendingPresence else {
+            return
+        }
+        if !pending.force, pending.signature == lastSentPresenceSignature {
+            pendingPresence = nil
+            return
+        }
+
+        let now = Date()
+        refillPresenceTokens(now: now)
+        let requiredTokens: Double = pending.priority == .low ? 2 : 1
+        var wait: TimeInterval = 0
+        if presenceTokens < requiredTokens {
+            wait = max(
+                wait,
+                (requiredTokens - presenceTokens) / Self.presenceRefillPerSecond
+            )
+        }
+        let minGap = pending.priority == .low
+            ? Self.presenceLowMinInterval
+            : Self.presenceHighMinInterval
+        if let last = lastPresenceSentAt {
+            let elapsed = now.timeIntervalSince(last)
+            if elapsed < minGap {
+                wait = max(wait, minGap - elapsed)
+            }
+        }
+
+        if wait <= 0.01 {
+            sendPendingPresence()
+            return
+        }
+
+        let generation = presenceConnectionGeneration
+        presenceSendTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+            guard !Task.isCancelled, let self else { return }
+            guard self.presenceConnectionGeneration == generation,
+                  self.socket != nil, self.isReady else { return }
+            self.presenceSendTask = nil
+            self.schedulePresenceDrain()
+        }
+    }
+
+    private func sendPendingPresence() {
+        guard let update = pendingPresence, socket != nil, isReady else {
+            return
+        }
+        if !update.force, update.signature == lastSentPresenceSignature {
+            pendingPresence = nil
+            return
+        }
+
+        let now = Date()
+        refillPresenceTokens(now: now)
+        let requiredTokens: Double = update.priority == .low ? 2 : 1
+        guard presenceTokens >= requiredTokens else {
+            schedulePresenceDrain()
+            return
+        }
+
+        presenceTokens -= 1
+        lastPresenceSentAt = now
+        lastSentPresenceSignature = update.signature
+        pendingPresence = nil
 
         let payload: [String: Any] = [
             "op": 3,
             "d": [
                 "since": 0,
-                "activities": activities,
-                "status": status,
+                "activities": update.activities,
+                "status": update.status,
                 "afk": false
             ]
         ]
@@ -579,8 +786,6 @@ final class DiscordGatewayClient {
         Task { [weak self] in
             await self?.sendPayload(payload)
         }
-
-        return true
     }
 
     private func startHeartbeat() {
@@ -714,6 +919,7 @@ final class DiscordGatewayClient {
         connectionTimeoutTask?.cancel()
         connectionTimeoutTask = nil
 
+        resetPresenceTransport()
         socket?.cancel(with: .normalClosure, reason: nil)
         socket = nil
 
