@@ -1,5 +1,7 @@
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+[Net.ServicePointManager]::Expect100Continue = $false
+$hasCurl = [bool](Get-Command curl.exe -ErrorAction SilentlyContinue)
 
 $apiBase = 'https://uno-api-yymr.freemilk.app'
 $configDir = Join-Path $env:LOCALAPPDATA 'Uno'
@@ -598,8 +600,32 @@ while ($true) {
     }
 
     $body = $payload | ConvertTo-Json -Compress
+    $postOk = $false
+    $postError = ''
     try {
-        Invoke-RestMethod -Uri "$apiBase/v1/pc/presence" -Method Post -ContentType 'application/json' -Body $body -TimeoutSec 8 | Out-Null
+        Invoke-RestMethod -Uri "$apiBase/v1/pc/presence" -Method Post -ContentType 'application/json' -Headers @{ Accept = 'application/json' } -UserAgent 'UnoFallGuysBridge/1.0' -Body $body -TimeoutSec 12 | Out-Null
+        $postOk = $true
+    } catch {
+        $postError = ($_.Exception.Message -replace '\s+', ' ').Trim()
+        if ($hasCurl) {
+            $tmpBody = Join-Path ([System.IO.Path]::GetTempPath()) 'uno-fallguys-status.json'
+            try {
+                [System.IO.File]::WriteAllText($tmpBody, $body, [System.Text.Encoding]::ASCII)
+                $null = & curl.exe -sS --max-time 12 -X POST -H 'Content-Type: application/json' -H 'Accept: application/json' --data-binary "@$tmpBody" "$apiBase/v1/pc/presence" 2>$null
+                $curlCode = $LASTEXITCODE
+                Remove-Item -LiteralPath $tmpBody -ErrorAction SilentlyContinue
+                if ($curlCode -eq 0) {
+                    $postOk = $true
+                    $postError = ''
+                } else {
+                    $postError = "$postError (curl exit $curlCode)"
+                }
+            } catch {
+                $postError = "$postError ($($_.Exception.Message))"
+            }
+        }
+    }
+    if ($postOk) {
         $lastError = ''
         if ($first -or $playing -ne $lastPlaying) {
             $stamp = Get-Date -Format 'HH:mm:ss'
@@ -611,8 +637,8 @@ while ($true) {
             $first = $false
             $lastPlaying = $playing
         }
-    } catch {
-        $message = 'Cannot reach Uno API. Retrying...'
+    } else {
+        $message = "Cannot reach Uno API ($postError). Retrying..."
         if ($lastError -ne $message) {
             Write-Host (Get-Date -Format 'HH:mm:ss') $message
             $lastError = $message
