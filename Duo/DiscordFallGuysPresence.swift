@@ -61,6 +61,10 @@ final class DiscordFallGuysPresence: ObservableObject {
     private struct PCBridgeState {
         let online: Bool
         let playing: Bool
+        let map: String?
+        let players: Int?
+        let alive: Int?
+        let qualified: Int?
     }
 
     @Published private(set) var status = ""
@@ -86,6 +90,10 @@ final class DiscordFallGuysPresence: ObservableObject {
     private var sessionStartedAt: Date?
     private var playerCount: Int?
     private var playerCountFetchedAt: Date?
+    private var matchMap: String?
+    private var matchPlayers: Int?
+    private var matchAlive: Int?
+    private var matchQualified: Int?
     private var statsSteamID: String?
     private var stats: PlayerStats?
     private var statsFetchedAt: Date?
@@ -205,9 +213,10 @@ final class DiscordFallGuysPresence: ObservableObject {
                     ) {
                         guard self.pollGeneration == generation else { return }
                         if bridge.playing {
-                            await self.applyPCBridgeState(generation: generation)
+                            await self.applyPCBridgeState(bridge, generation: generation)
                             return
                         }
+                        self.clearMatchInfo()
                         if steamInput.isEmpty {
                             self.clearActivity(clearSession: true)
                             self.setStatus(
@@ -219,9 +228,12 @@ final class DiscordFallGuysPresence: ObservableObject {
                         }
                     } else if steamInput.isEmpty {
                         guard self.pollGeneration == generation else { return }
+                        self.clearMatchInfo()
                         self.clearActivity(clearSession: true)
                         self.setStatus("Couldn't reach the Uno PC bridge. Check your connection.")
                         return
+                    } else {
+                        self.clearMatchInfo()
                     }
                 }
                 let key = (ApiKeyManager.shared.get(key: Self.apiKeyName) ?? "")
@@ -263,14 +275,37 @@ final class DiscordFallGuysPresence: ObservableObject {
         guard pollGeneration == generation else { throw FallGuysError.requestFailed }
         let online = (json["online"] as? NSNumber)?.boolValue ?? false
         let playing = (json["playing"] as? NSNumber)?.boolValue ?? false
-        return PCBridgeState(online: online, playing: playing)
+        let map = (json["map"] as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return PCBridgeState(
+            online: online,
+            playing: playing,
+            map: (map?.isEmpty == false) ? map : nil,
+            players: Self.intValue(json["players"]),
+            alive: Self.intValue(json["alive"]),
+            qualified: Self.intValue(json["qualified"])
+        )
     }
 
-    private func applyPCBridgeState(generation: Int) async {
+    private func applyPCBridgeState(
+        _ bridge: PCBridgeState,
+        generation: Int
+    ) async {
+        matchMap = bridge.map
+        matchPlayers = bridge.players
+        matchAlive = bridge.alive
+        matchQualified = bridge.qualified
         let startedAt = beginSessionIfNeeded()
         await refreshPlayerCountIfNeeded()
         guard pollGeneration == generation else { return }
         applyFallGuysActivity(startedAt: startedAt)
+    }
+
+    private func clearMatchInfo() {
+        matchMap = nil
+        matchPlayers = nil
+        matchAlive = nil
+        matchQualified = nil
     }
 
     private func pollSteamAPI(
@@ -595,7 +630,11 @@ final class DiscordFallGuysPresence: ObservableObject {
     }
 
     private func applyFallGuysActivity(startedAt: Date) {
+        let details = matchMap.map { Self.clamped($0, 128) } ?? "Playing on PC"
         let stateParts = Self.activityParts(
+            alive: matchAlive,
+            players: matchPlayers,
+            qualified: matchQualified,
             playerCount: playerCount,
             stats: stats
         )
@@ -603,6 +642,7 @@ final class DiscordFallGuysPresence: ObservableObject {
         let profileURL = profileURLString
             ?? resolvedSteamID.map { "https://steamcommunity.com/profiles/\($0)" }
         let signatureParts: [String] = [
+            details,
             state,
             profileURL ?? "",
             personaName ?? ""
@@ -610,7 +650,7 @@ final class DiscordFallGuysPresence: ObservableObject {
         let signature = signatureParts.joined(separator: "|")
 
         if isActive, signature == currentActivitySignature {
-            setStatus(Self.statusText(state: state, personaName: personaName))
+            setStatus(Self.statusText(details: details, state: state, personaName: personaName))
             return
         }
         updateActiveState(true)
@@ -619,7 +659,7 @@ final class DiscordFallGuysPresence: ObservableObject {
             "name": "Fall Guys",
             "type": 0,
             "platform": DiscordPlatformIndicator.current.activityPlatform,
-            "details": "Playing on PC",
+            "details": details,
             "state": state,
             "status_display_type": 2,
             "timestamps": [
@@ -641,7 +681,7 @@ final class DiscordFallGuysPresence: ObservableObject {
 
         let displayed = DiscordPresenceActivity(
             name: "Fall Guys",
-            details: "Playing on PC",
+            details: details,
             state: state,
             album: nil,
             startedAt: startedAt,
@@ -654,7 +694,7 @@ final class DiscordFallGuysPresence: ObservableObject {
 
         let newPreview = DiscordFallGuysPresencePreview(
             title: "Fall Guys",
-            state: "Playing on PC",
+            state: details,
             iconURL: URL(string: Self.fallGuysImageURL),
             statusLine: state,
             startedAt: startedAt,
@@ -663,7 +703,7 @@ final class DiscordFallGuysPresence: ObservableObject {
         if preview != newPreview {
             preview = newPreview
         }
-        setStatus(Self.statusText(state: state, personaName: personaName))
+        setStatus(Self.statusText(details: details, state: state, personaName: personaName))
     }
 
     private func applyCurrentActivity() {
@@ -674,6 +714,7 @@ final class DiscordFallGuysPresence: ObservableObject {
     private func clearActivity(clearSession: Bool) {
         updateActiveState(false)
         preview = nil
+        clearMatchInfo()
         if clearSession {
             self.clearSession()
         }
@@ -697,10 +738,23 @@ final class DiscordFallGuysPresence: ObservableObject {
     }
 
     private static func activityParts(
+        alive: Int?,
+        players: Int?,
+        qualified: Int?,
         playerCount: Int?,
         stats: PlayerStats?
     ) -> String? {
         var parts: [String] = []
+        if let alive {
+            if let players, players > 0 {
+                parts.append("\(alive)/\(players) alive")
+            } else {
+                parts.append("\(alive) alive")
+            }
+        }
+        if let qualified, qualified > 0 {
+            parts.append("\(qualified) qualified")
+        }
         if let count = playerCount, count > 0 {
             parts.append("\(compactCount(count)) playing on Steam")
         }
@@ -716,9 +770,16 @@ final class DiscordFallGuysPresence: ObservableObject {
         return clamped(parts.joined(separator: " · "), 128)
     }
 
-    private static func statusText(state: String, personaName: String?) -> String {
+    private static func statusText(
+        details: String,
+        state: String,
+        personaName: String?
+    ) -> String {
         if let personaName, !personaName.isEmpty {
             return "\(personaName) is playing Fall Guys · \(state)"
+        }
+        if details != "Playing on PC" {
+            return "\(details) · \(state)"
         }
         return "Playing Fall Guys · \(state)"
     }
@@ -830,6 +891,16 @@ final class DiscordFallGuysPresence: ObservableObject {
         }
         if let number = raw as? Int {
             return String(number)
+        }
+        return nil
+    }
+
+    private static func intValue(_ raw: Any?) -> Int? {
+        if let number = raw as? NSNumber {
+            return number.intValue
+        }
+        if let string = raw as? String {
+            return Int(string.trimmingCharacters(in: .whitespacesAndNewlines))
         }
         return nil
     }

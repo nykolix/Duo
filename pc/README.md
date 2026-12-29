@@ -1,6 +1,6 @@
 # Uno Fall Guys bridge (Windows PC)
 
-Fall Guys launched from Epic Games has no public presence API, so Uno reads your PC through a small bridge script. The bridge watches for the Fall Guys game window every few seconds and reports your status to Uno API; Uno on your phone polls that status and shows the Fall Guys rich presence with live player counts.
+Fall Guys launched from Epic Games has no public presence API, so Uno reads your PC through a small bridge script. The bridge watches for the Fall Guys game window every few seconds and reports your status to Uno API. It also reads Fall Guys' own `Player.log` (in `%USERPROFILE%\AppData\LocalLow\Mediatonic\FallGuys_client`) to pick up the current map and how many players are alive or qualified in the round. Uno on your phone polls that status and shows the Fall Guys rich presence with live player counts and match stats.
 
 ## Setup
 
