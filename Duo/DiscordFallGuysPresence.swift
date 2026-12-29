@@ -27,7 +27,7 @@ final class DiscordFallGuysPresence: ObservableObject {
     private static let fallGuysStoreURL = "https://store.steampowered.com/app/1097150/"
     private static let epicStoreURL = "https://store.epicgames.com/p/fall-guys"
     private static let fallGuysImageURL = "https://cdn.cloudflare.steamstatic.com/steam/apps/1097150/header.jpg"
-    private static let pollInterval: TimeInterval = 2
+    private static let pollInterval: TimeInterval = 1
     private static let statsTTL: TimeInterval = 300
 
     private enum FallGuysError: LocalizedError {
@@ -159,7 +159,7 @@ final class DiscordFallGuysPresence: ObservableObject {
                 self?.poll()
             }
         }
-        timer.tolerance = 0.5
+        timer.tolerance = 0.2
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
     }
