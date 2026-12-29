@@ -36,18 +36,21 @@ final class DiscordGatewayClient {
         let force: Bool
     }
 
-    private static let presenceBurstLimit: Double = 5
-    private static let presenceRefillPerSecond: Double = 5.0 / 60.0
-    private static let presenceLowMinInterval: TimeInterval = 5
-    private static let presenceHighMinInterval: TimeInterval = 1.5
+    // Discord lets a client update its game status 5 times per 20 seconds.
+    // Low-priority updates only use slots beyond the last three, so round/map
+    // and phase changes go out immediately even during a busy match.
+    private static let presenceWindowSeconds: TimeInterval = 20
+    private static let presenceMaxUpdates = 5
+    private static let presenceLowMaxExisting = 1
+    private static let presenceLowMinInterval: TimeInterval = 4
+    private static let presenceHighMinInterval: TimeInterval = 1
 
     private var desiredPresence: PresenceUpdate?
     private var pendingPresence: PresenceUpdate?
     private var lastSentPresenceSignature: String?
     private var presenceSendTask: Task<Void, Never>?
     private var presenceConnectionGeneration = 0
-    private var presenceTokens: Double = DiscordGatewayClient.presenceBurstLimit
-    private var presenceTokensUpdatedAt = Date()
+    private var presenceSendTimestamps: [Date] = []
     private var lastPresenceSentAt: Date?
 
     private(set) var isReady = false
@@ -688,19 +691,44 @@ final class DiscordGatewayClient {
         presenceSendTask = nil
         pendingPresence = nil
         lastSentPresenceSignature = nil
-        presenceTokens = Self.presenceBurstLimit
-        presenceTokensUpdatedAt = Date()
+        presenceSendTimestamps = []
         lastPresenceSentAt = nil
     }
 
-    private func refillPresenceTokens(now: Date) {
-        let elapsed = max(0, now.timeIntervalSince(presenceTokensUpdatedAt))
-        guard elapsed > 0 else { return }
-        presenceTokens = min(
-            Self.presenceBurstLimit,
-            presenceTokens + elapsed * Self.presenceRefillPerSecond
-        )
-        presenceTokensUpdatedAt = now
+    private func prunePresenceSendTimestamps(now: Date) {
+        presenceSendTimestamps.removeAll {
+            now.timeIntervalSince($0) >= Self.presenceWindowSeconds
+        }
+    }
+
+    private func presenceWaitTime(
+        for priority: DiscordPresencePriority,
+        now: Date
+    ) -> TimeInterval {
+        prunePresenceSendTimestamps(now: now)
+        let maxExisting = priority == .low
+            ? Self.presenceLowMaxExisting
+            : Self.presenceMaxUpdates - 1
+        var wait: TimeInterval = 0
+        if presenceSendTimestamps.count > maxExisting {
+            let expireCount = presenceSendTimestamps.count - maxExisting
+            let index = expireCount - 1
+            if index >= 0, index < presenceSendTimestamps.count {
+                let readyAt = presenceSendTimestamps[index]
+                    .addingTimeInterval(Self.presenceWindowSeconds)
+                wait = max(wait, readyAt.timeIntervalSince(now))
+            }
+        }
+        let minGap = priority == .low
+            ? Self.presenceLowMinInterval
+            : Self.presenceHighMinInterval
+        if let last = lastPresenceSentAt {
+            let elapsed = now.timeIntervalSince(last)
+            if elapsed < minGap {
+                wait = max(wait, minGap - elapsed)
+            }
+        }
+        return max(wait, 0)
     }
 
     private func schedulePresenceDrain() {
@@ -716,25 +744,7 @@ final class DiscordGatewayClient {
         }
 
         let now = Date()
-        refillPresenceTokens(now: now)
-        let requiredTokens: Double = pending.priority == .low ? 2 : 1
-        var wait: TimeInterval = 0
-        if presenceTokens < requiredTokens {
-            wait = max(
-                wait,
-                (requiredTokens - presenceTokens) / Self.presenceRefillPerSecond
-            )
-        }
-        let minGap = pending.priority == .low
-            ? Self.presenceLowMinInterval
-            : Self.presenceHighMinInterval
-        if let last = lastPresenceSentAt {
-            let elapsed = now.timeIntervalSince(last)
-            if elapsed < minGap {
-                wait = max(wait, minGap - elapsed)
-            }
-        }
-
+        let wait = presenceWaitTime(for: pending.priority, now: now)
         if wait <= 0.01 {
             sendPendingPresence()
             return
@@ -761,14 +771,12 @@ final class DiscordGatewayClient {
         }
 
         let now = Date()
-        refillPresenceTokens(now: now)
-        let requiredTokens: Double = update.priority == .low ? 2 : 1
-        guard presenceTokens >= requiredTokens else {
+        guard presenceWaitTime(for: update.priority, now: now) <= 0.01 else {
             schedulePresenceDrain()
             return
         }
 
-        presenceTokens -= 1
+        presenceSendTimestamps.append(now)
         lastPresenceSentAt = now
         lastSentPresenceSignature = update.signature
         pendingPresence = nil

@@ -726,10 +726,12 @@ final class DiscordFallGuysPresence: ObservableObject {
         updateActiveState(true)
 
         let priority: DiscordPresencePriority
-        if let previous = lastPresenceText,
-           previous.details == details,
-           Self.isStatOnlyState(previous.state),
-           Self.isStatOnlyState(state) {
+        if matchPhase == .picking {
+            priority = .low
+        } else if let previous = lastPresenceText,
+                  previous.details == details,
+                  Self.isStatOnlyState(previous.state),
+                  Self.isStatOnlyState(state) {
             priority = .low
         } else {
             priority = .high
