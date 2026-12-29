@@ -10,17 +10,20 @@ struct DiscordFallGuysPresencePreview: Equatable {
     let linkURL: URL?
 }
 
-/// Polls Steam for the configured profile's current game and shows an
-/// enhanced Fall Guys rich presence while it is running on PC.
+/// Polls Steam and the Uno PC bridge for Fall Guys and shows an enhanced
+/// rich presence while it is running on PC.
 @MainActor
 final class DiscordFallGuysPresence: ObservableObject {
     static let shared = DiscordFallGuysPresence()
 
     private static let profileDefaultsKey = "UnoSteamProfile"
+    private static let pcCodeDefaultsKey = "UnoPCBridgeCode"
     private static let sessionStartDefaultsKey = "UnoFallGuysSessionStart"
     private static let apiKeyName = "STEAM_API_KEY"
+    private static let apiBaseURL = "https://uno-api-yymr.freemilk.app"
     private static let fallGuysAppID = "1097150"
     private static let fallGuysStoreURL = "https://store.steampowered.com/app/1097150/"
+    private static let epicStoreURL = "https://store.epicgames.com/p/fall-guys"
     private static let fallGuysImageURL = "https://cdn.cloudflare.steamstatic.com/steam/apps/1097150/header.jpg"
     private static let pollInterval: TimeInterval = 5
     private static let playerCountTTL: TimeInterval = 15
@@ -36,7 +39,7 @@ final class DiscordFallGuysPresence: ObservableObject {
         var errorDescription: String? {
             switch self {
             case .missingProfile:
-                return "Add your Steam profile to show Fall Guys."
+                return "Add your PC code or Steam profile to show Fall Guys."
             case .missingKey:
                 return "Add your Steam Web API key in API keys."
             case .invalidKey:
@@ -55,13 +58,18 @@ final class DiscordFallGuysPresence: ObservableObject {
         let achievementsTotal: Int?
     }
 
+    private struct PCBridgeState {
+        let online: Bool
+        let playing: Bool
+    }
+
     @Published private(set) var status = ""
     @Published private(set) var preview: DiscordFallGuysPresencePreview?
     private(set) var isActive = false
     var onActiveChange: ((Bool) -> Void)?
 
     var isConfigured: Bool {
-        !Self.profileInput.isEmpty
+        !Self.pcCode.isEmpty || !Self.profileInput.isEmpty
     }
 
     private var timer: Timer?
@@ -96,6 +104,12 @@ final class DiscordFallGuysPresence: ObservableObject {
     private static var profileInput: String {
         (UserDefaults.standard.string(forKey: profileDefaultsKey) ?? "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static var pcCode: String {
+        (UserDefaults.standard.string(forKey: pcCodeDefaultsKey) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .uppercased()
     }
 
     func start() {
@@ -177,22 +191,49 @@ final class DiscordFallGuysPresence: ObservableObject {
             }
 
             do {
-                let input = Self.profileInput
-                guard !input.isEmpty else {
+                let code = Self.pcCode
+                let steamInput = Self.profileInput
+                guard !code.isEmpty || !steamInput.isEmpty else {
                     self.clearActivity(clearSession: true)
                     self.setStatus(FallGuysError.missingProfile.errorDescription ?? "")
                     return
+                }
+                if !code.isEmpty {
+                    if let bridge = try? await self.fetchPCBridge(
+                        code: code,
+                        generation: generation
+                    ) {
+                        guard self.pollGeneration == generation else { return }
+                        if bridge.playing {
+                            await self.applyPCBridgeState(generation: generation)
+                            return
+                        }
+                        if steamInput.isEmpty {
+                            self.clearActivity(clearSession: true)
+                            self.setStatus(
+                                bridge.online
+                                    ? "PC bridge connected. Launch Fall Guys to go live."
+                                    : "Start the Uno Fall Guys bridge on your PC."
+                            )
+                            return
+                        }
+                    } else if steamInput.isEmpty {
+                        guard self.pollGeneration == generation else { return }
+                        self.clearActivity(clearSession: true)
+                        self.setStatus("Couldn't reach the Uno PC bridge. Check your connection.")
+                        return
+                    }
                 }
                 let key = (ApiKeyManager.shared.get(key: Self.apiKeyName) ?? "")
                     .trimmingCharacters(in: .whitespacesAndNewlines)
                 if key.isEmpty {
                     try await self.pollPublicProfile(
-                        input: input,
+                        input: steamInput,
                         generation: generation
                     )
                 } else {
                     try await self.pollSteamAPI(
-                        input: input,
+                        input: steamInput,
                         key: key,
                         generation: generation
                     )
@@ -210,6 +251,26 @@ final class DiscordFallGuysPresence: ObservableObject {
                 self.setStatus("Couldn't load Fall Guys presence.")
             }
         }
+    }
+
+    private func fetchPCBridge(code: String, generation: Int) async throws -> PCBridgeState {
+        guard var components = URLComponents(string: "\(Self.apiBaseURL)/v1/pc/presence") else {
+            throw FallGuysError.requestFailed
+        }
+        components.queryItems = [URLQueryItem(name: "code", value: code)]
+        guard let url = components.url else { throw FallGuysError.requestFailed }
+        let json = try await fetchJSON(url: url, key: nil)
+        guard pollGeneration == generation else { throw FallGuysError.requestFailed }
+        let online = (json["online"] as? NSNumber)?.boolValue ?? false
+        let playing = (json["playing"] as? NSNumber)?.boolValue ?? false
+        return PCBridgeState(online: online, playing: playing)
+    }
+
+    private func applyPCBridgeState(generation: Int) async {
+        let startedAt = beginSessionIfNeeded()
+        await refreshPlayerCountIfNeeded()
+        guard pollGeneration == generation else { return }
+        applyFallGuysActivity(startedAt: startedAt)
     }
 
     private func pollSteamAPI(
@@ -366,17 +427,10 @@ final class DiscordFallGuysPresence: ObservableObject {
     }
 
     private func refreshLiveStats(steamID: String, key: String?) async {
-        let now = Date()
-        if playerCount == nil ||
-            playerCountFetchedAt == nil ||
-            now.timeIntervalSince(playerCountFetchedAt ?? .distantPast) >= Self.playerCountTTL {
-            if let count = try? await fetchPlayerCount() {
-                playerCount = count
-                playerCountFetchedAt = Date()
-            }
-        }
+        await refreshPlayerCountIfNeeded()
 
         guard let key, !key.isEmpty else { return }
+        let now = Date()
         let statsFresh = statsSteamID == steamID &&
             statsFetchedAt != nil &&
             now.timeIntervalSince(statsFetchedAt ?? .distantPast) < Self.statsTTL
@@ -392,6 +446,18 @@ final class DiscordFallGuysPresence: ObservableObject {
             )
             statsSteamID = steamID
             statsFetchedAt = Date()
+        }
+    }
+
+    private func refreshPlayerCountIfNeeded() async {
+        let now = Date()
+        if playerCount == nil ||
+            playerCountFetchedAt == nil ||
+            now.timeIntervalSince(playerCountFetchedAt ?? .distantPast) >= Self.playerCountTTL {
+            if let count = try? await fetchPlayerCount() {
+                playerCount = count
+                playerCountFetchedAt = Date()
+            }
         }
     }
 
@@ -566,10 +632,10 @@ final class DiscordFallGuysPresence: ObservableObject {
             activity["buttons"] = ["View Steam Profile", "Fall Guys on Steam"]
             activity["metadata"] = ["button_urls": [profileURL, Self.fallGuysStoreURL]]
         } else {
-            activity["details_url"] = Self.fallGuysStoreURL
-            activity["state_url"] = Self.fallGuysStoreURL
-            activity["buttons"] = ["Fall Guys on Steam"]
-            activity["metadata"] = ["button_urls": [Self.fallGuysStoreURL]]
+            activity["details_url"] = Self.epicStoreURL
+            activity["state_url"] = Self.epicStoreURL
+            activity["buttons"] = ["Fall Guys on Epic"]
+            activity["metadata"] = ["button_urls": [Self.epicStoreURL]]
         }
         currentActivitySignature = signature
 
@@ -592,7 +658,7 @@ final class DiscordFallGuysPresence: ObservableObject {
             iconURL: URL(string: Self.fallGuysImageURL),
             statusLine: state,
             startedAt: startedAt,
-            linkURL: URL(string: profileURL ?? Self.fallGuysStoreURL)
+            linkURL: URL(string: profileURL ?? Self.epicStoreURL)
         )
         if preview != newPreview {
             preview = newPreview

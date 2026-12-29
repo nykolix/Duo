@@ -3360,6 +3360,8 @@ private struct DiscordAccountSheet: View {
     @State private var accountSwitchError: String?
     @AppStorage("UnoRobloxUsername") private var robloxUsername = ""
     @AppStorage("UnoSteamProfile") private var steamProfile = ""
+    @AppStorage("UnoPCBridgeCode") private var pcCode = ""
+    @State private var pcCodeCopied = false
     @AppStorage(DiscordConfig.appLockEnabledKey) private var faceIDLockEnabled = false
     @AppStorage(DiscordConfig.appAutoLockMinutesKey) private var autoLockMinutes = 0
     @AppStorage(DiscordConfig.friendRequestNotificationsEnabledKey)
@@ -3395,6 +3397,11 @@ private struct DiscordAccountSheet: View {
             return "Waiting for iOS to report which app is open."
         }
         return "Open any game or app and Uno sets its Discord presence automatically."
+    }
+
+    private static func makePCBridgeCode() -> String {
+        let alphabet = Array("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
+        return String((0..<6).map { _ in alphabet.randomElement() ?? "A" })
     }
 
     private var orderedSavedAccounts: [DiscordSavedAccount] {
@@ -4114,13 +4121,91 @@ private struct DiscordAccountSheet: View {
                                     .font(.system(size: 15, weight: .semibold))
                                     .foregroundStyle(DiscordTheme.text)
 
-                                Text("Enhanced Steam presence")
+                                Text("Enhanced Epic presence")
                                     .font(.system(size: 13, weight: .medium))
                                     .foregroundStyle(DiscordTheme.subtle)
                             }
                         }
 
-                        TextField("Steam profile link, name, or Steam ID", text: $steamProfile)
+                        HStack(spacing: 8) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("PC bridge code")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(DiscordTheme.subtle)
+
+                                Text(pcCode.isEmpty ? "------" : pcCode)
+                                    .font(.system(size: 18, weight: .bold, design: .monospaced))
+                                    .foregroundStyle(DiscordTheme.text)
+                                    .textSelection(.enabled)
+                            }
+
+                            Spacer(minLength: 8)
+
+                            Button {
+                                guard !pcCode.isEmpty else { return }
+                                UIPasteboard.general.string = pcCode
+                                pcCodeCopied = true
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                                    pcCodeCopied = false
+                                }
+                            } label: {
+                                Text(pcCodeCopied ? "Copied" : "Copy")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(DiscordTheme.accent)
+                                    .padding(.horizontal, 10)
+                                    .frame(height: 28)
+                                    .background(
+                                        DiscordTheme.surface,
+                                        in: Capsule()
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(pcCode.isEmpty)
+                            .accessibilityLabel("Copy PC bridge code")
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                        .background(
+                            DiscordTheme.selected,
+                            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        )
+
+                        Button {
+                            if let url = URL(
+                                string: "https://github.com/nykolix/Uno/blob/main/pc/UnoFallGuysBridge.bat"
+                            ) {
+                                UIApplication.shared.open(url)
+                            }
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: "arrow.down.circle.fill")
+                                    .font(.system(size: 14, weight: .semibold))
+                                Text("Get the PC bridge")
+                                    .font(.system(size: 13, weight: .semibold))
+                                Spacer(minLength: 0)
+                                Image(systemName: "arrow.up.forward.app.fill")
+                                    .font(.system(size: 12, weight: .semibold))
+                            }
+                            .foregroundStyle(DiscordTheme.accent)
+                            .padding(.horizontal, 10)
+                            .frame(height: 34)
+                            .background(
+                                DiscordTheme.selected,
+                                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            )
+                        }
+                        .buttonStyle(.plain)
+
+                        Text("On your PC, open UnoFallGuysBridge.bat and type this code once. Leave its window open while you play — it checks for Fall Guys every few seconds and Uno shows your presence with live player counts.")
+                            .font(.system(size: 11))
+                            .foregroundStyle(DiscordTheme.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        DiscordFallGuysPresenceStatusText()
+
+                        DiscordFallGuysPresencePreviewCard()
+
+                        TextField("Steam profile (optional)", text: $steamProfile)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .font(.system(size: 13))
@@ -4137,15 +4222,6 @@ private struct DiscordAccountSheet: View {
                             .onChange(of: steamProfile) { _, _ in
                                 DiscordFallGuysPresence.shared.scheduleRefresh()
                             }
-
-                        DiscordFallGuysPresenceStatusText()
-
-                        DiscordFallGuysPresencePreviewCard()
-
-                        Text("Uses your Steam profile's public Game details and Steam's live Fall Guys stats. Add a Steam Web API key to include your playtime and achievements.")
-                            .font(.system(size: 11))
-                            .foregroundStyle(DiscordTheme.muted)
-                            .fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
@@ -4158,6 +4234,9 @@ private struct DiscordAccountSheet: View {
                             .stroke(Color.white.opacity(0.04), lineWidth: 1)
                     }
                     .onAppear {
+                        if pcCode.isEmpty {
+                            pcCode = Self.makePCBridgeCode()
+                        }
                         DiscordFallGuysPresence.shared.refreshNow()
                     }
 
@@ -4736,7 +4815,7 @@ private struct DiscordFallGuysPresencePreviewCard: View {
                             )
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Open Steam profile")
+                    .accessibilityLabel("Open Fall Guys link")
                 }
             }
             .padding(10)
