@@ -2356,6 +2356,16 @@ final class DiscordSession: ObservableObject {
         return try await client.guildRoles(guildID: guildID)
     }
 
+    /// Loads fresh details for a server, including description, counts and
+    /// boosts.
+    func serverDetails(guildID: String) async throws -> DiscordGuild {
+        guard let client else {
+            throw DiscordSessionError.notConnected
+        }
+
+        return try await client.guildDetails(guildID: guildID)
+    }
+
     /// Loads the selected server's boost level and boost count.
     func guildBoostInfo(guildID: String) async throws -> DiscordGuildBoostInfo {
         guard let client else {

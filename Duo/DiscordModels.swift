@@ -278,6 +278,8 @@ struct DiscordGuild: Codable, Identifiable, Hashable {
     let features: [String]?
     let approximateMemberCount: Int?
     let approximatePresenceCount: Int?
+    let premiumTier: Int?
+    let premiumSubscriptionCount: Int?
 
     private enum CodingKeys: String, CodingKey {
         case id
@@ -288,6 +290,8 @@ struct DiscordGuild: Codable, Identifiable, Hashable {
         case features
         case approximateMemberCount = "approximate_member_count"
         case approximatePresenceCount = "approximate_presence_count"
+        case premiumTier = "premium_tier"
+        case premiumSubscriptionCount = "premium_subscription_count"
     }
 
     var iconURL: URL? {
@@ -296,6 +300,12 @@ struct DiscordGuild: Codable, Identifiable, Hashable {
 
     var bannerURL: URL? {
         DiscordCDN.guildBannerURL(for: self)
+    }
+
+    var creationDate: Date? {
+        guard let value = UInt64(id), value > 0 else { return nil }
+        let milliseconds = (value >> 22) + 1_420_070_400_000
+        return Date(timeIntervalSince1970: Double(milliseconds) / 1000)
     }
 
     var isVerified: Bool {

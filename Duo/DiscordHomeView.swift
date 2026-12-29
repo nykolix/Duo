@@ -228,6 +228,7 @@ private struct DiscordServerRailView: View {
     @State private var editorTarget: DiscordFolderEditorTarget?
     @State private var leavingGuild: DiscordGuild?
     @State private var nicknameGuild: DiscordGuild?
+    @State private var detailsGuild: DiscordGuild?
     @State private var shareTarget: DiscordServerShareTarget?
 
     private var pinnedGuilds: [DiscordGuild] {
@@ -314,6 +315,12 @@ private struct DiscordServerRailView: View {
                         )
                     }
                     .contextMenu {
+                        Button {
+                            detailsGuild = guild
+                        } label: {
+                            Label("Server Details", systemImage: "info.circle")
+                        }
+
                         Button {
                             session.markGuildAsRead(guild.id)
                         } label: {
@@ -450,6 +457,9 @@ private struct DiscordServerRailView: View {
         }
         .sheet(item: $nicknameGuild) { guild in
             DiscordChangeNicknameSheet(session: session, guild: guild)
+        }
+        .sheet(item: $detailsGuild) { guild in
+            DiscordServerDetailsSheet(session: session, guild: guild)
         }
         .sheet(item: $shareTarget) { target in
             DiscordServerShareSheet(url: target.url)
