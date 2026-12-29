@@ -19,7 +19,7 @@ To change the code later, delete `%LOCALAPPDATA%\Uno\FallGuysBridgeCode.txt` and
 
 # Uno Evade bridge (Windows PC)
 
-Roblox's public APIs don't expose Evade's map vote, current map, round timer or round result, so a second bridge reads your Roblox client log to detect when you join Evade and uses Windows' built-in OCR on the Roblox window to read the Evade UI. Uno on your phone polls that status and adds it to your Roblox rich presence, showing map voting options, the current map, the round countdown and whether you survived or were downed.
+Roblox's public APIs don't expose Evade's map vote, current map, round timer or round result, so a second bridge reads your Roblox client log to detect when you join Evade and uses Windows' built-in OCR on the Roblox window to read the Evade UI. It tracks the round countdown from the gamemode's round length and patches it whenever the Evade Timer utility is visible on screen. Uno on your phone polls that status and adds it to your Roblox rich presence, showing map voting options, the current map, the round countdown and whether you survived or were downed.
 
 ## Setup
 

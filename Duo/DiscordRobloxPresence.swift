@@ -1212,15 +1212,22 @@ final class DiscordRobloxPresence: ObservableObject {
         pcBridgePriorityKey = bridgeKey
         var bridgeCountdownEnd: Date?
         if let activeBridge,
-           (activeBridge.phase == nil || activeBridge.phase == "voting" || activeBridge.phase == "playing"),
-           let timeLeft = activeBridge.timeLeft, timeLeft > 0 {
-            let candidate = Date().addingTimeInterval(TimeInterval(timeLeft))
-            if let existing = pcBridgeRoundEndsAt,
-               abs(existing.timeIntervalSince(candidate)) <= 12 {
+           (activeBridge.phase == nil || activeBridge.phase == "voting" || activeBridge.phase == "playing") {
+            if let timeLeft = activeBridge.timeLeft, timeLeft > 0 {
+                let candidate = Date().addingTimeInterval(TimeInterval(timeLeft))
+                if let existing = pcBridgeRoundEndsAt,
+                   abs(existing.timeIntervalSince(candidate)) <= 12 {
+                    bridgeCountdownEnd = existing
+                } else {
+                    pcBridgeRoundEndsAt = candidate
+                    bridgeCountdownEnd = candidate
+                }
+            } else if activeBridge.phase == "playing" || activeBridge.phase == nil,
+                      let existing = pcBridgeRoundEndsAt,
+                      existing > Date() {
                 bridgeCountdownEnd = existing
             } else {
-                pcBridgeRoundEndsAt = candidate
-                bridgeCountdownEnd = candidate
+                pcBridgeRoundEndsAt = nil
             }
         } else {
             pcBridgeRoundEndsAt = nil

@@ -288,6 +288,8 @@ function New-EvadeState {
         pendingPhaseCount = 0
         map = $null
         mapOptions = @()
+        roundDuration = 180
+        roundStartedAt = $null
         timeLeft = $null
         timeLeftMisses = 0
         result = $null
@@ -305,10 +307,19 @@ function Reset-EvadeState($St) {
     $St.pendingPhaseCount = 0
     $St.map = $null
     $St.mapOptions = @()
+    $St.roundDuration = 180
+    $St.roundStartedAt = $null
     $St.timeLeft = $null
     $St.timeLeftMisses = 0
     $St.result = $null
     $St.round = 0
+}
+
+function Get-EvadeRoundSeconds {
+    param([string]$PlaceId)
+    if ($PlaceId -eq '10662542523') { return 240 }
+    if ($PlaceId -eq '10324347967') { return 360 }
+    return 180
 }
 
 function Set-EvadeJoin {
@@ -321,6 +332,8 @@ function Set-EvadeJoin {
             $St.serverId = $ServerId
             $St.placeId = $PlaceId
             $St.phase = 'playing'
+            $St.roundDuration = Get-EvadeRoundSeconds $PlaceId
+            $St.roundStartedAt = Get-Date
         }
     } else {
         Reset-EvadeState $St
@@ -371,11 +384,20 @@ function Find-EvadeMapsInLines {
         }
         if ($exact) { continue }
         if ($cand.Raw -match ':' -or $cand.Raw.Length -gt 60) { continue }
-        $remaining = $cand.Norm
+        $tokens = @()
+        foreach ($tok in ($cand.Norm -split ' ')) {
+            if (-not $tok) { continue }
+            if ($tok -match '^(easy|medium|hard|expert|insane|extreme|brutal|normal)$') { continue }
+            if ($tok -match '^[0-9]+$') { continue }
+            if ($tok -match '^[0-9]+[a-z]+$') { continue }
+            $tokens += $tok
+        }
+        $cleaned = ($tokens -join ' ').Trim()
+        if (-not $cleaned) { continue }
         foreach ($m in $evadeMapMatchers) {
-            if ($remaining -match $m.Regex) {
+            if ($cleaned -eq $m.Norm) {
                 if ($found -notcontains $m.Name) { $found += $m.Name }
-                $remaining = [regex]::Replace($remaining, $m.Regex, ' ')
+                break
             }
         }
     }
@@ -390,7 +412,7 @@ function Find-VoteTimer {
         $value = [int]$m.Groups[1].Value
         if ($value -ge 0 -and $value -le 60) { return $value }
     }
-    $m2 = [regex]::Match($Text, '\b([0-9]{1,2})\s*:\s*([0-5][0-9])\b')
+    $m2 = [regex]::Match($Text, '\b([0-9]{1,2})\s*[:.]\s*([0-5][0-9])\b')
     if ($m2.Success) {
         $value = ([int]$m2.Groups[1].Value * 60) + [int]$m2.Groups[2].Value
         if ($value -ge 0 -and $value -le 120) { return $value }
@@ -402,10 +424,26 @@ function Find-RoundTimer {
     param([string]$Text)
     if (-not $Text) { return $null }
     $best = $null
-    foreach ($m in [regex]::Matches($Text, '\b([0-9]{1,2})\s*:\s*([0-5][0-9])\b')) {
+    foreach ($m in [regex]::Matches($Text, '\b([0-9]{1,2})\s*[:.]\s*([0-5][0-9])\b')) {
         $value = ([int]$m.Groups[1].Value * 60) + [int]$m.Groups[2].Value
         if ($value -gt 0 -and $value -le 600) {
             if ($null -eq $best -or $value -gt $best) { $best = $value }
+        }
+    }
+    if ($null -eq $best) {
+        foreach ($m in [regex]::Matches($Text, '\b([0-9]{1,2})\s*M\s*([0-5]?[0-9])\s*S\b')) {
+            $value = ([int]$m.Groups[1].Value * 60) + [int]$m.Groups[2].Value
+            if ($value -gt 0 -and $value -le 600) {
+                if ($null -eq $best -or $value -gt $best) { $best = $value }
+            }
+        }
+    }
+    if ($null -eq $best) {
+        foreach ($m in [regex]::Matches($Text, '\b([0-9]{1,3})\s*S\b')) {
+            $value = [int]$m.Groups[1].Value
+            if ($value -gt 0 -and $value -le 600) {
+                if ($null -eq $best -or $value -gt $best) { $best = $value }
+            }
         }
     }
     return $best
@@ -421,6 +459,7 @@ function Apply-EvadeOcr {
     $foundMaps = @(Find-EvadeMapsInLines $Lines)
     $shortLines = @()
     $uiLines = @()
+    $timerLines = @()
     foreach ($line in $Lines) {
         $trim = $line.Trim()
         if (-not $trim) { continue }
@@ -429,9 +468,12 @@ function Apply-EvadeOcr {
             if ($trim -notmatch ':' -and $trim -notmatch '^\[\(]') {
                 $uiLines += $trim
             }
+            if ($trim -notmatch ':' -or $trim -match '^[0-9]{1,2}\s*[:.]\s*[0-5][0-9]$') {
+                $timerLines += $trim
+            }
         }
     }
-    $shortText = (($shortLines -join ' ').ToUpperInvariant() -replace '\s+', ' ').Trim()
+    $shortText = (($timerLines -join ' ').ToUpperInvariant() -replace '\s+', ' ').Trim()
     if (-not $shortText) { $shortText = $flat }
     $uiText = (($uiLines -join ' ').ToUpperInvariant() -replace '\s+', ' ').Trim()
     $uiCompact = $uiText -replace '[^A-Z0-9]', ''
@@ -457,8 +499,7 @@ function Apply-EvadeOcr {
         ($uiCompact -match 'VOTINGACTIVE') -or
         ($fullCompact -match 'VOTINGACTIVE') -or
         (($uiCompact -match 'VOTING') -and ($foundMaps.Count -ge 1)) -or
-        ($foundMaps.Count -ge 2) -or
-        (($foundMaps.Count -ge 1) -and ($uiCompact -match 'EASY|MEDIUM|HARD|EXPERT|INSANE|EXTREME|BRUTAL'))
+        ($foundMaps.Count -ge 2)
     )
     $isMenu = (-not $isResults) -and (-not $isVoting) -and ($foundMaps.Count -eq 0) -and ($null -eq $roundTimer) -and ($uiCompact -match 'PLAY') -and (($uiCompact -match 'SHOP') -or ($uiCompact -match 'SETTINGS') -or ($uiCompact -match 'CREDITS') -or ($uiCompact -match 'INVENTORY'))
 
@@ -503,6 +544,7 @@ function Apply-EvadeOcr {
         else { $St.result = $null }
         $St.timeLeft = $null
         $St.timeLeftMisses = 0
+        $St.roundStartedAt = $null
         $St.mapOptions = @()
     } elseif ($candidatePhase -eq 'voting') {
         if ($oldPhase -ne 'voting') {
@@ -529,6 +571,7 @@ function Apply-EvadeOcr {
         }
         $St.phase = 'voting'
         $St.result = $null
+        $St.roundStartedAt = $null
     } elseif ($candidatePhase -eq 'menu') {
         $St.phase = 'menu'
         $St.map = $null
@@ -536,11 +579,14 @@ function Apply-EvadeOcr {
         $St.timeLeft = $null
         $St.timeLeftMisses = 0
         $St.result = $null
+        $St.roundStartedAt = $null
     } else {
         if ($oldPhase -ne 'playing') {
             if ($oldPhase -eq 'voting' -or $oldPhase -eq 'results' -or $oldPhase -eq 'menu' -or -not $oldPhase) {
                 if ($St.round -lt 1) { $St.round = 1 } else { $St.round = $St.round + 1 }
             }
+            $St.roundDuration = Get-EvadeRoundSeconds $St.placeId
+            $St.roundStartedAt = Get-Date
         } elseif ($St.round -lt 1) {
             $St.round = 1
         }
@@ -550,17 +596,30 @@ function Apply-EvadeOcr {
                 $St.map = $foundMaps[0]
             }
         }
+        $nowPlaying = Get-Date
+        if ($null -eq $St.roundStartedAt) {
+            $St.roundStartedAt = $nowPlaying
+        }
+        if ($St.roundDuration -le 0) {
+            $St.roundDuration = 180
+        }
         if ($null -ne $roundTimer) {
-            $St.timeLeft = $roundTimer
-            $St.timeLeftMisses = 0
-        } elseif ($oldPhase -eq 'playing' -and $null -ne $St.timeLeft) {
-            $St.timeLeftMisses = $St.timeLeftMisses + 1
-            if ($St.timeLeftMisses -ge 3) {
-                $St.timeLeft = $null
-                $St.timeLeftMisses = 0
+            $timerValue = [int]$roundTimer
+            if ($timerValue -gt $St.roundDuration) {
+                $St.roundDuration = $timerValue
             }
+            $elapsed = $St.roundDuration - $timerValue
+            if ($elapsed -lt 0) { $elapsed = 0 }
+            if ($elapsed -gt $St.roundDuration) { $elapsed = $St.roundDuration }
+            $St.roundStartedAt = $nowPlaying.AddSeconds(-$elapsed)
+            $St.timeLeft = [int][Math]::Max(1, $timerValue)
+            $St.timeLeftMisses = 0
         } else {
-            $St.timeLeft = $null
+            $elapsedNow = [int][Math]::Floor(($nowPlaying - $St.roundStartedAt).TotalSeconds)
+            if ($elapsedNow -lt 0) { $elapsedNow = 0 }
+            $remaining = [int]($St.roundDuration - $elapsedNow)
+            if ($remaining -lt 1) { $remaining = 1 }
+            $St.timeLeft = $remaining
             $St.timeLeftMisses = 0
         }
         $St.mapOptions = @()
