@@ -415,9 +415,15 @@ final class DiscordSpotifyPresence {
     /// or removes the override and resumes Spotify when `payload` is nil.
     func setRobloxActivity(
         payload: [String: Any]?,
-        displayed: DiscordPresenceActivity?
+        displayed: DiscordPresenceActivity?,
+        priority: DiscordPresencePriority = .high
     ) {
-        setOverrideActivity(source: "roblox", payload: payload, displayed: displayed)
+        setOverrideActivity(
+            source: "roblox",
+            payload: payload,
+            displayed: displayed,
+            priority: priority
+        )
     }
 
     /// Replaces the Spotify activity with a selected app's activity, or removes

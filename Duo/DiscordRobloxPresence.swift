@@ -154,6 +154,13 @@ final class DiscordRobloxPresence: ObservableObject {
     )?
     private var placeNameCache: [Int: (name: String?, fetchedAt: Date)] = [:]
     private var friendCache: (accountID: Int, ids: [Int], fetchedAt: Date)?
+    private var friendPresenceCache: (
+        accountID: Int,
+        key: String,
+        inServer: Int,
+        inGame: Int,
+        fetchedAt: Date
+    )?
     private var thumbnailCache: [String: (url: String?, fetchedAt: Date)] = [:]
     private var externalAssetCache: [String: (path: String?, fetchedAt: Date)] = [:]
 
@@ -575,9 +582,25 @@ final class DiscordRobloxPresence: ObservableObject {
         myPresence: RobloxPresence,
         cookie: String
     ) async -> (inServer: Int, inGame: Int) {
+        let now = Date()
+        let key = [
+            myPresence.serverID?.lowercased() ?? "",
+            String(myPresence.universeID ?? 0),
+            String(myPresence.rootPlaceID ?? 0)
+        ].joined(separator: "|")
+        if let cached = friendPresenceCache,
+           cached.accountID == accountID,
+           cached.key == key,
+           now.timeIntervalSince(cached.fetchedAt) < 15 {
+            return (cached.inServer, cached.inGame)
+        }
+
         let friendIDs = await fetchFriendIDs(accountID: accountID, cookie: cookie)
         let limited = Array(friendIDs.prefix(Self.friendPresenceLimit))
-        guard !limited.isEmpty else { return (0, 0) }
+        guard !limited.isEmpty else {
+            friendPresenceCache = (accountID, key, 0, 0, now)
+            return (0, 0)
+        }
         guard let presences = try? await fetchPresences(userIDs: limited, cookie: cookie) else {
             return (0, 0)
         }
@@ -608,6 +631,7 @@ final class DiscordRobloxPresence: ObservableObject {
             if sameServer || sameGame { inGame += 1 }
         }
 
+        friendPresenceCache = (accountID, key, inServer, inGame, now)
         return (inServer, inGame)
     }
 
@@ -799,7 +823,7 @@ final class DiscordRobloxPresence: ObservableObject {
     ) async -> GameDetails? {
         let now = Date()
         if let cached = gameCache[universeID],
-           now.timeIntervalSince(cached.fetchedAt) < 120 {
+           now.timeIntervalSince(cached.fetchedAt) < 60 {
             return cached.details
         }
 
@@ -872,7 +896,7 @@ final class DiscordRobloxPresence: ObservableObject {
         let key = serverID.lowercased()
         if let cached = serverCache,
            cached.placeID == rootPlaceID,
-           now.timeIntervalSince(cached.fetchedAt) < 60 {
+           now.timeIntervalSince(cached.fetchedAt) < 20 {
             return cached.servers[key]
         }
 
@@ -968,17 +992,18 @@ final class DiscordRobloxPresence: ObservableObject {
             let rawName = (presence.gameName ?? context.gameName ?? "")
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             let profile = context.profile
-            let gameTitle = profile?.displayName
+            let knownGame = RobloxKnownGames.game(universeID: presence.universeID)
+                ?? RobloxKnownGames.game(rootPlaceID: rootPlaceID)
+            let gameTitle = knownGame?.displayName
+                ?? profile?.displayName
                 ?? (rawName.isEmpty ? "A Roblox game" : rawName)
-            let mapName = context.mapName?.trimmingCharacters(
-                in: .whitespacesAndNewlines
+            let mapName = RobloxKnownGames.modeLabel(
+                placeName: context.mapName,
+                gameTitle: gameTitle,
+                knownGame: knownGame
             )
-            if let mapName, !mapName.isEmpty,
-               mapName.caseInsensitiveCompare(gameTitle) != .orderedSame {
-                details = Self.clamped(
-                    "\(gameTitle) · \(Self.clamped(mapName, 42))",
-                    128
-                )
+            if let mapName, !mapName.isEmpty {
+                details = Self.clamped("\(gameTitle) · \(mapName)", 128)
             } else {
                 details = Self.clamped(gameTitle, 128)
             }
@@ -1050,7 +1075,8 @@ final class DiscordRobloxPresence: ObservableObject {
         }
 
         let identity = "\(presence.type)|\(details)|\(presence.serverID ?? presence.placeKey ?? "")"
-        if currentActivityIdentity != identity {
+        let identityChanged = currentActivityIdentity != identity
+        if identityChanged {
             currentActivityIdentity = identity
             currentStartedAt = Date()
         }
@@ -1180,7 +1206,8 @@ final class DiscordRobloxPresence: ObservableObject {
         }
         DiscordSpotifyPresence.shared.setRobloxActivity(
             payload: activity,
-            displayed: displayed
+            displayed: displayed,
+            priority: identityChanged ? .high : .low
         )
     }
 
@@ -1429,22 +1456,7 @@ final class DiscordRobloxPresence: ObservableObject {
     }
 
     private static func fallbackGameProfile(universeID: Int) -> [String: Any]? {
-        switch universeID {
-        case 3647333358:
-            return [
-                "slug": "evade",
-                "displayName": "Evade",
-                "tagline": "Outrun the nextbots"
-            ]
-        case 3717264063:
-            return [
-                "slug": "nicos-nextbots",
-                "displayName": "Nico's Nextbots",
-                "tagline": "Escaping the nextbots"
-            ]
-        default:
-            return nil
-        }
+        RobloxKnownGames.profile(universeID: universeID)
     }
 
     private func directRobloxRequest(

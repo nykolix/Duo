@@ -2786,7 +2786,7 @@ final class DiscordSession: ObservableObject {
         guard let client else { return }
 
         installTerminationObserverIfNeeded()
-        DiscordRobloxPresence.shared.setPollingInterval(isApplicationActive ? 30 : 5)
+        DiscordRobloxPresence.shared.setPollingInterval(isApplicationActive ? 10 : 3)
 
         if let userID = user?.id {
             DiscordSpotifyPresence.shared.configure(userID: userID)
@@ -3489,7 +3489,7 @@ final class DiscordSession: ObservableObject {
 
         installBackgroundHandlers()
         DiscordAppPresence.shared.startMonitoringIfNeeded()
-        DiscordRobloxPresence.shared.setPollingInterval(5)
+        DiscordRobloxPresence.shared.setPollingInterval(3)
 
         if isInGracePeriod, graceTask != nil {
             DiscordGraceAudio.shared.start()
@@ -3634,7 +3634,7 @@ final class DiscordSession: ObservableObject {
         hasFinishedGraceForCurrentAway = false
         robloxWasActive = false
         endRobloxWakeTask()
-        DiscordRobloxPresence.shared.setPollingInterval(30)
+        DiscordRobloxPresence.shared.setPollingInterval(10)
 
         if isInGracePeriod {
             isInGracePeriod = false
@@ -3674,7 +3674,7 @@ final class DiscordSession: ObservableObject {
             // bring Discord back online.
             if DiscordRobloxPresence.shared.isConfigured {
                 DiscordRobloxPresence.shared.start()
-                DiscordRobloxPresence.shared.setPollingInterval(5)
+                DiscordRobloxPresence.shared.setPollingInterval(3)
                 DiscordRobloxPresence.shared.refreshNow()
             } else {
                 DiscordRobloxPresence.shared.stop()
@@ -3710,7 +3710,7 @@ final class DiscordSession: ObservableObject {
         DiscordAppPresence.shared.startMonitoringIfNeeded()
         if DiscordRobloxPresence.shared.isConfigured {
             DiscordRobloxPresence.shared.start()
-            DiscordRobloxPresence.shared.setPollingInterval(5)
+            DiscordRobloxPresence.shared.setPollingInterval(3)
         }
         if DiscordFallGuysPresence.shared.isConfigured {
             DiscordFallGuysPresence.shared.start()
@@ -3746,7 +3746,7 @@ final class DiscordSession: ObservableObject {
 
         hasFinishedGraceForCurrentAway = false
         installBackgroundHandlers()
-        DiscordRobloxPresence.shared.setPollingInterval(5)
+        DiscordRobloxPresence.shared.setPollingInterval(3)
         beginRobloxWakeTask()
         startLiveGatewayIfNeeded()
         DiscordSpotifyPresence.shared.freeze()
@@ -3788,7 +3788,7 @@ final class DiscordSession: ObservableObject {
         DiscordAppPresence.shared.startMonitoringIfNeeded()
         guard DiscordRobloxPresence.shared.isConfigured else { return }
         DiscordRobloxPresence.shared.start()
-        DiscordRobloxPresence.shared.setPollingInterval(5)
+        DiscordRobloxPresence.shared.setPollingInterval(3)
         DiscordRobloxPresence.shared.refreshNow()
     }
 
@@ -3904,7 +3904,7 @@ final class DiscordSession: ObservableObject {
         DiscordGraceAudio.shared.ensurePlaying()
         DiscordAppPresence.shared.startMonitoringIfNeeded()
         DiscordRobloxPresence.shared.start()
-        DiscordRobloxPresence.shared.setPollingInterval(5)
+        DiscordRobloxPresence.shared.setPollingInterval(3)
         DiscordRobloxPresence.shared.refreshNow()
         DiscordFallGuysPresence.shared.start()
         DiscordFallGuysPresence.shared.refreshNow()
@@ -3951,7 +3951,7 @@ final class DiscordSession: ObservableObject {
         endRobloxWakeTask()
         DiscordAppPresence.shared.clearForForeground()
         DiscordAppPresence.shared.startMonitoringIfNeeded()
-        DiscordRobloxPresence.shared.setPollingInterval(30)
+        DiscordRobloxPresence.shared.setPollingInterval(10)
 
         refreshUnreadSnapshot()
         DiscordSpotifyPresence.shared.refresh()
