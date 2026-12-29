@@ -3359,7 +3359,6 @@ private struct DiscordAccountSheet: View {
     @State private var switchingAccountID: String?
     @State private var accountSwitchError: String?
     @AppStorage("UnoRobloxUsername") private var robloxUsername = ""
-    @AppStorage("UnoRobloxAPIBaseURL") private var robloxAPIBaseURL = ""
     @AppStorage(DiscordConfig.appLockEnabledKey) private var faceIDLockEnabled = false
     @AppStorage(DiscordConfig.appAutoLockMinutesKey) private var autoLockMinutes = 0
     @AppStorage(DiscordConfig.friendRequestNotificationsEnabledKey)
@@ -4074,25 +4073,6 @@ private struct DiscordAccountSheet: View {
                                     DiscordRobloxPresence.shared.scheduleRefresh()
                                 }
 
-                            TextField("Uno API URL (optional)", text: $robloxAPIBaseURL)
-                                .textInputAutocapitalization(.never)
-                                .autocorrectionDisabled()
-                                .keyboardType(.URL)
-                                .font(.system(size: 13))
-                                .foregroundStyle(DiscordTheme.text)
-                                .padding(.horizontal, 10)
-                                .frame(height: 32)
-                                .background(
-                                    DiscordTheme.selected,
-                                    in: RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                )
-                                .onSubmit {
-                                    DiscordRobloxPresence.shared.refreshNow()
-                                }
-                                .onChange(of: robloxAPIBaseURL) { _, _ in
-                                    DiscordRobloxPresence.shared.scheduleRefresh()
-                                }
-
                             DiscordRobloxPresenceStatusText()
 
                             DiscordRobloxPresencePreviewCard()
@@ -4723,43 +4703,6 @@ private struct DiscordRobloxPresencePreviewCard: View {
                         .accessibilityLabel(
                             preview.isGame ? "Open game on Roblox" : "Open Roblox profile"
                         )
-                    }
-                }
-
-                if roblox.canSyncRound {
-                    HStack(spacing: 8) {
-                        Button {
-                            roblox.syncRound()
-                        } label: {
-                            Label(
-                                preview.roundSynced ? "Resync Round" : "Sync Round",
-                                systemImage: "timer"
-                            )
-                            .font(.system(size: 10, weight: .semibold))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                            .foregroundStyle(DiscordTheme.accent)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 6)
-                            .background(DiscordTheme.surface, in: Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Sync Roblox Round Timer")
-
-                        Button {
-                            roblox.scanGameScripts()
-                        } label: {
-                            Label("Scan Scripts", systemImage: "doc.text.magnifyingglass")
-                                .font(.system(size: 10, weight: .semibold))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.8)
-                                .foregroundStyle(DiscordTheme.accent)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 6)
-                                .background(DiscordTheme.surface, in: Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Scan Roblox Game Scripts")
                     }
                 }
             }
