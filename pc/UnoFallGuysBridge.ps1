@@ -221,6 +221,51 @@ function Reset-FallGuysShow($S) {
     $S.dtoPosition = $null
 }
 
+function Send-BridgeStatus {
+    param([string]$Url, [string]$Body, [bool]$HasCurl)
+    $result = @{ Ok = $false; Error = '' }
+    if ($HasCurl) {
+        $tmpFile = Join-Path ([System.IO.Path]::GetTempPath()) 'uno-fallguys-status.json'
+        try {
+            [System.IO.File]::WriteAllText($tmpFile, $Body, [System.Text.Encoding]::ASCII)
+            $attempts = @(
+                @('-4'),
+                @('-4', '--http1.1'),
+                @('--http1.1'),
+                @()
+            )
+            foreach ($flags in $attempts) {
+                $null = & curl.exe @flags -sS -f --max-time 12 -A 'UnoFallGuysBridge/1.0' -X POST -H 'Content-Type: application/json' -H 'Accept: application/json' --data-binary "@$tmpFile" $Url 2>$null
+                $code = $LASTEXITCODE
+                if ($code -eq 0) {
+                    $result.Ok = $true
+                    $result.Error = ''
+                    return $result
+                }
+                $result.Error = "curl exit $code"
+            }
+        } catch {
+            $result.Error = ($_.Exception.Message -replace '\s+', ' ').Trim()
+        } finally {
+            Remove-Item -LiteralPath $tmpFile -ErrorAction SilentlyContinue
+        }
+    }
+    try {
+        Invoke-RestMethod -Uri $Url -Method Post -ContentType 'application/json' -Headers @{ Accept = 'application/json' } -Body $Body -TimeoutSec 12 | Out-Null
+        $result.Ok = $true
+        $result.Error = ''
+        return $result
+    } catch {
+        $exceptionMessage = ($_.Exception.Message -replace '\s+', ' ').Trim()
+        if ($result.Error) {
+            $result.Error = "$($result.Error); $exceptionMessage"
+        } else {
+            $result.Error = $exceptionMessage
+        }
+        return $result
+    }
+}
+
 $code = Get-BridgeCode
 if (-not $code) {
     Write-Host 'No code entered. Run this again and enter the code from Uno.'
@@ -600,32 +645,8 @@ while ($true) {
     }
 
     $body = $payload | ConvertTo-Json -Compress
-    $postOk = $false
-    $postError = ''
-    try {
-        Invoke-RestMethod -Uri "$apiBase/v1/pc/presence" -Method Post -ContentType 'application/json' -Headers @{ Accept = 'application/json' } -UserAgent 'UnoFallGuysBridge/1.0' -Body $body -TimeoutSec 12 | Out-Null
-        $postOk = $true
-    } catch {
-        $postError = ($_.Exception.Message -replace '\s+', ' ').Trim()
-        if ($hasCurl) {
-            $tmpBody = Join-Path ([System.IO.Path]::GetTempPath()) 'uno-fallguys-status.json'
-            try {
-                [System.IO.File]::WriteAllText($tmpBody, $body, [System.Text.Encoding]::ASCII)
-                $null = & curl.exe -sS --max-time 12 -X POST -H 'Content-Type: application/json' -H 'Accept: application/json' --data-binary "@$tmpBody" "$apiBase/v1/pc/presence" 2>$null
-                $curlCode = $LASTEXITCODE
-                Remove-Item -LiteralPath $tmpBody -ErrorAction SilentlyContinue
-                if ($curlCode -eq 0) {
-                    $postOk = $true
-                    $postError = ''
-                } else {
-                    $postError = "$postError (curl exit $curlCode)"
-                }
-            } catch {
-                $postError = "$postError ($($_.Exception.Message))"
-            }
-        }
-    }
-    if ($postOk) {
+    $post = Send-BridgeStatus -Url "$apiBase/v1/pc/presence" -Body $body -HasCurl $hasCurl
+    if ($post.Ok) {
         $lastError = ''
         if ($first -or $playing -ne $lastPlaying) {
             $stamp = Get-Date -Format 'HH:mm:ss'
@@ -638,7 +659,7 @@ while ($true) {
             $lastPlaying = $playing
         }
     } else {
-        $message = "Cannot reach Uno API ($postError). Retrying..."
+        $message = "Cannot reach Uno API ($($post.Error)). Retrying..."
         if ($lastError -ne $message) {
             Write-Host (Get-Date -Format 'HH:mm:ss') $message
             $lastError = $message
