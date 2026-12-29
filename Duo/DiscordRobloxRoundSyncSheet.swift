@@ -57,6 +57,11 @@ struct DiscordRobloxRoundSyncSheet: View {
                                     phaseChip(phase)
                                 }
                             }
+
+                            Text("Intermission 1 comes after Round 1, Intermission 2 after Round 2, and Intermission 3 after the loading screen.")
+                                .font(.system(size: 11))
+                                .foregroundStyle(DiscordTheme.muted)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
 
                         VStack(alignment: .leading, spacing: 8) {

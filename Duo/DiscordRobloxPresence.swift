@@ -39,7 +39,7 @@ final class DiscordRobloxPresence: ObservableObject {
     private static let profileBaseURL = "https://www.roblox.com/users/"
     private static let gameBaseURL = "https://www.roblox.com/games/"
     private static let friendPresenceLimit = 50
-    private static let localRoundAnchorDefaultsKey = "UnoRobloxLocalRoundAnchors"
+    private static let localRoundAnchorDefaultsKey = "UnoRobloxLocalRoundAnchorsV2"
 
     private struct RobloxPresence {
         let userID: Int
@@ -639,14 +639,18 @@ final class DiscordRobloxPresence: ObservableObject {
     private static func localRoundProfile(universeID: Int) -> LocalRoundProfile? {
         switch universeID {
         case 3647333358:
-            // Evade: three 3-minute rounds per map, then map voting and the
-            // loading screen before the next map starts.
+            // Evade: three 3-minute rounds per map with a 15-second
+            // intermission before each round, then map voting and the loading
+            // screen before the next map's first round.
             return LocalRoundProfile(phases: [
                 .init(label: "Round", syncTitle: "Round 1", seconds: 180),
+                .init(label: "Intermission", syncTitle: "Intermission 1", seconds: 15),
                 .init(label: "Round", syncTitle: "Round 2", seconds: 180),
+                .init(label: "Intermission", syncTitle: "Intermission 2", seconds: 15),
                 .init(label: "Round", syncTitle: "Round 3", seconds: 180),
                 .init(label: "Voting Active", syncTitle: "Voting Active", seconds: 30),
-                .init(label: "Loading", syncTitle: "Loading", seconds: 12)
+                .init(label: "Loading", syncTitle: "Loading", seconds: 12),
+                .init(label: "Intermission", syncTitle: "Intermission 3", seconds: 15)
             ])
         case 3717264063:
             // Nico's Nextbots Arcade: round, intermission, preparation.
