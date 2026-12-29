@@ -23,6 +23,7 @@ final class DiscordFallGuysPresence: ObservableObject {
     private static let apiKeyName = "STEAM_API_KEY"
     private static let apiBaseURL = "https://uno-api-yymr.freemilk.app"
     private static let fallGuysAppID = "1097150"
+    private static let fallGuysApplicationID = "742897755160313986"
     private static let fallGuysStoreURL = "https://store.steampowered.com/app/1097150/"
     private static let epicStoreURL = "https://store.epicgames.com/p/fall-guys"
     private static let fallGuysImageURL = "https://cdn.cloudflare.steamstatic.com/steam/apps/1097150/header.jpg"
@@ -749,6 +750,7 @@ final class DiscordFallGuysPresence: ObservableObject {
         var activity: [String: Any] = [
             "name": "Fall Guys",
             "type": 0,
+            "application_id": Self.fallGuysApplicationID,
             "platform": DiscordPlatformIndicator.current.activityPlatform,
             "details": details,
             "state": state,
