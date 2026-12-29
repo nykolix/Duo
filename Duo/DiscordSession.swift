@@ -350,6 +350,32 @@ final class DiscordSession: ObservableObject {
         mentionChannelIDs.contains(channelID)
     }
 
+    /// Whether any channel in a server has an unread mention of you.
+    func guildHasUnreadMention(_ guildID: String) -> Bool {
+        guard !mentionChannelIDs.isEmpty else { return false }
+        for channelID in mentionChannelIDs {
+            if unreadSnapshot.channelGuilds[channelID] == guildID {
+                return true
+            }
+            if channelGuildCache[channelID] == guildID {
+                return true
+            }
+            if selectedGuildID == guildID,
+               guildSections.contains(where: { section in
+                   section.channels.contains(where: { $0.conversation.id == channelID })
+               }) {
+                return true
+            }
+            if let cached = loadedGuildSectionsCache[guildID],
+               cached.contains(where: { section in
+                   section.channels.contains(where: { $0.conversation.id == channelID })
+               }) {
+                return true
+            }
+        }
+        return false
+    }
+
     func isChannelMuted(_ channelID: String) -> Bool {
         mutedChannelIDs.contains(channelID)
     }
@@ -4719,7 +4745,11 @@ final class DiscordSession: ObservableObject {
                 return DiscordSnowflake.isNewer(messageID, than: baseline)
             }()
 
-            guard unread > 0 || isAhead else { continue }
+            guard unread > 0
+                || isAhead
+                || DiscordUnreadStore.shared.hasUnreadMention(channelID: target.channelID) else {
+                continue
+            }
 
             guard let messageID else {
                 DiscordUnreadStore.shared.markSeen(

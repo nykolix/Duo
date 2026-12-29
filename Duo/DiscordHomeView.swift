@@ -276,6 +276,7 @@ private struct DiscordServerRailView: View {
                     DiscordRailButton(
                         selected: isFolderSelected(folder),
                         unreadCount: folderUnreadCount(folder),
+                        hasMention: folderHasUnreadMention(folder),
                         label: folder.name,
                         action: { openFolder = folder }
                     ) {
@@ -301,6 +302,7 @@ private struct DiscordServerRailView: View {
                         selected: session.selectedGuildID == guild.id,
                         unreadCount: session.guildUnreadCount(guild.id),
                         isMuted: session.isGuildMuted(guild.id),
+                        hasMention: session.guildHasUnreadMention(guild.id),
                         label: guild.name,
                         action: { session.selectGuild(guild.id) }
                     ) {
@@ -490,6 +492,12 @@ private struct DiscordServerRailView: View {
         }
     }
 
+    private func folderHasUnreadMention(_ folder: DiscordServerFolder) -> Bool {
+        folder.guildIDs.contains { guildID in
+            session.guildHasUnreadMention(guildID)
+        }
+    }
+
     private func shareServerInvite(_ guild: DiscordGuild) {
         Task { @MainActor in
             guard let url = await session.createShareInviteURL(
@@ -527,6 +535,7 @@ private struct DiscordRailButton<Content: View>: View {
     let selected: Bool
     let unreadCount: Int
     let isMuted: Bool
+    let hasMention: Bool
     let label: String
     let action: () -> Void
     let content: Content
@@ -535,6 +544,7 @@ private struct DiscordRailButton<Content: View>: View {
         selected: Bool,
         unreadCount: Int,
         isMuted: Bool = false,
+        hasMention: Bool = false,
         label: String,
         action: @escaping () -> Void,
         @ViewBuilder content: () -> Content
@@ -542,6 +552,7 @@ private struct DiscordRailButton<Content: View>: View {
         self.selected = selected
         self.unreadCount = unreadCount
         self.isMuted = isMuted
+        self.hasMention = hasMention
         self.label = label
         self.action = action
         self.content = content()
@@ -562,6 +573,16 @@ private struct DiscordRailButton<Content: View>: View {
                                 .frame(minWidth: 20, minHeight: 20)
                                 .background(DiscordTheme.badge, in: Capsule())
                                 .offset(x: 6, y: 6)
+                        }
+                    }
+                    .overlay(alignment: .topTrailing) {
+                        if hasMention {
+                            DiscordMentionIndicator()
+                                .overlay {
+                                    Circle()
+                                        .stroke(DiscordTheme.rail, lineWidth: 2)
+                                }
+                                .offset(x: 4, y: -4)
                         }
                     }
                     .overlay(alignment: .bottomLeading) {
@@ -594,7 +615,7 @@ private struct DiscordRailButton<Content: View>: View {
             .frame(width: 72, height: 52)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(label)
+        .accessibilityLabel(hasMention ? "\(label), unread mention" : label)
     }
 }
 
