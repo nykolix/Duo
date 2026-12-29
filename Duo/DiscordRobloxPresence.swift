@@ -111,6 +111,8 @@ final class DiscordRobloxPresence: ObservableObject {
         let phaseLabel: String?
         let remainingSeconds: Int?
         let roundEndsAt: Date?
+        let roundStartedAt: Date?
+        let roundSeconds: Int?
     }
 
     private struct PresenceContext {
@@ -787,15 +789,35 @@ final class DiscordRobloxPresence: ObservableObject {
         let supported = (state["supported"] as? Bool) ?? false
         let phaseLabel = state["phaseLabel"] as? String
         let remaining = (state["remainingSeconds"] as? NSNumber)?.intValue
-        let endsAt = (synced && remaining != nil)
+        let roundSeconds = (state["roundSeconds"] as? NSNumber)?.intValue
+        var endsAt = (synced && remaining != nil)
             ? Date().addingTimeInterval(TimeInterval(max(0, remaining ?? 0)))
             : nil
+        var roundStartedAt: Date?
+        if let startedMs = (state["roundStartedAtMs"] as? NSNumber)?.doubleValue,
+           startedMs > 0 {
+            roundStartedAt = Date(timeIntervalSince1970: startedMs / 1000)
+        }
+        if let started = roundStartedAt, let roundSeconds, roundSeconds > 0 {
+            let exactEnd = started.addingTimeInterval(TimeInterval(roundSeconds))
+            if let computed = endsAt {
+                if abs(exactEnd.timeIntervalSince(computed)) <= 2 {
+                    endsAt = exactEnd
+                }
+            } else {
+                roundStartedAt = nil
+            }
+        } else if roundStartedAt == nil, let endsAt, let roundSeconds, roundSeconds > 0 {
+            roundStartedAt = endsAt.addingTimeInterval(-TimeInterval(roundSeconds))
+        }
         return RoundState(
             synced: synced,
             supported: supported,
             phaseLabel: phaseLabel,
             remainingSeconds: remaining,
-            roundEndsAt: endsAt
+            roundEndsAt: endsAt,
+            roundStartedAt: roundStartedAt,
+            roundSeconds: roundSeconds
         )
     }
 
@@ -1248,31 +1270,27 @@ final class DiscordRobloxPresence: ObservableObject {
             let rawName = (presence.gameName ?? context.gameName ?? "")
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             let profile = context.profile
-            details = Self.clamped(
-                profile?.displayName ?? (rawName.isEmpty ? "A Roblox game" : rawName),
-                128
+            let gameTitle = profile?.displayName
+                ?? (rawName.isEmpty ? "A Roblox game" : rawName)
+            let mapName = context.mapName?.trimmingCharacters(
+                in: .whitespacesAndNewlines
             )
+            if let mapName, !mapName.isEmpty,
+               mapName.caseInsensitiveCompare(gameTitle) != .orderedSame {
+                details = Self.clamped(
+                    "\(gameTitle) · \(Self.clamped(mapName, 42))",
+                    128
+                )
+            } else {
+                details = Self.clamped(gameTitle, 128)
+            }
 
             var parts: [String] = []
-            if let tagline = profile?.tagline {
-                parts.append(tagline)
-            }
             if let round = context.round,
                round.synced,
                let label = round.phaseLabel,
                !label.isEmpty {
-                if let remaining = round.remainingSeconds, remaining > 0 {
-                    parts.append("\(label) \(Self.formatDuration(remaining)) left")
-                } else {
-                    parts.append(label)
-                }
-            }
-            if let mapName = context.mapName?.trimmingCharacters(
-                in: .whitespacesAndNewlines
-            ),
-               !mapName.isEmpty,
-               mapName.caseInsensitiveCompare(details) != .orderedSame {
-                parts.append("Map: \(Self.clamped(mapName, 42))")
+                parts.append(label)
             }
             if let server = context.server {
                 parts.append("\(server.playing)/\(server.maxPlayers) in server")
@@ -1295,16 +1313,19 @@ final class DiscordRobloxPresence: ObservableObject {
                         : "\(context.friendsInGame) friends playing"
                 )
             }
+            if let rating = context.ratingPercent, rating > 0 {
+                parts.append("\(rating)% liked")
+            }
             if let genre = context.genre?
                 .trimmingCharacters(in: .whitespacesAndNewlines),
                !genre.isEmpty {
                 parts.append(Self.clamped(genre, 24))
             }
-            if let rating = context.ratingPercent, rating > 0 {
-                parts.append("\(rating)% liked")
-            }
             if let visits = context.visits, visits > 0 {
                 parts.append("\(Self.compactCount(visits)) visits")
+            }
+            if let tagline = profile?.tagline, !tagline.isEmpty {
+                parts.append(tagline)
             }
             if let creator = context.creatorName?.trimmingCharacters(
                 in: .whitespacesAndNewlines
@@ -1367,11 +1388,26 @@ final class DiscordRobloxPresence: ObservableObject {
             "type": 0,
             "application_id": Self.robloxApplicationID,
             "platform": DiscordPlatformIndicator.current.activityPlatform,
-            "details": details,
-            "timestamps": [
+            "details": details
+        ]
+        if presence.type == 2,
+           let round = context.round,
+           round.synced,
+           let roundEnd = round.roundEndsAt {
+            // Discord shows the round as the activity timer, so the countdown
+            // lives in the timestamp instead of the text lines.
+            let roundStart = round.roundStartedAt
+                ?? round.roundSeconds.map { roundEnd.addingTimeInterval(-Double($0)) }
+                ?? startedAt
+            activity["timestamps"] = [
+                "start": Int(roundStart.timeIntervalSince1970 * 1000),
+                "end": Int(roundEnd.timeIntervalSince1970 * 1000)
+            ]
+        } else {
+            activity["timestamps"] = [
                 "start": Int(startedAt.timeIntervalSince1970 * 1000)
             ]
-        ]
+        }
         if let state {
             activity["state"] = state
         }
