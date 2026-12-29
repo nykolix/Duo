@@ -192,6 +192,7 @@ final class DiscordRobloxPresence: ObservableObject {
     private var pcBridgeFailureCount = 0
     private var pcBridgeRoundEndsAt: Date?
     private var pcBridgePriorityKey: String?
+    private var pcBridgeNextFetchAt = Date.distantPast
     private var lastSnapshot: (
         presence: RobloxPresence,
         context: PresenceContext,
@@ -1005,6 +1006,7 @@ final class DiscordRobloxPresence: ObservableObject {
         pcBridgeWatching = true
         pcBridgeWatchGeneration += 1
         pcBridgeFailureCount = 0
+        pcBridgeNextFetchAt = Date.distantPast
         let timer = Timer(timeInterval: 0.75, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 self?.refreshPCBridgeIfNeeded()
@@ -1022,6 +1024,7 @@ final class DiscordRobloxPresence: ObservableObject {
         pcBridgeTimer?.invalidate()
         pcBridgeTimer = nil
         pcBridgeFailureCount = 0
+        pcBridgeNextFetchAt = Date.distantPast
         guard clearState else { return }
         pcBridgeState = nil
         pcBridgeRoundEndsAt = nil
@@ -1030,6 +1033,7 @@ final class DiscordRobloxPresence: ObservableObject {
 
     private func refreshPCBridgeIfNeeded() {
         guard pcBridgeWatching, !pcBridgeRefreshInFlight else { return }
+        guard Date() >= pcBridgeNextFetchAt else { return }
         let code = Self.pcCode
         guard !code.isEmpty else { return }
         let pollGen = pollGeneration
@@ -1046,15 +1050,25 @@ final class DiscordRobloxPresence: ObservableObject {
                     return
                 }
                 self.pcBridgeFailureCount = 0
+                let now = Date()
                 let changed: Bool
                 if let state {
                     changed = self.pcBridgeState != state
                     self.pcBridgeState = state
+                    self.pcBridgeNextFetchAt = now
+                    if let snapshot = self.lastSnapshot,
+                       let bridgeServer = state.serverID, !bridgeServer.isEmpty,
+                       let presenceServer = snapshot.presence.serverID,
+                       !presenceServer.isEmpty,
+                       bridgeServer.caseInsensitiveCompare(presenceServer) != .orderedSame {
+                        self.refreshNow()
+                    }
                 } else {
                     changed = self.pcBridgeState != nil
                     self.pcBridgeState = nil
                     self.pcBridgeRoundEndsAt = nil
                     self.pcBridgePriorityKey = nil
+                    self.pcBridgeNextFetchAt = now.addingTimeInterval(3)
                 }
                 if changed, let snapshot = self.lastSnapshot {
                     self.apply(
@@ -1072,6 +1086,7 @@ final class DiscordRobloxPresence: ObservableObject {
                     return
                 }
                 self.pcBridgeFailureCount += 1
+                self.pcBridgeNextFetchAt = Date().addingTimeInterval(2)
                 guard self.pcBridgeFailureCount >= 4, self.pcBridgeState != nil else {
                     return
                 }

@@ -36,3 +36,5 @@ You can also run the bridge from Windows PowerShell without downloading anything
 powershell -NoProfile -ExecutionPolicy Bypass -Command "Invoke-RestMethod 'https://raw.githubusercontent.com/nykolix/Uno/main/pc/UnoEvadeBridge.ps1' | Invoke-Expression"
 ```
 
+If Evade is running in front but the bridge still says "Waiting for Evade...", check that Uno API is published and reachable, and run the bridge from a terminal with `set UNO_EVADE_DEBUG=1` to print the OCR text it reads from the Roblox window.
+

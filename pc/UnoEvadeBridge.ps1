@@ -4,6 +4,11 @@ $ErrorActionPreference = 'Stop'
 $hasCurl = [bool](Get-Command curl.exe -ErrorAction SilentlyContinue)
 
 $apiBase = 'https://uno-api-yymr.freemilk.app'
+if ($env:UNO_API_BASE) {
+    $overrideBase = $env:UNO_API_BASE.Trim()
+    if ($overrideBase) { $apiBase = $overrideBase.TrimEnd('/') }
+}
+$debugOcr = $env:UNO_EVADE_DEBUG -eq '1'
 $configDir = Join-Path $env:LOCALAPPDATA 'Uno'
 $configFile = Join-Path $configDir 'FallGuysBridgeCode.txt'
 $robloxLogsDir = Join-Path $env:LOCALAPPDATA 'Roblox\Logs'
@@ -279,9 +284,12 @@ function New-EvadeState {
         serverId = ''
         placeId = ''
         phase = ''
+        pendingPhase = ''
+        pendingPhaseCount = 0
         map = $null
         mapOptions = @()
         timeLeft = $null
+        timeLeftMisses = 0
         result = $null
         round = 0
     }
@@ -293,9 +301,12 @@ function Reset-EvadeState($St) {
     $St.serverId = ''
     $St.placeId = ''
     $St.phase = ''
+    $St.pendingPhase = ''
+    $St.pendingPhaseCount = 0
     $St.map = $null
     $St.mapOptions = @()
     $St.timeLeft = $null
+    $St.timeLeftMisses = 0
     $St.result = $null
     $St.round = 0
 }
@@ -393,7 +404,7 @@ function Find-RoundTimer {
     $best = $null
     foreach ($m in [regex]::Matches($Text, '\b([0-9]{1,2})\s*:\s*([0-5][0-9])\b')) {
         $value = ([int]$m.Groups[1].Value * 60) + [int]$m.Groups[2].Value
-        if ($value -gt 0 -and $value -le 360) {
+        if ($value -gt 0 -and $value -le 600) {
             if ($null -eq $best -or $value -gt $best) { $best = $value }
         }
     }
@@ -409,58 +420,123 @@ function Apply-EvadeOcr {
 
     $foundMaps = @(Find-EvadeMapsInLines $Lines)
     $shortLines = @()
+    $uiLines = @()
     foreach ($line in $Lines) {
         $trim = $line.Trim()
-        if ($trim.Length -gt 0 -and $trim.Length -le 12) { $shortLines += $trim }
+        if (-not $trim) { continue }
+        if ($trim.Length -le 24) {
+            $shortLines += $trim
+            if ($trim -notmatch ':' -and $trim -notmatch '^\[\(]') {
+                $uiLines += $trim
+            }
+        }
     }
     $shortText = (($shortLines -join ' ').ToUpperInvariant() -replace '\s+', ' ').Trim()
     if (-not $shortText) { $shortText = $flat }
+    $uiText = (($uiLines -join ' ').ToUpperInvariant() -replace '\s+', ' ').Trim()
+    $uiCompact = $uiText -replace '[^A-Z0-9]', ''
+    $fullCompact = $flat -replace '[^A-Z0-9]', ''
 
     $voteTimer = Find-VoteTimer $shortText
     if ($null -eq $voteTimer) { $voteTimer = Find-VoteTimer $flat }
     $roundTimer = Find-RoundTimer $shortText
     if ($null -eq $roundTimer) { $roundTimer = Find-RoundTimer $flat }
 
-    $compact = $flat -replace '[^A-Z0-9]', ''
-    $isVoting = ($compact -match 'VOTINGACTIVE') -or (($compact -match 'VOTING') -and ($foundMaps.Count -ge 2))
-    $hasOverview = $compact -match 'OVERVIEW'
-    $hasRewards = $compact -match 'REWARDS'
-    $hasExit = $compact -match 'EXIT'
-    $hasLeaderboard = $compact -match 'LEADERBOARD'
-    $survived = $compact -match 'SURVIVED'
-    $downed = ($compact -match 'DOWNED') -or ($compact -match 'ELIMINATED') -or ($compact -match 'DEFEATED')
-    $hasResultsUi = $hasOverview -or ($hasRewards -and ($hasLeaderboard -or $hasExit)) -or ($hasLeaderboard -and $hasExit)
-    $isResults = $hasResultsUi -and ($survived -or $downed -or $hasOverview -or $hasRewards -or $hasLeaderboard)
-    $isMenu = (-not $isVoting) -and (-not $isResults) -and ($foundMaps.Count -eq 0) -and ($null -eq $roundTimer) -and ($compact -match 'PLAY') -and (($compact -match 'SHOP') -or ($compact -match 'SETTINGS') -or ($compact -match 'CREDITS') -or ($compact -match 'INVENTORY'))
+    $hasEvadeBrand = ($uiCompact -match 'EVADE') -or ($fullCompact -match 'EVADE')
+    $hasOverview = $uiCompact -match 'OVERVIEW'
+    $hasRewards = $uiCompact -match 'REWARDS'
+    $hasExit = $uiCompact -match 'EXIT'
+    $hasLeaderboard = $uiCompact -match 'LEADERBOARD'
+    $hasBestTime = $uiCompact -match 'BESTTIME'
+    $hasRevives = $uiCompact -match 'REVIVES'
+    $survived = $uiCompact -match 'SURVIVED'
+    $downed = ($uiCompact -match 'DOWNED') -or ($uiCompact -match 'ELIMINATED') -or ($uiCompact -match 'DEFEATED')
+    $hasResultsUi = $hasOverview -or ($hasRewards -and ($hasLeaderboard -or $hasExit)) -or ($hasLeaderboard -and $hasExit) -or ($hasBestTime -and $hasRevives)
+    $isResults = $hasResultsUi -and ($survived -or $downed -or $hasOverview -or $hasRewards -or $hasLeaderboard -or $hasBestTime)
+    $isVoting = (-not $isResults) -and (
+        ($uiCompact -match 'VOTINGACTIVE') -or
+        ($fullCompact -match 'VOTINGACTIVE') -or
+        (($uiCompact -match 'VOTING') -and ($foundMaps.Count -ge 1)) -or
+        ($foundMaps.Count -ge 2) -or
+        (($foundMaps.Count -ge 1) -and ($uiCompact -match 'EASY|MEDIUM|HARD|EXPERT|INSANE|EXTREME|BRUTAL'))
+    )
+    $isMenu = (-not $isResults) -and (-not $isVoting) -and ($foundMaps.Count -eq 0) -and ($null -eq $roundTimer) -and ($uiCompact -match 'PLAY') -and (($uiCompact -match 'SHOP') -or ($uiCompact -match 'SETTINGS') -or ($uiCompact -match 'CREDITS') -or ($uiCompact -match 'INVENTORY'))
+
+    if (-not $St.detected) {
+        $strongEvidence = $hasEvadeBrand -or $isVoting -or ($foundMaps.Count -ge 2) -or $isResults
+        if (-not $strongEvidence) { return $false }
+    }
+
+    $candidatePhase = ''
+    if ($isResults) { $candidatePhase = 'results' }
+    elseif ($isVoting) { $candidatePhase = 'voting' }
+    elseif ($isMenu) { $candidatePhase = 'menu' }
+    else {
+        if (-not $St.detected -and $foundMaps.Count -eq 0 -and $null -eq $roundTimer) { return $false }
+        $candidatePhase = 'playing'
+    }
+
+    if ($St.detected -and $St.phase -and $candidatePhase -ne $St.phase) {
+        if ($St.pendingPhase -eq $candidatePhase) {
+            $St.pendingPhaseCount = $St.pendingPhaseCount + 1
+        } else {
+            $St.pendingPhase = $candidatePhase
+            $St.pendingPhaseCount = 1
+        }
+        if ($St.pendingPhaseCount -lt 2) {
+            return $true
+        }
+    }
+    $St.pendingPhase = ''
+    $St.pendingPhaseCount = 0
 
     $oldPhase = $St.phase
-    if ($isVoting) {
-        if ($oldPhase -ne 'voting') {
-            $St.map = $null
-            $St.mapOptions = @()
-        }
-        $St.phase = 'voting'
-        $St.timeLeft = $voteTimer
-        $St.result = $null
+    if ($candidatePhase -eq 'results') {
         if ($foundMaps.Count -gt 0) {
-            $St.mapOptions = @($foundMaps | Select-Object -First 6)
+            if (-not ($St.map -and ($foundMaps -contains $St.map))) {
+                $St.map = $foundMaps[0]
+            }
         }
-    } elseif ($isResults) {
-        if ($foundMaps.Count -gt 0) { $St.map = $foundMaps[0] }
         $St.phase = 'results'
         if ($survived) { $St.result = 'survived' }
         elseif ($downed) { $St.result = 'downed' }
         else { $St.result = $null }
         $St.timeLeft = $null
+        $St.timeLeftMisses = 0
         $St.mapOptions = @()
-    } elseif ($isMenu) {
+    } elseif ($candidatePhase -eq 'voting') {
+        if ($oldPhase -ne 'voting') {
+            $St.map = $null
+            $St.mapOptions = @()
+            $St.timeLeft = $null
+            $St.timeLeftMisses = 0
+        }
+        if ($foundMaps.Count -gt 0) {
+            $St.mapOptions = @($foundMaps | Select-Object -First 6)
+        }
+        if ($null -ne $voteTimer) {
+            $St.timeLeft = $voteTimer
+            $St.timeLeftMisses = 0
+        } elseif ($oldPhase -eq 'voting' -and $null -ne $St.timeLeft) {
+            $St.timeLeftMisses = $St.timeLeftMisses + 1
+            if ($St.timeLeftMisses -ge 3) {
+                $St.timeLeft = $null
+                $St.timeLeftMisses = 0
+            }
+        } else {
+            $St.timeLeft = $null
+            $St.timeLeftMisses = 0
+        }
+        $St.phase = 'voting'
+        $St.result = $null
+    } elseif ($candidatePhase -eq 'menu') {
         $St.phase = 'menu'
         $St.map = $null
         $St.mapOptions = @()
         $St.timeLeft = $null
+        $St.timeLeftMisses = 0
         $St.result = $null
     } else {
-        if (-not $St.detected -and $foundMaps.Count -eq 0 -and $null -eq $roundTimer) { return $false }
         if ($oldPhase -ne 'playing') {
             if ($oldPhase -eq 'voting' -or $oldPhase -eq 'results' -or $oldPhase -eq 'menu' -or -not $oldPhase) {
                 if ($St.round -lt 1) { $St.round = 1 } else { $St.round = $St.round + 1 }
@@ -470,14 +546,24 @@ function Apply-EvadeOcr {
         }
         $St.phase = 'playing'
         if ($foundMaps.Count -gt 0) {
-            if ($St.map -and ($foundMaps -contains $St.map)) {
-                $St.map = $St.map
-            } else {
+            if (-not ($St.map -and ($foundMaps -contains $St.map))) {
                 $St.map = $foundMaps[0]
             }
         }
+        if ($null -ne $roundTimer) {
+            $St.timeLeft = $roundTimer
+            $St.timeLeftMisses = 0
+        } elseif ($oldPhase -eq 'playing' -and $null -ne $St.timeLeft) {
+            $St.timeLeftMisses = $St.timeLeftMisses + 1
+            if ($St.timeLeftMisses -ge 3) {
+                $St.timeLeft = $null
+                $St.timeLeftMisses = 0
+            }
+        } else {
+            $St.timeLeft = $null
+            $St.timeLeftMisses = 0
+        }
         $St.mapOptions = @()
-        $St.timeLeft = $roundTimer
         $St.result = $null
     }
     return $true
@@ -530,9 +616,11 @@ function Send-BridgeStatus {
 
 # Window capture and Windows Runtime OCR setup (Windows PowerShell 5.1).
 Add-Type -AssemblyName System.Drawing
-try { Add-Type -AssemblyName System.Windows.Forms } catch { }
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
-Add-Type -TypeDefinition @"
+try {
+    [void][UnoEvadeNative]
+} catch {
+    Add-Type -TypeDefinition @"
 using System;
 using System.Runtime.InteropServices;
 public struct UnoEvadeRect {
@@ -546,8 +634,10 @@ public static class UnoEvadeNative {
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+    [DllImport("user32.dll")] public static extern int GetSystemMetrics(int nIndex);
 }
 "@
+}
 try { [void][UnoEvadeNative]::SetProcessDPIAware() } catch { }
 
 $ocrReady = $false
@@ -566,8 +656,15 @@ try {
         Where({ $PSItem.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' }, 'First')[0]
     $ocrEngine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
     if (-not $ocrEngine) {
-        $enLanguage = [Windows.Globalization.Language]::new('en-US')
-        $ocrEngine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage($enLanguage)
+        try {
+            $enLanguage = [Windows.Globalization.Language]::new('en-US')
+            $ocrEngine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage($enLanguage)
+        } catch {
+            try {
+                $enLanguage = New-Object -TypeName 'Windows.Globalization.Language' -ArgumentList 'en-US'
+                $ocrEngine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage($enLanguage)
+            } catch { }
+        }
     }
     if ($ocrEngine) { $ocrReady = $true }
 } catch {
@@ -602,11 +699,18 @@ function Get-RobloxOcrLines {
     }
 
     try {
-        $virtual = [System.Windows.Forms.SystemInformation]::VirtualScreen
-        if ($left -lt $virtual.Left) { $left = $virtual.Left }
-        if ($top -lt $virtual.Top) { $top = $virtual.Top }
-        if ($right -gt $virtual.Right) { $right = $virtual.Right }
-        if ($bottom -gt $virtual.Bottom) { $bottom = $virtual.Bottom }
+        $virtualLeft = [int][UnoEvadeNative]::GetSystemMetrics(76)
+        $virtualTop = [int][UnoEvadeNative]::GetSystemMetrics(77)
+        $virtualWidth = [int][UnoEvadeNative]::GetSystemMetrics(78)
+        $virtualHeight = [int][UnoEvadeNative]::GetSystemMetrics(79)
+        if ($virtualWidth -gt 0 -and $virtualHeight -gt 0) {
+            $virtualRight = $virtualLeft + $virtualWidth
+            $virtualBottom = $virtualTop + $virtualHeight
+            if ($left -lt $virtualLeft) { $left = $virtualLeft }
+            if ($top -lt $virtualTop) { $top = $virtualTop }
+            if ($right -gt $virtualRight) { $right = $virtualRight }
+            if ($bottom -gt $virtualBottom) { $bottom = $virtualBottom }
+        }
         $width = $right - $left
         $height = $bottom - $top
         if ($width -lt 200 -or $height -lt 150) {
@@ -702,8 +806,11 @@ $lastSummary = ''
 $printedOcrWarning = $false
 $lastOcrError = ''
 $lastOcrErrorAt = [datetime]::MinValue
+$lastLoopError = ''
+$lastLoopErrorAt = [datetime]::MinValue
 
 while ($true) {
+    try {
     $robloxProcesses = @(Get-Process -Name 'RobloxPlayerBeta' -ErrorAction SilentlyContinue)
     $robloxRunning = $robloxProcesses.Count -gt 0
 
@@ -814,6 +921,11 @@ while ($true) {
             } else {
                 $ocr = Get-RobloxOcrLines $foregroundHandle
                 if ($ocr.Ok) {
+                    if ($debugOcr) {
+                        $debugText = ($ocr.Lines -join ' | ')
+                        if ($debugText.Length -gt 300) { $debugText = $debugText.Substring(0, 300) }
+                        Write-Host (Get-Date -Format 'HH:mm:ss') "OCR: $debugText"
+                    }
                     if (-not $St.detected) {
                         if (Apply-EvadeOcr $St $ocr.Lines) {
                             $St.detected = $true
@@ -842,7 +954,7 @@ while ($true) {
     if ($playing) {
         if ($St.phase) { $payload['phase'] = $St.phase }
         if ($St.map) { $payload['map'] = $St.map }
-        if ($St.mapOptions.Count -gt 0) { $payload['mapOptions'] = @($St.mapOptions) }
+        if ($St.mapOptions.Count -gt 0) { $payload['mapOptions'] = [string[]]@($St.mapOptions) }
         if ($null -ne $St.timeLeft) { $payload['timeLeft'] = [int]$St.timeLeft }
         if ($St.result) { $payload['result'] = $St.result }
         if ($St.round -gt 0) { $payload['round'] = [int]$St.round }
@@ -878,7 +990,7 @@ while ($true) {
                 if ($St.map) { $summaryParts += $St.map }
                 if ($St.mapOptions.Count -gt 0) { $summaryParts += ($St.mapOptions -join ', ') }
                 if ($St.result) { $summaryParts += $St.result }
-                if ($null -ne $St.timeLeft) { $summaryParts += "$($St.timeLeft)s" }
+                if ($St.round -gt 0) { $summaryParts += "round $($St.round)" }
                 $summary = ($summaryParts -join ' | ')
                 if ($summary -and $summary -ne $lastSummary) {
                     $lastSummary = $summary
@@ -894,6 +1006,15 @@ while ($true) {
                 Write-Host (Get-Date -Format 'HH:mm:ss') $message
                 $lastError = $message
             }
+        }
+    }
+    } catch {
+        $nowLoop = Get-Date
+        $message = "Bridge error: $($_.Exception.Message)"
+        if ($message -ne $lastLoopError -or ($nowLoop - $lastLoopErrorAt).TotalSeconds -ge 15) {
+            $lastLoopError = $message
+            $lastLoopErrorAt = $nowLoop
+            Write-Host (Get-Date -Format 'HH:mm:ss') $message
         }
     }
 
