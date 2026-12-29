@@ -21,16 +21,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build (${{ matrix.runner }})
-    strategy:
-      fail-fast: false
-      matrix:
-        runner:
-          - macos-26
-          - macos-latest
-          - macos-26-intel
-    runs-on: ${{ matrix.runner }}
-    continue-on-error: true
+    runs-on: macos-26-intel
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -98,10 +89,17 @@ jobs:
           sips -z 152 152 "$ICON" --out "$APP/AppIcon76x76@2x~ipad.png" >/dev/null
           sips -z 167 167 "$ICON" --out "$APP/AppIcon83.5x83.5@2x~ipad.png" >/dev/null
 
-          PLIST="$APP/Info.plist"
           PB=/usr/libexec/PlistBuddy
           SHA="$(printf '%s' "$GITHUB_SHA" | cut -c1-7)"
-          $PB -c "Set :CFBundleDisplayName Uno" -c "Set :CFBundleName Uno" "$PLIST"
+          BUILD_NUMBER="${GITHUB_RUN_NUMBER:-1}"
+          VERSION="1.0.${BUILD_NUMBER}"
+          PLIST="$APP/Info.plist"
+          $PB \
+            -c "Set :CFBundleDisplayName Uno" \
+            -c "Set :CFBundleName Uno" \
+            -c "Set :CFBundleShortVersionString $VERSION" \
+            -c "Set :CFBundleVersion $BUILD_NUMBER" \
+            "$PLIST"
           $PB -c "Delete :UnoBuildCommit" "$PLIST" 2>/dev/null || true
           $PB -c "Add :UnoBuildCommit string $SHA" "$PLIST"
           $PB -c "Delete :CFBundleIcons" "$PLIST" 2>/dev/null || true
@@ -118,6 +116,14 @@ jobs:
             -c "Add :CFBundleIcons~ipad:CFBundlePrimaryIcon:CFBundleIconFiles:0 string AppIcon76x76" \
             -c "Add :CFBundleIcons~ipad:CFBundlePrimaryIcon:CFBundleIconName string AppIcon" \
             "$PLIST"
+
+          WIDGET_PLIST="$APP/PlugIns/DuoWidgetExtension.appex/Info.plist"
+          if [ -f "$WIDGET_PLIST" ]; then
+            $PB \
+              -c "Set :CFBundleShortVersionString $VERSION" \
+              -c "Set :CFBundleVersion $BUILD_NUMBER" \
+              "$WIDGET_PLIST"
+          fi
 
           find "$WORK/Payload" -name .DS_Store -delete
           (cd "$WORK" && zip -q -r -X "$RUNNER_TEMP/Uno.ipa" Payload)
@@ -151,11 +157,16 @@ jobs:
             echo "Could not upload Uno.ipa after retries." >&2
             exit 1
           fi
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" \
+            -f sha="$GITHUB_SHA" -F force=true >/dev/null
+          RELEASE_ID="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.id')"
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" \
+            -f target_commitish="$GITHUB_SHA" \
+            -f name="Uno" \
+            -f body="$NOTES" >/dev/null
           for old in Duo-unsigned.ipa Uno-unsigned.ipa; do
             if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -qx "$old"; then
               gh release delete-asset "$TAG" "$old" --repo "$GITHUB_REPOSITORY" --yes
             fi
           done
-          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "Uno" --notes "$NOTES"
           echo "Download: https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/Uno.ipa"
-
