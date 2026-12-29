@@ -21,27 +21,52 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-15
+    name: Build (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner:
+          - macos-26
+          - macos-latest
+          - macos-26-intel
+    runs-on: ${{ matrix.runner }}
+    continue-on-error: true
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
-      - name: Select Xcode 26
+      - name: Select Xcode 26 or newer
         run: |
-          for path in \
-            /Applications/Xcode_26.3.app \
-            /Applications/Xcode_26.2.app \
-            /Applications/Xcode_26.1.1.app \
-            /Applications/Xcode_26.0.1.app \
-            /Applications/Xcode_26.app; do
-            if [ -d "$path" ]; then
-              sudo xcode-select -s "$path"
-              xcodebuild -version
-              exit 0
-            fi
-          done
-          echo "Xcode 26 is not installed on this runner." >&2
-          exit 1
+          set -euo pipefail
+          chosen=""
+          if [ -d /Applications/Xcode.app ]; then
+            version="$(/Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild -version 2>/dev/null | head -n 1 || true)"
+            case "$version" in
+              "Xcode 26"*|"Xcode 27"*|"Xcode 28"*) chosen="/Applications/Xcode.app" ;;
+            esac
+          fi
+          if [ -z "$chosen" ]; then
+            for path in /Applications/Xcode_26*.app; do
+              if [ -d "$path" ]; then
+                chosen="$path"
+              fi
+            done
+          fi
+          if [ -z "$chosen" ]; then
+            for path in /Applications/Xcode_27*.app; do
+              if [ -d "$path" ]; then
+                chosen="$path"
+              fi
+            done
+          fi
+          if [ -z "$chosen" ]; then
+            echo "Xcode 26 or newer is not installed on this runner." >&2
+            ls -d /Applications/Xcode*.app 2>/dev/null || true
+            exit 1
+          fi
+          echo "Using $chosen"
+          sudo xcode-select -s "$chosen/Contents/Developer"
+          xcodebuild -version
 
       - name: Build unsigned app
         run: |
@@ -58,9 +83,7 @@ jobs:
             CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" \
             | tee "$RUNNER_TEMP/build.log"
 
-      - name: Publish Uno.ipa release
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Package unsigned IPA
         run: |
           set -euo pipefail
           DERIVED="$RUNNER_TEMP/DerivedData"
@@ -100,11 +123,41 @@ jobs:
           (cd "$WORK" && zip -q -r -X "$RUNNER_TEMP/Uno.ipa" Payload)
           unzip -tq "$RUNNER_TEMP/Uno.ipa"
 
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: ipa-${{ matrix.runner }}
+          path: ${{ runner.temp }}/Uno.ipa
+          if-no-files-found: error
+
+  publish:
+    name: Publish Uno.ipa
+    needs: build
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Download built IPAs
+        uses: actions/download-artifact@v4
+        with:
+          path: ipa-artifacts
+          pattern: ipa-*
+
+      - name: Publish Uno.ipa release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          IPA="$(find ipa-artifacts -name 'Uno.ipa' -type f | sort | head -n 1)"
+          if [ -z "$IPA" ]; then
+            echo "No iOS build produced Uno.ipa." >&2
+            exit 1
+          fi
+          echo "Publishing $IPA"
           TAG=unsigned-ipa
-          ASSET="$RUNNER_TEMP/Uno.ipa"
           NOTES="Unsigned IPA for iPhone and iPad. Download Uno.ipa and install it with iloader or SideStore."
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$ASSET" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release upload "$TAG" "$IPA" --repo "$GITHUB_REPOSITORY" --clobber
             for old in Duo-unsigned.ipa Uno-unsigned.ipa; do
               if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -qx "$old"; then
                 gh release delete-asset "$TAG" "$old" --repo "$GITHUB_REPOSITORY" --yes
@@ -112,7 +165,7 @@ jobs:
             done
             gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "Uno" --notes "$NOTES"
           else
-            gh release create "$TAG" "$ASSET" --repo "$GITHUB_REPOSITORY" \
+            gh release create "$TAG" "$IPA" --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" --title "Uno" --notes "$NOTES" --latest
           fi
           echo "Download: https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/Uno.ipa"
