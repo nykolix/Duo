@@ -123,49 +123,39 @@ jobs:
           (cd "$WORK" && zip -q -r -X "$RUNNER_TEMP/Uno.ipa" Payload)
           unzip -tq "$RUNNER_TEMP/Uno.ipa"
 
-      - name: Upload IPA
-        uses: actions/upload-artifact@v4
-        with:
-          name: ipa-${{ matrix.runner }}
-          path: ${{ runner.temp }}/Uno.ipa
-          if-no-files-found: error
-
-  publish:
-    name: Publish Uno.ipa
-    needs: build
-    if: ${{ always() }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - name: Download built IPAs
-        uses: actions/download-artifact@v4
-        with:
-          path: ipa-artifacts
-          pattern: ipa-*
-
       - name: Publish Uno.ipa release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          IPA="$(find ipa-artifacts -name 'Uno.ipa' -type f | sort | head -n 1)"
-          if [ -z "$IPA" ]; then
-            echo "No iOS build produced Uno.ipa." >&2
+          TAG=unsigned-ipa
+          IPA="$RUNNER_TEMP/Uno.ipa"
+          NOTES="Unsigned IPA for iPhone and iPad. Download Uno.ipa and install it with iloader or SideStore."
+          publish_ipa() {
+            if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              gh release upload "$TAG" "$IPA" --repo "$GITHUB_REPOSITORY" --clobber
+            else
+              gh release create "$TAG" "$IPA" --repo "$GITHUB_REPOSITORY" \
+                --target "$GITHUB_SHA" --title "Uno" --notes "$NOTES" --latest
+            fi
+          }
+          published=0
+          for attempt in 1 2 3 4 5; do
+            if publish_ipa; then
+              published=1
+              break
+            fi
+            sleep $((attempt * 3))
+          done
+          if [ "$published" -ne 1 ]; then
+            echo "Could not upload Uno.ipa after retries." >&2
             exit 1
           fi
-          echo "Publishing $IPA"
-          TAG=unsigned-ipa
-          NOTES="Unsigned IPA for iPhone and iPad. Download Uno.ipa and install it with iloader or SideStore."
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$IPA" --repo "$GITHUB_REPOSITORY" --clobber
-            for old in Duo-unsigned.ipa Uno-unsigned.ipa; do
-              if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -qx "$old"; then
-                gh release delete-asset "$TAG" "$old" --repo "$GITHUB_REPOSITORY" --yes
-              fi
-            done
-            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "Uno" --notes "$NOTES"
-          else
-            gh release create "$TAG" "$IPA" --repo "$GITHUB_REPOSITORY" \
-              --target "$GITHUB_SHA" --title "Uno" --notes "$NOTES" --latest
-          fi
+          for old in Duo-unsigned.ipa Uno-unsigned.ipa; do
+            if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -qx "$old"; then
+              gh release delete-asset "$TAG" "$old" --repo "$GITHUB_REPOSITORY" --yes
+            fi
+          done
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "Uno" --notes "$NOTES"
           echo "Download: https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/Uno.ipa"
+
