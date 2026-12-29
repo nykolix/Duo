@@ -748,6 +748,7 @@ final class DiscordSession: ObservableObject {
         voiceStates = [:]
         DiscordSpotifyPresence.shared.setPreferredStatus(DiscordPresenceStatus.online.gatewayValue)
         DiscordRobloxPresence.shared.stop()
+        DiscordFallGuysPresence.shared.stop()
 
         ApiKeyManager.shared.remove(key: DiscordConfig.userTokenKey)
         ApiKeyManager.shared.remove(key: DiscordConfig.previousUserTokenKey)
@@ -2802,6 +2803,8 @@ final class DiscordSession: ObservableObject {
             DiscordSpotifyPresence.shared.start(gateway: liveGateway)
             DiscordRobloxPresence.shared.start()
             DiscordRobloxPresence.shared.resendActivity()
+            DiscordFallGuysPresence.shared.start()
+            DiscordFallGuysPresence.shared.resendActivity()
             DiscordAppPresence.shared.reapplyActivityIfNeeded()
             return
         }
@@ -2869,6 +2872,8 @@ final class DiscordSession: ObservableObject {
         DiscordSpotifyPresence.shared.start(gateway: gateway)
         DiscordRobloxPresence.shared.start()
         DiscordRobloxPresence.shared.resendActivity()
+        DiscordFallGuysPresence.shared.start()
+        DiscordFallGuysPresence.shared.resendActivity()
         DiscordAppPresence.shared.reapplyActivityIfNeeded()
         gateway.start()
     }
@@ -2947,6 +2952,7 @@ final class DiscordSession: ObservableObject {
     func stopLiveGateway() {
         DiscordSpotifyPresence.shared.stop()
         DiscordRobloxPresence.shared.stop()
+        DiscordFallGuysPresence.shared.stop()
         liveGateway?.disconnect()
         gatewayReady = false
         gatewayStatus = "Stopped"
@@ -3395,7 +3401,9 @@ final class DiscordSession: ObservableObject {
     /// Whether Uno keeps watching in the background for Roblox or for whatever
     /// app the user opens next.
     private var backgroundPresenceWatchEnabled: Bool {
-        DiscordRobloxPresence.shared.isConfigured || DiscordAppPresence.shared.isWatching
+        DiscordRobloxPresence.shared.isConfigured ||
+            DiscordAppPresence.shared.isWatching ||
+            DiscordFallGuysPresence.shared.isConfigured
     }
 
     func setGatewayFreezeMinutes(_ minutes: Int) {
@@ -3563,7 +3571,8 @@ final class DiscordSession: ObservableObject {
         DiscordGraceAudio.shared.ensurePlaying()
 
         let presenceActive = DiscordRobloxPresence.shared.isActive ||
-            DiscordAppPresence.shared.isActive
+            DiscordAppPresence.shared.isActive ||
+            DiscordFallGuysPresence.shared.isActive
         if presenceActive != robloxWasActive {
             robloxWasActive = presenceActive
             if !presenceActive {
@@ -3579,7 +3588,8 @@ final class DiscordSession: ObservableObject {
         let remaining = Int(ceil((graceDeadline ?? Date()).timeIntervalSinceNow))
         if remaining <= 0 {
             if DiscordRobloxPresence.shared.isActive ||
-                DiscordAppPresence.shared.isActive {
+                DiscordAppPresence.shared.isActive ||
+                DiscordFallGuysPresence.shared.isActive {
                 // Keep the Gateway online while Roblox or a selected app is
                 // open, rolling the countdown forward instead of ending the freeze.
                 robloxWasActive = true
@@ -3669,11 +3679,18 @@ final class DiscordSession: ObservableObject {
             } else {
                 DiscordRobloxPresence.shared.stop()
             }
+            if DiscordFallGuysPresence.shared.isConfigured {
+                DiscordFallGuysPresence.shared.start()
+                DiscordFallGuysPresence.shared.refreshNow()
+            } else {
+                DiscordFallGuysPresence.shared.stop()
+            }
             DiscordAppPresence.shared.startMonitoringIfNeeded()
             DiscordGraceAudio.shared.ensurePlaying()
             beginRobloxWatch()
         } else {
             DiscordRobloxPresence.shared.stop()
+            DiscordFallGuysPresence.shared.stop()
             DiscordGraceAudio.shared.stop()
         }
         endGraceBackgroundTask()
@@ -3695,6 +3712,9 @@ final class DiscordSession: ObservableObject {
             DiscordRobloxPresence.shared.start()
             DiscordRobloxPresence.shared.setPollingInterval(5)
         }
+        if DiscordFallGuysPresence.shared.isConfigured {
+            DiscordFallGuysPresence.shared.start()
+        }
 
         robloxWatchTask = Task { [weak self] in
             while !Task.isCancelled {
@@ -3703,7 +3723,8 @@ final class DiscordSession: ObservableObject {
 
                 if self.liveGateway == nil,
                    DiscordRobloxPresence.shared.isActive ||
-                    DiscordAppPresence.shared.isActive {
+                    DiscordAppPresence.shared.isActive ||
+                    DiscordFallGuysPresence.shared.isActive {
                     self.startGatewayForRoblox()
                     return
                 }
@@ -3740,6 +3761,10 @@ final class DiscordSession: ObservableObject {
         DiscordAppPresence.shared.onActiveChange = { [weak self] active in
             guard active else { return }
             self?.handleAppPresenceActiveWhileAway()
+        }
+        DiscordFallGuysPresence.shared.onActiveChange = { [weak self] active in
+            guard active else { return }
+            self?.handleFallGuysActiveWhileAway()
         }
         DiscordGraceAudio.shared.onExternalAudioStarted = { [weak self] in
             if Thread.isMainThread {
@@ -3807,6 +3832,25 @@ final class DiscordSession: ObservableObject {
         }
     }
 
+    private func handleFallGuysActiveWhileAway() {
+        guard !isApplicationActive,
+              user != nil,
+              client != nil,
+              DiscordFallGuysPresence.shared.isActive else {
+            return
+        }
+
+        beginRobloxWakeTask()
+
+        if liveGateway == nil {
+            startGatewayForRoblox()
+        } else {
+            startLiveGatewayIfNeeded()
+            DiscordFallGuysPresence.shared.resendActivity()
+            DiscordGraceAudio.shared.ensurePlaying()
+        }
+    }
+
     private func beginRobloxWakeTask() {
         guard !isApplicationActive,
               robloxWakeBackgroundTaskID == .invalid else {
@@ -3821,7 +3865,8 @@ final class DiscordSession: ObservableObject {
             guard !self.isApplicationActive,
                   !DiscordGraceAudio.shared.isPlaying,
                   DiscordRobloxPresence.shared.isConfigured ||
-                    DiscordAppPresence.shared.isWatching,
+                    DiscordAppPresence.shared.isWatching ||
+                    DiscordFallGuysPresence.shared.isConfigured,
                   self.user != nil,
                   self.client != nil else {
                 return
@@ -3842,7 +3887,8 @@ final class DiscordSession: ObservableObject {
     /// background.
     func wakeForBackgroundRefresh() async {
         guard DiscordRobloxPresence.shared.isConfigured ||
-            DiscordAppPresence.shared.isWatching else {
+            DiscordAppPresence.shared.isWatching ||
+            DiscordFallGuysPresence.shared.isConfigured else {
             return
         }
         if UIApplication.shared.applicationState == .active { return }
@@ -3860,11 +3906,14 @@ final class DiscordSession: ObservableObject {
         DiscordRobloxPresence.shared.start()
         DiscordRobloxPresence.shared.setPollingInterval(5)
         DiscordRobloxPresence.shared.refreshNow()
+        DiscordFallGuysPresence.shared.start()
+        DiscordFallGuysPresence.shared.refreshNow()
         beginRobloxWakeTask()
 
         if hasFinishedGraceForCurrentAway {
             if DiscordAppPresence.shared.isActive ||
-                DiscordRobloxPresence.shared.isActive {
+                DiscordRobloxPresence.shared.isActive ||
+                DiscordFallGuysPresence.shared.isActive {
                 startGatewayForRoblox()
             } else {
                 beginRobloxWatch()
@@ -3880,6 +3929,9 @@ final class DiscordSession: ObservableObject {
 
         if DiscordRobloxPresence.shared.isActive {
             handleRobloxActiveWhileAway()
+        }
+        if DiscordFallGuysPresence.shared.isActive {
+            handleFallGuysActiveWhileAway()
         }
     }
 

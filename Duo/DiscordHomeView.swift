@@ -3359,6 +3359,7 @@ private struct DiscordAccountSheet: View {
     @State private var switchingAccountID: String?
     @State private var accountSwitchError: String?
     @AppStorage("UnoRobloxUsername") private var robloxUsername = ""
+    @AppStorage("UnoSteamProfile") private var steamProfile = ""
     @AppStorage(DiscordConfig.appLockEnabledKey) private var faceIDLockEnabled = false
     @AppStorage(DiscordConfig.appAutoLockMinutesKey) private var autoLockMinutes = 0
     @AppStorage(DiscordConfig.friendRequestNotificationsEnabledKey)
@@ -4099,6 +4100,69 @@ private struct DiscordAccountSheet: View {
 
                     VStack(alignment: .leading, spacing: 8) {
                         HStack(spacing: 12) {
+                            Image(systemName: "gamecontroller.fill")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(DiscordTheme.accent)
+                                .frame(width: 36, height: 36)
+                                .background(
+                                    DiscordTheme.selected,
+                                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                )
+
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Fall Guys on PC")
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(DiscordTheme.text)
+
+                                Text("Enhanced Steam presence")
+                                    .font(.system(size: 13, weight: .medium))
+                                    .foregroundStyle(DiscordTheme.subtle)
+                            }
+                        }
+
+                        TextField("Steam profile link, name, or Steam ID", text: $steamProfile)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .font(.system(size: 13))
+                            .foregroundStyle(DiscordTheme.text)
+                            .padding(.horizontal, 10)
+                            .frame(height: 32)
+                            .background(
+                                DiscordTheme.selected,
+                                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            )
+                            .onSubmit {
+                                DiscordFallGuysPresence.shared.refreshNow()
+                            }
+                            .onChange(of: steamProfile) { _, _ in
+                                DiscordFallGuysPresence.shared.scheduleRefresh()
+                            }
+
+                        DiscordFallGuysPresenceStatusText()
+
+                        DiscordFallGuysPresencePreviewCard()
+
+                        Text("Uses your public Steam profile and Steam's live Fall Guys stats. Keep Fall Guys running on your PC while Uno stays open on your phone.")
+                            .font(.system(size: 11))
+                            .foregroundStyle(DiscordTheme.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(
+                        DiscordTheme.surface,
+                        in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    )
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .stroke(Color.white.opacity(0.04), lineWidth: 1)
+                    }
+                    .onAppear {
+                        DiscordFallGuysPresence.shared.refreshNow()
+                    }
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 12) {
                             Image(systemName: appPresence.app?.systemImage ?? "gamecontroller.fill")
                                 .font(.system(size: 16, weight: .semibold))
                                 .foregroundStyle(DiscordTheme.accent)
@@ -4598,6 +4662,114 @@ private struct DiscordSpotifyConnectRow: View {
     }
 }
 
+private struct DiscordFallGuysPresenceStatusText: View {
+    @ObservedObject private var fallGuys = DiscordFallGuysPresence.shared
+
+    var body: some View {
+        if !fallGuys.status.isEmpty {
+            Text(fallGuys.status)
+                .font(.system(size: 11))
+                .foregroundStyle(DiscordTheme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+private struct DiscordFallGuysPresencePreviewCard: View {
+    @ObservedObject private var fallGuys = DiscordFallGuysPresence.shared
+
+    var body: some View {
+        if let preview = fallGuys.preview {
+            HStack(spacing: 10) {
+                AsyncImage(url: preview.iconURL) { phase in
+                    if let image = phase.image {
+                        image
+                            .resizable()
+                            .scaledToFill()
+                    } else {
+                        fallbackIcon
+                    }
+                }
+                .frame(width: 46, height: 46)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(preview.title)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(DiscordTheme.text)
+                        .lineLimit(1)
+
+                    Text(preview.state)
+                        .font(.system(size: 11))
+                        .foregroundStyle(DiscordTheme.muted)
+                        .lineLimit(1)
+
+                    if let statusLine = preview.statusLine, !statusLine.isEmpty {
+                        Text(statusLine)
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(DiscordTheme.accent)
+                            .lineLimit(2)
+                    }
+
+                    if let startedAt = preview.startedAt {
+                        TimelineView(.periodic(from: startedAt, by: 1)) { context in
+                            Text("Session \(sessionText(from: startedAt, to: context.date))")
+                                .font(.system(size: 10, weight: .medium).monospacedDigit())
+                                .foregroundStyle(DiscordTheme.subtle)
+                        }
+                    }
+                }
+
+                Spacer(minLength: 0)
+
+                if let url = preview.linkURL {
+                    Button {
+                        UIApplication.shared.open(url)
+                    } label: {
+                        Image(systemName: "arrow.up.forward.app.fill")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(DiscordTheme.accent)
+                            .frame(width: 30, height: 30)
+                            .background(
+                                DiscordTheme.surface,
+                                in: Circle()
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Open Steam profile")
+                }
+            }
+            .padding(10)
+            .background(
+                DiscordTheme.selected,
+                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+            )
+        }
+    }
+
+    private var fallbackIcon: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(DiscordTheme.surface)
+
+            Image(systemName: "gamecontroller.fill")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(DiscordTheme.accent)
+        }
+    }
+
+    private func sessionText(from start: Date, to now: Date) -> String {
+        let seconds = max(0, Int(now.timeIntervalSince(start)))
+        let hours = seconds / 3600
+        let minutes = (seconds % 3600) / 60
+        let remaining = seconds % 60
+        if hours > 0 {
+            return String(format: "%d:%02d:%02d", hours, minutes, remaining)
+        }
+        return String(format: "%d:%02d", minutes, remaining)
+    }
+}
+
 private struct DiscordRobloxPresenceStatusText: View {
     @ObservedObject private var roblox = DiscordRobloxPresence.shared
 
@@ -4613,7 +4785,6 @@ private struct DiscordRobloxPresenceStatusText: View {
 
 private struct DiscordRobloxPresencePreviewCard: View {
     @ObservedObject private var roblox = DiscordRobloxPresence.shared
-    @State private var showRoundSync = false
 
     var body: some View {
         if let preview = roblox.preview {
@@ -4642,20 +4813,6 @@ private struct DiscordRobloxPresencePreviewCard: View {
                                 .font(.system(size: 11))
                                 .foregroundStyle(DiscordTheme.muted)
                                 .lineLimit(2)
-                        }
-
-                        if let label = preview.roundLabel, !label.isEmpty {
-                            if let endsAt = preview.roundEndsAt {
-                                TimelineView(.periodic(from: Date(), by: 1)) { context in
-                                    Text("\(label) \(countdownText(to: endsAt, from: context.date)) left")
-                                        .font(.system(size: 10, weight: .semibold).monospacedDigit())
-                                        .foregroundStyle(DiscordTheme.accent)
-                                }
-                            } else {
-                                Text(label)
-                                    .font(.system(size: 10, weight: .semibold))
-                                    .foregroundStyle(DiscordTheme.accent)
-                            }
                         }
 
                         if let serverDetails = preview.serverDetails, !serverDetails.isEmpty {
@@ -4706,32 +4863,12 @@ private struct DiscordRobloxPresencePreviewCard: View {
                         )
                     }
                 }
-
-                if preview.isGame, preview.roundLabel != nil {
-                    Button {
-                        showRoundSync = true
-                    } label: {
-                        Label("Match Game Timer", systemImage: "timer")
-                            .font(.system(size: 10, weight: .semibold))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                            .foregroundStyle(DiscordTheme.accent)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 6)
-                            .background(DiscordTheme.surface, in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Match Timer to Game")
-                }
             }
             .padding(10)
             .background(
                 DiscordTheme.selected,
                 in: RoundedRectangle(cornerRadius: 12, style: .continuous)
             )
-            .sheet(isPresented: $showRoundSync) {
-                DiscordRobloxRoundSyncSheet()
-            }
         }
     }
 
@@ -4754,13 +4891,6 @@ private struct DiscordRobloxPresencePreviewCard: View {
         if hours > 0 {
             return String(format: "%d:%02d:%02d", hours, minutes, remaining)
         }
-        return String(format: "%d:%02d", minutes, remaining)
-    }
-
-    private func countdownText(to endsAt: Date, from now: Date) -> String {
-        let seconds = max(0, Int(endsAt.timeIntervalSince(now).rounded(.up)))
-        let minutes = seconds / 60
-        let remaining = seconds % 60
         return String(format: "%d:%02d", minutes, remaining)
     }
 }

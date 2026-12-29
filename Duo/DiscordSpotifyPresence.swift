@@ -419,6 +419,15 @@ final class DiscordSpotifyPresence {
         setOverrideActivity(source: "app", payload: payload, displayed: displayed)
     }
 
+    /// Replaces the Spotify activity with Fall Guys' activity, or removes the
+    /// override and resumes Spotify when `payload` is nil.
+    func setFallGuysActivity(
+        payload: [String: Any]?,
+        displayed: DiscordPresenceActivity?
+    ) {
+        setOverrideActivity(source: "fallguys", payload: payload, displayed: displayed)
+    }
+
     private func setOverrideActivity(
         source: String,
         payload: [String: Any]?,

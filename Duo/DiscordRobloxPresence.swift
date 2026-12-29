@@ -11,19 +11,6 @@ struct DiscordRobloxPresencePreview: Equatable {
     let isGame: Bool
     let serverDetails: String?
     let gameStats: String?
-    let roundLabel: String?
-    let roundEndsAt: Date?
-}
-
-struct DiscordRobloxRoundPhaseChoice: Identifiable, Equatable {
-    let id: Int
-    let title: String
-    let seconds: Int
-}
-
-struct DiscordRobloxRoundSyncSelection: Equatable {
-    let phaseIndex: Int
-    let remainingSeconds: Int
 }
 
 /// Polls Roblox's presence API for the cookie account (or the configured
@@ -39,7 +26,6 @@ final class DiscordRobloxPresence: ObservableObject {
     private static let profileBaseURL = "https://www.roblox.com/users/"
     private static let gameBaseURL = "https://www.roblox.com/games/"
     private static let friendPresenceLimit = 50
-    private static let localRoundAnchorDefaultsKey = "UnoRobloxLocalRoundAnchorsV2"
 
     private struct RobloxPresence {
         let userID: Int
@@ -79,34 +65,6 @@ final class DiscordRobloxPresence: ObservableObject {
     private struct GameProfile {
         let displayName: String
         let tagline: String?
-        let roundLength: String?
-    }
-
-    private struct RoundState {
-        let synced: Bool
-        let supported: Bool
-        let phaseLabel: String?
-        let remainingSeconds: Int?
-        let roundEndsAt: Date?
-        let roundStartedAt: Date?
-        let roundSeconds: Int?
-        let phaseIndex: Int
-    }
-
-    private struct LocalRoundProfile {
-        struct Phase {
-            let label: String
-            let syncTitle: String
-            let seconds: Int
-        }
-
-        let phases: [Phase]
-        let totalSeconds: Int
-
-        init(phases: [Phase]) {
-            self.phases = phases
-            self.totalSeconds = phases.reduce(0) { $0 + $1.seconds }
-        }
     }
 
     private struct PresenceContext {
@@ -123,7 +81,6 @@ final class DiscordRobloxPresence: ObservableObject {
         let friendsInServer: Int
         let friendsInGame: Int
         let profile: GameProfile?
-        let round: RoundState?
     }
 
     private struct PresenceArtwork {
@@ -183,12 +140,6 @@ final class DiscordRobloxPresence: ObservableObject {
     private var isPolling = false
     private var pendingPoll = false
     private var robloxCookie = ""
-    private var phaseRefreshTask: Task<Void, Never>?
-    private var appliedPresence: RobloxPresence?
-    private var appliedContext: PresenceContext?
-    private var appliedArtwork: PresenceArtwork?
-    private var appliedAccountID: Int?
-    private var appliedAccountName: String?
     private var lookupKey: String?
     private var resolvedUserID: Int?
     private var resolvedUsername: String?
@@ -254,8 +205,6 @@ final class DiscordRobloxPresence: ObservableObject {
         pollInterval = Self.defaultPollInterval
         refreshTask?.cancel()
         refreshTask = nil
-        phaseRefreshTask?.cancel()
-        phaseRefreshTask = nil
         pollGeneration += 1
         pollTask?.cancel()
         pollTask = nil
@@ -309,13 +258,6 @@ final class DiscordRobloxPresence: ObservableObject {
 
     private func clearDisplayedActivity() {
         preview = nil
-        appliedPresence = nil
-        appliedContext = nil
-        appliedArtwork = nil
-        appliedAccountID = nil
-        appliedAccountName = nil
-        phaseRefreshTask?.cancel()
-        phaseRefreshTask = nil
         guard currentActivityIdentity != nil || currentActivitySignature != nil else {
             return
         }
@@ -573,8 +515,7 @@ final class DiscordRobloxPresence: ObservableObject {
                 rootPlaceID: presence.rootPlaceID,
                 friendsInServer: 0,
                 friendsInGame: 0,
-                profile: nil,
-                round: nil
+                profile: nil
             )
         }
 
@@ -604,14 +545,6 @@ final class DiscordRobloxPresence: ObservableObject {
             )
         }
 
-        var round: RoundState?
-        if presence.type == 2, let universeID = presence.universeID {
-            round = localRoundState(
-                universeID: universeID,
-                serverID: presence.serverID
-            )
-        }
-
         let friends = await fetchFriendPresenceCounts(
             accountID: accountID,
             myPresence: presence,
@@ -631,194 +564,8 @@ final class DiscordRobloxPresence: ObservableObject {
             rootPlaceID: rootPlaceID,
             friendsInServer: friends.inServer,
             friendsInGame: friends.inGame,
-            profile: game?.profile,
-            round: round
+            profile: game?.profile
         )
-    }
-
-    private static func localRoundProfile(universeID: Int) -> LocalRoundProfile? {
-        switch universeID {
-        case 3647333358:
-            // Evade: three 3-minute rounds per map with a 15-second
-            // intermission before each round, then map voting and the loading
-            // screen before the next map's first round.
-            return LocalRoundProfile(phases: [
-                .init(label: "Round", syncTitle: "Round 1", seconds: 180),
-                .init(label: "Intermission", syncTitle: "Intermission 1", seconds: 15),
-                .init(label: "Round", syncTitle: "Round 2", seconds: 180),
-                .init(label: "Intermission", syncTitle: "Intermission 2", seconds: 15),
-                .init(label: "Round", syncTitle: "Round 3", seconds: 180),
-                .init(label: "Voting Active", syncTitle: "Voting Active", seconds: 30),
-                .init(label: "Loading", syncTitle: "Loading", seconds: 12),
-                .init(label: "Intermission", syncTitle: "Intermission 3", seconds: 15)
-            ])
-        case 3717264063:
-            // Nico's Nextbots Arcade: round, intermission, preparation.
-            return LocalRoundProfile(phases: [
-                .init(label: "Round", syncTitle: "Round", seconds: 300),
-                .init(label: "Intermission", syncTitle: "Intermission", seconds: 20),
-                .init(label: "Preparation", syncTitle: "Preparation", seconds: 20)
-            ])
-        default:
-            return nil
-        }
-    }
-
-    private func localRoundAnchorKey(universeID: Int, serverID: String?) -> String {
-        let trimmedServer = serverID?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        let serverKey = (trimmedServer?.isEmpty == false)
-            ? trimmedServer!.lowercased()
-            : "u\(universeID)"
-        return "\(universeID):\(serverKey)"
-    }
-
-    /// Runs the round cycle from an anchor saved for the current server, so
-    /// the presence timer keeps itself in sync without any round API.
-    private func localRoundState(
-        universeID: Int,
-        serverID: String?
-    ) -> RoundState? {
-        guard let profile = Self.localRoundProfile(universeID: universeID) else {
-            return nil
-        }
-        let anchorKey = localRoundAnchorKey(
-            universeID: universeID,
-            serverID: serverID
-        )
-        let now = Date()
-        let anchor: Date
-        if let saved = savedLocalRoundAnchor(for: anchorKey) {
-            anchor = saved
-        } else {
-            saveLocalRoundAnchor(for: anchorKey, at: now)
-            anchor = now
-        }
-
-        let cycleSeconds = Double(profile.totalSeconds)
-        guard cycleSeconds > 0 else { return nil }
-        let elapsed = max(0, now.timeIntervalSince(anchor))
-        let position = elapsed.truncatingRemainder(dividingBy: cycleSeconds)
-        var offset = 0.0
-        for (index, phase) in profile.phases.enumerated() {
-            let duration = Double(phase.seconds)
-            if position < offset + duration {
-                let phaseStart = now.addingTimeInterval(-(position - offset))
-                let phaseEnd = phaseStart.addingTimeInterval(duration)
-                let remaining = max(1, Int(ceil(phaseEnd.timeIntervalSince(now))))
-                return RoundState(
-                    synced: true,
-                    supported: true,
-                    phaseLabel: phase.label,
-                    remainingSeconds: remaining,
-                    roundEndsAt: phaseEnd,
-                    roundStartedAt: phaseStart,
-                    roundSeconds: phase.seconds,
-                    phaseIndex: index
-                )
-            }
-            offset += duration
-        }
-        return nil
-    }
-
-    func localRoundSyncChoices() -> [DiscordRobloxRoundPhaseChoice] {
-        guard let presence = appliedPresence,
-              presence.type == 2,
-              let universeID = presence.universeID,
-              let profile = Self.localRoundProfile(universeID: universeID) else {
-            return []
-        }
-        return profile.phases.enumerated().map { index, phase in
-            DiscordRobloxRoundPhaseChoice(
-                id: index,
-                title: phase.syncTitle,
-                seconds: phase.seconds
-            )
-        }
-    }
-
-    func localRoundSyncSelection() -> DiscordRobloxRoundSyncSelection? {
-        guard let presence = appliedPresence,
-              presence.type == 2,
-              let universeID = presence.universeID,
-              let state = localRoundState(
-                  universeID: universeID,
-                  serverID: presence.serverID
-              ) else {
-            return nil
-        }
-        let remaining = state.roundEndsAt
-            .map { max(1, Int($0.timeIntervalSinceNow.rounded(.up))) }
-            ?? state.remainingSeconds
-            ?? 1
-        return DiscordRobloxRoundSyncSelection(
-            phaseIndex: state.phaseIndex,
-            remainingSeconds: remaining
-        )
-    }
-
-    /// Aligns the local round cycle with the phase and countdown the game is
-    /// showing right now.
-    func syncLocalRound(phaseIndex: Int, remainingSeconds: Int) {
-        guard let presence = appliedPresence,
-              presence.type == 2,
-              let universeID = presence.universeID,
-              let profile = Self.localRoundProfile(universeID: universeID),
-              profile.phases.indices.contains(phaseIndex) else {
-            return
-        }
-        let phase = profile.phases[phaseIndex]
-        let remaining = min(max(remainingSeconds, 1), phase.seconds)
-        let offset = profile.phases[..<phaseIndex]
-            .reduce(0) { $0 + $1.seconds }
-        let elapsedInPhase = phase.seconds - remaining
-        let cycleStart = Date().addingTimeInterval(
-            -Double(offset + elapsedInPhase)
-        )
-        saveLocalRoundAnchor(
-            for: localRoundAnchorKey(
-                universeID: universeID,
-                serverID: presence.serverID
-            ),
-            at: cycleStart
-        )
-        refreshLocalPhase()
-        setStatus("Round timer matched to the game.")
-    }
-
-    private func savedLocalRoundAnchor(for key: String) -> Date? {
-        let raw = UserDefaults.standard.dictionary(
-            forKey: Self.localRoundAnchorDefaultsKey
-        ) ?? [:]
-        guard let number = raw[key] as? NSNumber else { return nil }
-        let value = number.doubleValue
-        let age = Date().timeIntervalSince1970 * 1000 - value
-        guard age >= 0, age < 6 * 60 * 60 * 1000 else { return nil }
-        return Date(timeIntervalSince1970: value / 1000)
-    }
-
-    private func saveLocalRoundAnchor(for key: String, at date: Date) {
-        var raw = UserDefaults.standard.dictionary(
-            forKey: Self.localRoundAnchorDefaultsKey
-        ) ?? [:]
-        let now = Date().timeIntervalSince1970 * 1000
-        raw = raw.filter { entry in
-            guard let number = entry.value as? NSNumber else { return false }
-            return now - number.doubleValue < 6 * 60 * 60 * 1000
-        }
-        raw[key] = NSNumber(value: date.timeIntervalSince1970 * 1000)
-        if raw.count > 12 {
-            let sorted = raw
-                .compactMap { entry -> (String, Double)? in
-                    guard let number = entry.value as? NSNumber else { return nil }
-                    return (entry.key, number.doubleValue)
-                }
-                .sorted { $0.1 > $1.1 }
-                .prefix(12)
-            raw = Dictionary(uniqueKeysWithValues: sorted.map { ($0.0, NSNumber(value: $0.1)) })
-        }
-        UserDefaults.standard.set(raw, forKey: Self.localRoundAnchorDefaultsKey)
     }
 
     /// Counts friends who are in the same game (or the same server) as the
@@ -1107,15 +854,12 @@ final class DiscordRobloxPresence: ObservableObject {
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let tagline = (game["tagline"] as? String)?
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        let round = game["round"] as? [String: Any]
-        let roundSeconds = (round?["roundSeconds"] as? NSNumber)?.intValue
         var name = (display?.isEmpty == false) ? display! : (liveName ?? slug)
         name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if name.isEmpty { name = slug }
         return GameProfile(
             displayName: name,
-            tagline: (tagline?.isEmpty == false) ? tagline : nil,
-            roundLength: roundSeconds.map { Self.formatDuration($0) }
+            tagline: (tagline?.isEmpty == false) ? tagline : nil
         )
     }
 
@@ -1209,12 +953,6 @@ final class DiscordRobloxPresence: ObservableObject {
             return
         }
 
-        appliedPresence = presence
-        appliedContext = context
-        appliedArtwork = artwork
-        appliedAccountID = accountID
-        appliedAccountName = accountName
-
         let profileURL = "\(Self.profileBaseURL)\(accountID)/profile"
         let details: String
         let state: String?
@@ -1246,12 +984,6 @@ final class DiscordRobloxPresence: ObservableObject {
             }
 
             var parts: [String] = []
-            if let round = context.round,
-               round.synced,
-               let label = round.phaseLabel,
-               !label.isEmpty {
-                parts.append(label)
-            }
             if let server = context.server {
                 parts.append("\(server.playing)/\(server.maxPlayers) in server")
                 if let fps = server.fps, fps > 0 {
@@ -1331,24 +1063,9 @@ final class DiscordRobloxPresence: ObservableObject {
             "platform": DiscordPlatformIndicator.current.activityPlatform,
             "details": details
         ]
-        if presence.type == 2,
-           let round = context.round,
-           round.synced,
-           let roundEnd = round.roundEndsAt {
-            // Discord shows the round as the activity timer, so the countdown
-            // lives in the timestamp instead of the text lines.
-            let roundStart = round.roundStartedAt
-                ?? round.roundSeconds.map { roundEnd.addingTimeInterval(-Double($0)) }
-                ?? startedAt
-            activity["timestamps"] = [
-                "start": Int(roundStart.timeIntervalSince1970 * 1000),
-                "end": Int(roundEnd.timeIntervalSince1970 * 1000)
-            ]
-        } else {
-            activity["timestamps"] = [
-                "start": Int(startedAt.timeIntervalSince1970 * 1000)
-            ]
-        }
+        activity["timestamps"] = [
+            "start": Int(startedAt.timeIntervalSince1970 * 1000)
+        ]
         if let state {
             activity["state"] = state
         }
@@ -1412,9 +1129,6 @@ final class DiscordRobloxPresence: ObservableObject {
         let linkString: String? = presence.type == 2
             ? (stateURL ?? detailsURL)
             : (detailsURL ?? profileURL)
-        let previewProfile: GameProfile? = presence.type == 2
-            ? context.profile
-            : nil
         let serverDetails: String? = {
             guard presence.type == 2, let server = context.server else {
                 return nil
@@ -1431,9 +1145,6 @@ final class DiscordRobloxPresence: ObservableObject {
         let gameStats: String? = {
             guard presence.type == 2 else { return nil }
             var parts: [String] = []
-            if let round = previewProfile?.roundLength {
-                parts.append("\(round) rounds")
-            }
             if let genre = context.genre?.trimmingCharacters(
                 in: .whitespacesAndNewlines
             ),
@@ -1451,9 +1162,6 @@ final class DiscordRobloxPresence: ObservableObject {
             }
             return parts.isEmpty ? nil : parts.joined(separator: " · ")
         }()
-        let round = presence.type == 2 ? context.round : nil
-        let roundLabel = round?.synced == true ? round?.phaseLabel : nil
-        let roundEndsAt = round?.synced == true ? round?.roundEndsAt : nil
         let newPreview = DiscordRobloxPresencePreview(
             title: details,
             state: state,
@@ -1465,81 +1173,14 @@ final class DiscordRobloxPresence: ObservableObject {
             startedAt: startedAt,
             isGame: presence.type == 2,
             serverDetails: serverDetails,
-            gameStats: gameStats,
-            roundLabel: roundLabel,
-            roundEndsAt: roundEndsAt
+            gameStats: gameStats
         )
         if preview != newPreview {
             preview = newPreview
         }
-        schedulePhaseRefresh(round: round)
         DiscordSpotifyPresence.shared.setRobloxActivity(
             payload: activity,
             displayed: displayed
-        )
-    }
-
-    /// Moves the presence to the next phase right when the current one ends,
-    /// without waiting for the next Roblox poll.
-    private func schedulePhaseRefresh(round: RoundState?) {
-        phaseRefreshTask?.cancel()
-        phaseRefreshTask = nil
-        guard let round, round.synced, let endsAt = round.roundEndsAt else {
-            return
-        }
-        let delay = endsAt.timeIntervalSinceNow + 0.75
-        let sleepSeconds: TimeInterval
-        if delay <= 0 {
-            sleepSeconds = 0.5
-        } else if delay > 6 * 60 * 60 {
-            return
-        } else {
-            sleepSeconds = delay
-        }
-        let nanoseconds = UInt64(max(0.2, sleepSeconds) * 1_000_000_000)
-        phaseRefreshTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: nanoseconds)
-            guard !Task.isCancelled else { return }
-            self?.refreshLocalPhase()
-        }
-    }
-
-    private func refreshLocalPhase() {
-        guard let presence = appliedPresence,
-              let context = appliedContext,
-              let artwork = appliedArtwork,
-              let accountID = appliedAccountID,
-              let accountName = appliedAccountName,
-              presence.type == 2,
-              let universeID = presence.universeID else {
-            return
-        }
-        let round = localRoundState(
-            universeID: universeID,
-            serverID: presence.serverID
-        )
-        let updated = PresenceContext(
-            gameName: context.gameName,
-            mapName: context.mapName,
-            creatorName: context.creatorName,
-            genre: context.genre,
-            visits: context.visits,
-            favoritedCount: context.favoritedCount,
-            ratingPercent: context.ratingPercent,
-            totalPlaying: context.totalPlaying,
-            server: context.server,
-            rootPlaceID: context.rootPlaceID,
-            friendsInServer: context.friendsInServer,
-            friendsInGame: context.friendsInGame,
-            profile: context.profile,
-            round: round
-        )
-        apply(
-            presence,
-            context: updated,
-            artwork: artwork,
-            accountID: accountID,
-            accountName: accountName
         )
     }
 
@@ -1627,17 +1268,6 @@ final class DiscordRobloxPresence: ObservableObject {
                 : String(format: "%.1fK", thousands)
         }
         return String(value)
-    }
-
-    private static func formatDuration(_ totalSeconds: Int) -> String {
-        let seconds = max(0, totalSeconds)
-        let hours = seconds / 3600
-        let minutes = (seconds % 3600) / 60
-        let secs = seconds % 60
-        if hours > 0 {
-            return String(format: "%d:%02d:%02d", hours, minutes, secs)
-        }
-        return String(format: "%d:%02d", minutes, secs)
     }
 
     private func requestJSON(
@@ -1804,19 +1434,13 @@ final class DiscordRobloxPresence: ObservableObject {
             return [
                 "slug": "evade",
                 "displayName": "Evade",
-                "tagline": "Outrun the nextbots",
-                "round": [
-                    "roundSeconds": 180
-                ]
+                "tagline": "Outrun the nextbots"
             ]
         case 3717264063:
             return [
                 "slug": "nicos-nextbots",
                 "displayName": "Nico's Nextbots",
-                "tagline": "Escaping the nextbots",
-                "round": [
-                    "roundSeconds": 300
-                ]
+                "tagline": "Escaping the nextbots"
             ]
         default:
             return nil
