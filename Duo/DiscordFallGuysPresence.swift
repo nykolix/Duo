@@ -851,14 +851,7 @@ final class DiscordFallGuysPresence: ObservableObject {
             case .joining:
                 return ("Matchmaking", "Joining show")
             case .preparing:
-                let title = map ?? "Fall Guys"
-                var parts: [String] = ["Preparing"]
-                if isFinal {
-                    parts.append("Final Round")
-                } else if let round, round > 0 {
-                    parts.append("Round \(round)")
-                }
-                return (title, parts.joined(separator: " · "))
+                return (roundTitle(map: map, isFinal: isFinal, round: round), "Preparing")
             case .picking:
                 var parts: [String] = []
                 if let round, round > 0 {
@@ -868,13 +861,18 @@ final class DiscordFallGuysPresence: ObservableObject {
                 }
                 return ("Picking Next Map", parts.joined(separator: " · "))
             case .leaderboard:
-                let title = map ?? "Round Results"
-                var parts: [String] = []
+                let title = roundTitle(
+                    map: map ?? "Round Results",
+                    isFinal: isFinal,
+                    round: round
+                )
+                let state: String
                 if let localResult {
-                    parts.append(localResult == "qualified" ? "Qualified" : "Eliminated")
+                    state = localResult == "qualified" ? "Qualified" : "Eliminated"
+                } else {
+                    state = "Leaderboard"
                 }
-                parts.append("Leaderboard")
-                return (title, parts.joined(separator: " · "))
+                return (title, state)
             case .results:
                 var parts: [String] = []
                 if localResult == "qualified", isFinal {
@@ -889,9 +887,8 @@ final class DiscordFallGuysPresence: ObservableObject {
                 }
                 return ("Show Results", parts.joined(separator: " · "))
             case .playing:
-                let title = map ?? "Fall Guys"
+                let title = roundTitle(map: map, isFinal: isFinal, round: round)
                 var parts: [String] = []
-                if isFinal { parts.append("Final Round") }
                 if let alive {
                     if let players, players > 0 {
                         parts.append("\(alive)/\(players) alive")
@@ -905,12 +902,12 @@ final class DiscordFallGuysPresence: ObservableObject {
                     } else if let qualified, qualified > 0 {
                         parts.append("\(min(qualified, qualify))/\(qualify) qualified")
                     } else {
-                        parts.append("\(qualify) qualify")
+                        parts.append("0/\(qualify) qualified")
                     }
                 } else if let qualified, qualified > 0 {
                     parts.append("\(qualified) qualified")
                 }
-                return (title, parts.isEmpty ? "Playing on PC" : joined(parts))
+                return (title, parts.isEmpty ? "Playing" : joined(parts))
             }
         }
 
@@ -924,12 +921,20 @@ final class DiscordFallGuysPresence: ObservableObject {
         return (details, legacy ?? "Playing on PC")
     }
 
-    private static func joined(_ parts: [String?]) -> String {
-        let values = parts.compactMap { value -> String? in
-            guard let value, !value.isEmpty else { return nil }
-            return value
+    private static func roundTitle(map: String?, isFinal: Bool, round: Int?) -> String {
+        var parts: [String] = []
+        if isFinal {
+            parts.append("Final Round")
+        } else if let round, round > 0 {
+            parts.append("Round \(round)")
         }
-        return values.isEmpty ? "Fall Guys" : clamped(values.joined(separator: " · "), 128)
+        if let map {
+            let name = map.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !name.isEmpty {
+                parts.append(name)
+            }
+        }
+        return parts.isEmpty ? "Fall Guys" : clamped(parts.joined(separator: " · "), 128)
     }
 
     private static func joined(_ parts: [String]) -> String {

@@ -969,6 +969,8 @@ while ($true) {
                 elseif ($St.map) { $payload['map'] = $St.map }
                 if ($St.finishedLocalResult) { $payload['localResult'] = $St.finishedLocalResult }
                 elseif ($St.localResult) { $payload['localResult'] = $St.localResult }
+                if ($St.final) { $payload['final'] = $true }
+                if ($St.roundNumber -gt 0) { $payload['round'] = $St.roundNumber }
             }
             'picking' {
                 if ($St.roundNumber -gt 0) {
