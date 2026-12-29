@@ -208,6 +208,7 @@ final class DiscordRobloxPresence: ObservableObject {
     private var friendCache: (accountID: Int, ids: [Int], fetchedAt: Date)?
     private var thumbnailCache: [String: (url: String?, fetchedAt: Date)] = [:]
     private var externalAssetCache: [String: (path: String?, fetchedAt: Date)] = [:]
+    private var apiUnavailableUntil: Date?
 
     private let session: URLSession = {
         let configuration = URLSessionConfiguration.default
@@ -1606,47 +1607,56 @@ final class DiscordRobloxPresence: ObservableObject {
         let normalized = path.hasPrefix("/") ? String(path.dropFirst()) : path
         let apiBaseURLs = Self.apiBaseURLs
         var lastError: Error = PresenceError.requestFailed
-        for (index, base) in apiBaseURLs.enumerated() {
-            guard let url = URL(string: "\(base)/\(normalized)") else { continue }
-            var request = URLRequest(url: url)
-            request.httpMethod = method
-            if let timeout {
-                request.timeoutInterval = timeout
-            }
-            request.setValue("application/json", forHTTPHeaderField: "Accept")
-            request.setValue("Uno/1.0 (iOS)", forHTTPHeaderField: "User-Agent")
-            let activeCookie = robloxCookie.isEmpty ? cookie : robloxCookie
-            if !activeCookie.isEmpty {
-                request.setValue(activeCookie, forHTTPHeaderField: "X-Roblox-Cookie")
-            }
-            if let body {
-                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-                request.httpBody = try JSONSerialization.data(withJSONObject: body)
-            }
-            do {
-                let (data, response) = try await session.data(for: request)
-                guard let http = response as? HTTPURLResponse else {
+        let apiIsUsable = (apiUnavailableUntil ?? .distantPast) <= Date()
+        var didReachAPI = false
+        if apiIsUsable {
+            for base in apiBaseURLs {
+                guard let url = URL(string: "\(base)/\(normalized)") else { continue }
+                var request = URLRequest(url: url)
+                request.httpMethod = method
+                if let timeout {
+                    request.timeoutInterval = timeout
+                }
+                request.setValue("application/json", forHTTPHeaderField: "Accept")
+                request.setValue("Uno/1.0 (iOS)", forHTTPHeaderField: "User-Agent")
+                let activeCookie = robloxCookie.isEmpty ? cookie : robloxCookie
+                if !activeCookie.isEmpty {
+                    request.setValue(activeCookie, forHTTPHeaderField: "X-Roblox-Cookie")
+                }
+                if let body {
+                    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                    request.httpBody = try JSONSerialization.data(withJSONObject: body)
+                }
+                do {
+                    let (data, response) = try await session.data(for: request)
+                    guard let http = response as? HTTPURLResponse else {
+                        lastError = PresenceError.requestFailed
+                        continue
+                    }
+                    acceptCookieUpdate(from: http)
+                    if http.statusCode == 401 {
+                        throw PresenceError.invalidCookie
+                    }
+                    if (200..<300).contains(http.statusCode) {
+                        apiUnavailableUntil = nil
+                        return try JSONSerialization.jsonObject(with: data)
+                    }
+                    if http.statusCode != 404 && http.statusCode < 500 {
+                        didReachAPI = true
+                    }
                     lastError = PresenceError.requestFailed
                     continue
-                }
-                if (http.statusCode == 404 || http.statusCode >= 500),
-                   index + 1 < apiBaseURLs.count {
-                    lastError = PresenceError.requestFailed
+                } catch let error as PresenceError {
+                    throw error
+                } catch {
+                    lastError = error
                     continue
                 }
-                acceptCookieUpdate(from: http)
-                if http.statusCode == 401 {
-                    throw PresenceError.invalidCookie
-                }
-                guard (200..<300).contains(http.statusCode) else {
-                    throw PresenceError.requestFailed
-                }
-                return try JSONSerialization.jsonObject(with: data)
-            } catch let error as PresenceError {
-                throw error
-            } catch {
-                lastError = error
-                continue
+            }
+            if !didReachAPI {
+                // Every Uno API host is unpublished or down: go straight to
+                // Roblox for the next few minutes instead of retrying them all.
+                apiUnavailableUntil = Date().addingTimeInterval(300)
             }
         }
         if let fallback = try await directFallback(
