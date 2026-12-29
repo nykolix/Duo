@@ -16,6 +16,7 @@ struct DiscordPresenceApp: Identifiable, Hashable {
     let webURL: String
     let activities: [DiscordPresenceAppActivity]
     let isGame: Bool
+    let bundleIDs: [String]
 
     init(
         id: String,
@@ -24,7 +25,8 @@ struct DiscordPresenceApp: Identifiable, Hashable {
         schemeURL: String,
         webURL: String,
         activities: [DiscordPresenceAppActivity],
-        isGame: Bool = false
+        isGame: Bool = false,
+        bundleIDs: [String] = []
     ) {
         self.id = id
         self.name = name
@@ -33,6 +35,7 @@ struct DiscordPresenceApp: Identifiable, Hashable {
         self.webURL = webURL
         self.activities = activities
         self.isGame = isGame
+        self.bundleIDs = bundleIDs
     }
 
     var canOpen: Bool {
@@ -66,7 +69,8 @@ enum DiscordAppPresenceCatalog {
                     title: "Settings",
                     link: "https://www.instagram.com/accounts/edit/"
                 )
-            ]
+            ],
+            bundleIDs: ["com.burbn.instagram"]
         ),
         DiscordPresenceApp(
             id: "tiktok",
@@ -79,7 +83,8 @@ enum DiscordAppPresenceCatalog {
                 DiscordPresenceAppActivity(id: "messages", title: "Messaging People", link: nil),
                 DiscordPresenceAppActivity(id: "home", title: "Home Screen", link: nil),
                 DiscordPresenceAppActivity(id: "settings", title: "Settings", link: nil)
-            ]
+            ],
+            bundleIDs: ["com.zhiliaoapp.musically"]
         ),
         DiscordPresenceApp(
             id: "youtube",
@@ -92,7 +97,8 @@ enum DiscordAppPresenceCatalog {
                 DiscordPresenceAppActivity(id: "shorts", title: "Watching Shorts", link: nil),
                 DiscordPresenceAppActivity(id: "home", title: "Home Screen", link: nil),
                 DiscordPresenceAppActivity(id: "search", title: "Searching", link: nil)
-            ]
+            ],
+            bundleIDs: ["com.google.ios.youtube"]
         ),
         DiscordPresenceApp(
             id: "snapchat",
@@ -105,7 +111,8 @@ enum DiscordAppPresenceCatalog {
                 DiscordPresenceAppActivity(id: "camera", title: "Using Camera", link: nil),
                 DiscordPresenceAppActivity(id: "stories", title: "Viewing Stories", link: nil),
                 DiscordPresenceAppActivity(id: "home", title: "Home Screen", link: nil)
-            ]
+            ],
+            bundleIDs: ["com.toyopagroup.picaboo"]
         ),
         DiscordPresenceApp(
             id: "reddit",
@@ -118,7 +125,8 @@ enum DiscordAppPresenceCatalog {
                 DiscordPresenceAppActivity(id: "reading", title: "Reading a Post", link: nil),
                 DiscordPresenceAppActivity(id: "messages", title: "Messages", link: nil),
                 DiscordPresenceAppActivity(id: "home", title: "Home Screen", link: nil)
-            ]
+            ],
+            bundleIDs: ["com.reddit.Reddit"]
         ),
         DiscordPresenceApp(
             id: "netflix",
@@ -131,7 +139,8 @@ enum DiscordAppPresenceCatalog {
                 DiscordPresenceAppActivity(id: "browsing", title: "Browsing", link: nil),
                 DiscordPresenceAppActivity(id: "search", title: "Searching", link: nil),
                 DiscordPresenceAppActivity(id: "settings", title: "Settings", link: nil)
-            ]
+            ],
+            bundleIDs: ["com.netflix.Netflix"]
         ),
         DiscordPresenceApp(
             id: "x",
@@ -144,7 +153,8 @@ enum DiscordAppPresenceCatalog {
                 DiscordPresenceAppActivity(id: "messages", title: "Messages", link: nil),
                 DiscordPresenceAppActivity(id: "notifications", title: "Notifications", link: nil),
                 DiscordPresenceAppActivity(id: "settings", title: "Settings", link: nil)
-            ]
+            ],
+            bundleIDs: ["com.atebits.Tweetie2"]
         ),
         DiscordPresenceApp(
             id: "twitch",
@@ -157,7 +167,8 @@ enum DiscordAppPresenceCatalog {
                 DiscordPresenceAppActivity(id: "browsing", title: "Browsing", link: nil),
                 DiscordPresenceAppActivity(id: "messages", title: "Messages", link: nil),
                 DiscordPresenceAppActivity(id: "settings", title: "Settings", link: nil)
-            ]
+            ],
+            bundleIDs: ["tv.twitch"]
         ),
         DiscordPresenceApp(
             id: "facebook",
@@ -170,7 +181,8 @@ enum DiscordAppPresenceCatalog {
                 DiscordPresenceAppActivity(id: "messages", title: "Messaging People", link: nil),
                 DiscordPresenceAppActivity(id: "notifications", title: "Notifications", link: nil),
                 DiscordPresenceAppActivity(id: "settings", title: "Settings", link: nil)
-            ]
+            ],
+            bundleIDs: ["com.facebook.Facebook"]
         ),
         DiscordPresenceApp(
             id: "messenger",
@@ -182,7 +194,8 @@ enum DiscordAppPresenceCatalog {
                 DiscordPresenceAppActivity(id: "chats", title: "Messaging People", link: nil),
                 DiscordPresenceAppActivity(id: "stories", title: "Viewing Stories", link: nil),
                 DiscordPresenceAppActivity(id: "settings", title: "Settings", link: nil)
-            ]
+            ],
+            bundleIDs: ["com.facebook.Messenger"]
         ),
         DiscordPresenceApp(
             id: "minecraft",
@@ -196,7 +209,8 @@ enum DiscordAppPresenceCatalog {
                 DiscordPresenceAppActivity(id: "building", title: "Building", link: nil),
                 DiscordPresenceAppActivity(id: "server", title: "In a Server", link: nil)
             ],
-            isGame: true
+            isGame: true,
+            bundleIDs: ["com.mojang.minecraftpe"]
         ),
         DiscordPresenceApp(
             id: "fortnite",
@@ -210,7 +224,8 @@ enum DiscordAppPresenceCatalog {
                 DiscordPresenceAppActivity(id: "shop", title: "Item Shop", link: nil),
                 DiscordPresenceAppActivity(id: "menu", title: "Main Menu", link: nil)
             ],
-            isGame: true
+            isGame: true,
+            bundleIDs: ["com.epicgames.FortniteGame"]
         ),
         DiscordPresenceApp(
             id: "among-us",
@@ -224,7 +239,8 @@ enum DiscordAppPresenceCatalog {
                 DiscordPresenceAppActivity(id: "menu", title: "Main Menu", link: nil),
                 DiscordPresenceAppActivity(id: "settings", title: "Settings", link: nil)
             ],
-            isGame: true
+            isGame: true,
+            bundleIDs: ["com.innersloth.amongus"]
         ),
         DiscordPresenceApp(
             id: "brawl-stars",
@@ -238,7 +254,8 @@ enum DiscordAppPresenceCatalog {
                 DiscordPresenceAppActivity(id: "brawler", title: "Choosing a Brawler", link: nil),
                 DiscordPresenceAppActivity(id: "menu", title: "Main Menu", link: nil)
             ],
-            isGame: true
+            isGame: true,
+            bundleIDs: ["com.supercell.brawlstars"]
         ),
         DiscordPresenceApp(
             id: "clash-royale",
@@ -252,7 +269,8 @@ enum DiscordAppPresenceCatalog {
                 DiscordPresenceAppActivity(id: "chests", title: "Opening Chests", link: nil),
                 DiscordPresenceAppActivity(id: "menu", title: "Main Menu", link: nil)
             ],
-            isGame: true
+            isGame: true,
+            bundleIDs: ["com.supercell.clashroyale"]
         ),
         DiscordPresenceApp(
             id: "clash-of-clans",
@@ -266,7 +284,8 @@ enum DiscordAppPresenceCatalog {
                 DiscordPresenceAppActivity(id: "clan", title: "Clan Chat", link: nil),
                 DiscordPresenceAppActivity(id: "menu", title: "Main Menu", link: nil)
             ],
-            isGame: true
+            isGame: true,
+            bundleIDs: ["com.supercell.magic"]
         ),
         DiscordPresenceApp(
             id: "genshin-impact",
@@ -280,7 +299,8 @@ enum DiscordAppPresenceCatalog {
                 DiscordPresenceAppActivity(id: "coop", title: "In Co-Op", link: nil),
                 DiscordPresenceAppActivity(id: "menu", title: "Main Menu", link: nil)
             ],
-            isGame: true
+            isGame: true,
+            bundleIDs: ["com.miHoYo.GenshinImpact"]
         ),
         DiscordPresenceApp(
             id: "cod-mobile",
@@ -294,7 +314,8 @@ enum DiscordAppPresenceCatalog {
                 DiscordPresenceAppActivity(id: "loadout", title: "Loadout", link: nil),
                 DiscordPresenceAppActivity(id: "menu", title: "Main Menu", link: nil)
             ],
-            isGame: true
+            isGame: true,
+            bundleIDs: ["com.activision.callofduty.shooter"]
         ),
         DiscordPresenceApp(
             id: "pubg-mobile",
@@ -308,7 +329,8 @@ enum DiscordAppPresenceCatalog {
                 DiscordPresenceAppActivity(id: "loadout", title: "Loadout", link: nil),
                 DiscordPresenceAppActivity(id: "menu", title: "Main Menu", link: nil)
             ],
-            isGame: true
+            isGame: true,
+            bundleIDs: ["com.tencent.ig"]
         ),
         DiscordPresenceApp(
             id: "pokemon-go",
@@ -322,7 +344,8 @@ enum DiscordAppPresenceCatalog {
                 DiscordPresenceAppActivity(id: "exploring", title: "Exploring", link: nil),
                 DiscordPresenceAppActivity(id: "menu", title: "Main Menu", link: nil)
             ],
-            isGame: true
+            isGame: true,
+            bundleIDs: ["com.nianticlabs.pokemongo"]
         ),
         DiscordPresenceApp(
             id: "geometry-dash",
@@ -336,7 +359,8 @@ enum DiscordAppPresenceCatalog {
                 DiscordPresenceAppActivity(id: "create", title: "Creating a Level", link: nil),
                 DiscordPresenceAppActivity(id: "browse", title: "Browsing Levels", link: nil)
             ],
-            isGame: true
+            isGame: true,
+            bundleIDs: ["com.robtop.geometryjump"]
         ),
         DiscordPresenceApp(
             id: "stumble-guys",
@@ -350,7 +374,8 @@ enum DiscordAppPresenceCatalog {
                 DiscordPresenceAppActivity(id: "menu", title: "Main Menu", link: nil),
                 DiscordPresenceAppActivity(id: "settings", title: "Settings", link: nil)
             ],
-            isGame: true
+            isGame: true,
+            bundleIDs: ["com.kitkagames.fallbuddies"]
         )
     ]
 
@@ -369,130 +394,219 @@ enum DiscordAppPresenceCatalog {
     static func app(named name: String) -> DiscordPresenceApp? {
         apps.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }
     }
+
+    static func app(bundleID: String) -> DiscordPresenceApp? {
+        apps.first { $0.bundleIDs.contains(bundleID) }
+    }
+
+    /// Builds a presence entry for an app that is not in the catalog.
+    static func detectedApp(
+        name: String,
+        bundleID: String,
+        isGame: Bool
+    ) -> DiscordPresenceApp {
+        DiscordPresenceApp(
+            id: "detected-\(bundleID)",
+            name: name,
+            systemImage: isGame ? "gamecontroller.fill" : "square.grid.2x2.fill",
+            schemeURL: "",
+            webURL: "",
+            activities: [
+                DiscordPresenceAppActivity(
+                    id: "auto",
+                    title: isGame ? "Playing" : "Using",
+                    link: nil
+                )
+            ],
+            isGame: isGame,
+            bundleIDs: [bundleID]
+        )
+    }
 }
 
-/// Holds the selected app presence and keeps Discord's presence updated with it
-/// while a Gateway connection is available. Selecting an app can also open it
-/// straight away so its RPC launches when the app opens.
+/// Watches which app is open and shows it on Discord automatically. Uno stays
+/// awake in the background while automatic presence is on, detects the app on
+/// screen and sends its activity until you come back to Uno.
 @MainActor
 final class DiscordAppPresence: ObservableObject {
     static let shared = DiscordAppPresence()
 
+    private static let autoDefaultsKey = "UnoAppPresenceAutomatic"
     private static let appDefaultsKey = "UnoAppPresenceApp"
     private static let activityDefaultsKey = "UnoAppPresenceActivity"
     private static let legacyInstagramDefaultsKey = "UnoInstagramPresenceActivity"
+    private static let robloxBundleID = "com.roblox.robloxmobile"
 
+    /// Bundle IDs that should not show their own activity, either because they
+    /// are the home screen or because another part of Uno handles them.
+    private static let ignoredBundleIDs: Set<String> = [
+        "com.apple.springboard",
+        "com.spotify.client",
+        "com.hammerandchisel.discord"
+    ]
+
+    @Published private(set) var autoDetect: Bool
     @Published private(set) var app: DiscordPresenceApp?
     @Published private(set) var activity: DiscordPresenceAppActivity?
+    @Published private(set) var detectionAvailable = false
+
+    var onActiveChange: ((Bool) -> Void)?
 
     private var startedAt: Date?
     private let defaults = UserDefaults.standard
+    private let monitor = DiscordForegroundAppMonitor.shared
+    private var availabilityCancellable: AnyCancellable?
 
     var isActive: Bool {
         app != nil && activity != nil
     }
 
+    /// Whether Uno should keep watching in the background for apps opening.
+    var isWatching: Bool {
+        autoDetect
+    }
+
     private init() {
+        if defaults.object(forKey: Self.autoDefaultsKey) == nil {
+            autoDetect = true
+            defaults.set(true, forKey: Self.autoDefaultsKey)
+        } else {
+            autoDetect = defaults.bool(forKey: Self.autoDefaultsKey)
+        }
+        // Automatic presence replaced the manual app and activity pickers.
+        defaults.removeObject(forKey: Self.appDefaultsKey)
+        defaults.removeObject(forKey: Self.activityDefaultsKey)
+        defaults.removeObject(forKey: Self.legacyInstagramDefaultsKey)
         defaults.removeObject(forKey: "UnoCustomAppPresences")
 
-        if let appID = defaults.string(forKey: Self.appDefaultsKey) {
-            if let savedApp = DiscordAppPresenceCatalog.app(id: appID) {
-                self.app = savedApp
-                if let activityID = defaults.string(forKey: Self.activityDefaultsKey),
-                   let savedActivity = savedApp.activities.first(where: {
-                       $0.id == activityID
-                   }) ?? savedApp.activities.first {
-                    self.activity = savedActivity
-                }
-                self.startedAt = Date()
-            } else {
-                defaults.removeObject(forKey: Self.appDefaultsKey)
-                defaults.removeObject(forKey: Self.activityDefaultsKey)
+        monitor.onChange = { [weak self] bundleID in
+            MainActor.assumeIsolated {
+                self?.handleForegroundChange(bundleID)
             }
-        } else if let legacyActivityID = defaults.string(
-            forKey: Self.legacyInstagramDefaultsKey
-        ),
-                  let instagram = DiscordAppPresenceCatalog.app(id: "instagram"),
-                  let legacyActivity = instagram.activities.first(where: {
-                      $0.id == legacyActivityID
-                  }) ?? instagram.activities.first {
-            self.app = instagram
-            self.activity = legacyActivity
-            self.startedAt = Date()
-            defaults.set(instagram.id, forKey: Self.appDefaultsKey)
-            defaults.set(legacyActivity.id, forKey: Self.activityDefaultsKey)
-            defaults.removeObject(forKey: Self.legacyInstagramDefaultsKey)
+        }
+        availabilityCancellable = monitor.$isAvailable
+            .receive(on: RunLoop.main)
+            .sink { [weak self] available in
+                self?.detectionAvailable = available
+            }
+    }
+
+    /// Starts watching the foreground app when automatic presence is on.
+    func startMonitoringIfNeeded() {
+        guard autoDetect else { return }
+        monitor.start()
+    }
+
+    func setAutoDetect(_ enabled: Bool) {
+        guard autoDetect != enabled else { return }
+        autoDetect = enabled
+        defaults.set(enabled, forKey: Self.autoDefaultsKey)
+
+        if enabled {
+            startMonitoringIfNeeded()
+        } else {
+            monitor.stop()
+            set(app: nil, activity: nil)
         }
     }
 
-    func select(app newApp: DiscordPresenceApp) {
-        guard let firstActivity = newApp.activities.first else { return }
-        set(app: newApp, activity: firstActivity)
-    }
-
-    func select(activity newActivity: DiscordPresenceAppActivity) {
-        guard let app else { return }
-        set(app: app, activity: newActivity)
-    }
-
-    func clear() {
+    /// Clears the detected app when Uno itself is back on screen.
+    func clearForForeground() {
+        guard autoDetect else { return }
         set(app: nil, activity: nil)
+    }
+
+    private func handleForegroundChange(_ bundleID: String?) {
+        guard autoDetect else { return }
+        guard let bundleID, !bundleID.isEmpty else {
+            set(app: nil, activity: nil)
+            return
+        }
+
+        if bundleID == Bundle.main.bundleIdentifier ||
+            Self.ignoredBundleIDs.contains(bundleID) {
+            set(app: nil, activity: nil)
+            return
+        }
+
+        if bundleID == Self.robloxBundleID,
+           DiscordRobloxPresence.shared.isConfigured {
+            // Roblox presence shows the game being played inside Roblox.
+            set(app: nil, activity: nil)
+            return
+        }
+
+        if let catalogApp = DiscordAppPresenceCatalog.app(bundleID: bundleID),
+           let option = catalogApp.activities.first {
+            set(app: catalogApp, activity: option)
+            return
+        }
+
+        let info = DiscordInstalledAppLookup.info(for: bundleID)
+        let name = info.name ?? Self.fallbackName(forBundleID: bundleID)
+        let isGame = info.isGame ?? Self.defaultIsGame(bundleID: bundleID)
+        let detected = DiscordAppPresenceCatalog.detectedApp(
+            name: name,
+            bundleID: bundleID,
+            isGame: isGame
+        )
+        guard let option = detected.activities.first else { return }
+        set(app: detected, activity: option)
+    }
+
+    private static func fallbackName(forBundleID bundleID: String) -> String {
+        let raw = bundleID.split(separator: ".").last.map(String.init) ?? bundleID
+        var result = ""
+        for character in raw {
+            if character.isUppercase && !result.isEmpty && !result.hasSuffix(" ") {
+                result.append(" ")
+            }
+            result.append(character)
+        }
+        return result.capitalized
+    }
+
+    private static func defaultIsGame(bundleID: String) -> Bool {
+        if bundleID.hasPrefix("com.apple.") {
+            return false
+        }
+        return true
     }
 
     private func set(
         app newApp: DiscordPresenceApp?,
         activity newActivity: DiscordPresenceAppActivity?
     ) {
-        if newApp?.id == app?.id && newActivity?.id == activity?.id {
+        let sameApp = newApp?.id == app?.id
+        let sameActivity = newActivity?.id == activity?.id
+        if sameApp && sameActivity {
             if newApp != nil {
                 applyPresence()
             }
             return
         }
 
+        let wasActive = isActive
         app = newApp
         activity = newActivity
 
-        if let newApp, let newActivity {
-            startedAt = Date()
-            defaults.set(newApp.id, forKey: Self.appDefaultsKey)
-            defaults.set(newActivity.id, forKey: Self.activityDefaultsKey)
-            defaults.removeObject(forKey: Self.legacyInstagramDefaultsKey)
+        if newApp != nil, newActivity != nil {
+            if !sameApp || startedAt == nil {
+                startedAt = Date()
+            }
             applyPresence()
         } else {
             startedAt = nil
-            defaults.removeObject(forKey: Self.appDefaultsKey)
-            defaults.removeObject(forKey: Self.activityDefaultsKey)
-            defaults.removeObject(forKey: Self.legacyInstagramDefaultsKey)
             applyPresence()
         }
-    }
 
-    /// Opens the selected app, falling back to its website when the app is not
-    /// installed.
-    func openSelectedApp() {
-        guard let app else { return }
-
-        let schemeString = app.schemeURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !schemeString.isEmpty, let scheme = URL(string: schemeString) {
-            UIApplication.shared.open(scheme, options: [:]) { [weak self] opened in
-                guard !opened else { return }
-                Task { @MainActor in
-                    self?.openWebURL(for: app)
-                }
-            }
-        } else {
-            openWebURL(for: app)
+        let nowActive = isActive
+        if wasActive != nowActive {
+            onActiveChange?(nowActive)
         }
     }
 
-    private func openWebURL(for app: DiscordPresenceApp) {
-        let webString = app.webURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !webString.isEmpty, let url = URL(string: webString) else { return }
-        UIApplication.shared.open(url)
-    }
-
-    /// Re-sends the persisted activity after a Gateway restart cleared it.
+    /// Re-sends the current activity after a Gateway restart cleared it.
     func reapplyActivityIfNeeded() {
         guard app != nil, activity != nil else { return }
         if startedAt == nil {

@@ -3384,30 +3384,17 @@ private struct DiscordAccountSheet: View {
         DiscordAutoLockDelay(rawValue: autoLockMinutes) ?? .immediately
     }
 
-    private func appPresencePill(_ title: String) -> some View {
-        HStack(spacing: 4) {
-            Text(title)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(DiscordTheme.accent)
-                .lineLimit(1)
-
-            Image(systemName: "chevron.up.chevron.down")
-                .font(.system(size: 10, weight: .bold))
-                .foregroundStyle(DiscordTheme.subtle)
-        }
-        .padding(.horizontal, 10)
-        .frame(height: 32)
-        .background(
-            DiscordTheme.selected,
-            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-        )
-    }
-
     private var appPresenceHint: String {
-        if let app = appPresence.app, let activity = appPresence.activity {
-            return "Showing \(activity.title) on Discord. Open \(app.name) to launch it, or pick Off when you leave."
+        if !appPresence.autoDetect {
+            return "Turn on Automatic to show whatever game or app you open on Discord."
         }
-        return "Choose an app or game and what you are doing to launch its RPC when you open it."
+        if let app = appPresence.app, let activity = appPresence.activity {
+            return "Showing \(activity.title) on Discord for \(app.name). It clears when you come back to Uno."
+        }
+        if !appPresence.detectionAvailable {
+            return "Waiting for iOS to report which app is open."
+        }
+        return "Open any game or app and Uno sets its Discord presence automatically."
     }
 
     private var orderedSavedAccounts: [DiscordSavedAccount] {
@@ -4130,115 +4117,45 @@ private struct DiscordAccountSheet: View {
                         DiscordRobloxPresence.shared.refreshNow()
                     }
 
-                    HStack(spacing: 12) {
-                        Image(systemName: appPresence.app?.systemImage ?? "square.stack.3d.up.fill")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(DiscordTheme.accent)
-                            .frame(width: 36, height: 36)
-                            .background(
-                                DiscordTheme.selected,
-                                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 12) {
+                            Image(systemName: appPresence.app?.systemImage ?? "gamecontroller.fill")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(DiscordTheme.accent)
+                                .frame(width: 36, height: 36)
+                                .background(
+                                    DiscordTheme.selected,
+                                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                )
+
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("App & game presence")
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(DiscordTheme.text)
+
+                                Text("Automatic")
+                                    .font(.system(size: 13, weight: .medium))
+                                    .foregroundStyle(DiscordTheme.subtle)
+                            }
+
+                            Spacer(minLength: 8)
+
+                            Toggle(
+                                "",
+                                isOn: Binding(
+                                    get: { appPresence.autoDetect },
+                                    set: { appPresence.setAutoDetect($0) }
+                                )
                             )
-
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("App & game presence")
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(DiscordTheme.text)
-
-                            HStack(spacing: 8) {
-                                Menu {
-                                    Button {
-                                        appPresence.clear()
-                                    } label: {
-                                        if appPresence.app == nil {
-                                            Label("Off", systemImage: "checkmark")
-                                        } else {
-                                            Text("Off")
-                                        }
-                                    }
-
-                                    Section("Apps") {
-                                        ForEach(DiscordAppPresenceCatalog.nonGameApps) { app in
-                                            Button {
-                                                appPresence.select(app: app)
-                                            } label: {
-                                                if appPresence.app?.id == app.id {
-                                                    Label(app.name, systemImage: "checkmark")
-                                                } else {
-                                                    Text(app.name)
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    Section("Games") {
-                                        ForEach(DiscordAppPresenceCatalog.games) { app in
-                                            Button {
-                                                appPresence.select(app: app)
-                                            } label: {
-                                                if appPresence.app?.id == app.id {
-                                                    Label(app.name, systemImage: "checkmark")
-                                                } else {
-                                                    Text(app.name)
-                                                }
-                                            }
-                                        }
-                                    }
-                                } label: {
-                                    appPresencePill(appPresence.app?.name ?? "Off")
-                                }
-                                .accessibilityLabel("App and game presence")
-
-                                if let app = appPresence.app {
-                                    Menu {
-                                        ForEach(app.activities) { option in
-                                            Button {
-                                                appPresence.select(activity: option)
-                                            } label: {
-                                                if appPresence.activity?.id == option.id {
-                                                    Label(option.title, systemImage: "checkmark")
-                                                } else {
-                                                    Text(option.title)
-                                                }
-                                            }
-                                        }
-                                    } label: {
-                                        appPresencePill(
-                                            appPresence.activity?.title ?? "Activity"
-                                        )
-                                    }
-                                    .accessibilityLabel("App and game presence activity")
-                                }
-                            }
-
-                            if let app = appPresence.app, app.canOpen {
-                                Button {
-                                    appPresence.openSelectedApp()
-                                } label: {
-                                    HStack(spacing: 6) {
-                                        Image(systemName: app.systemImage)
-                                            .font(.system(size: 12, weight: .semibold))
-
-                                        Text("Open \(app.name)")
-                                            .font(.system(size: 13, weight: .semibold))
-                                    }
-                                    .foregroundStyle(DiscordTheme.accent)
-                                    .padding(.horizontal, 10)
-                                    .frame(height: 32)
-                                    .background(
-                                        DiscordTheme.selected,
-                                        in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    )
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel("Open \(app.name) and launch its RPC")
-                            }
-
-                            Text(appPresenceHint)
-                                .font(.system(size: 11))
-                                .foregroundStyle(DiscordTheme.muted)
-                                .fixedSize(horizontal: false, vertical: true)
+                            .labelsHidden()
+                            .tint(DiscordTheme.accent)
+                            .accessibilityLabel("Automatic app and game presence")
                         }
+
+                        Text(appPresenceHint)
+                            .font(.system(size: 11))
+                            .foregroundStyle(DiscordTheme.muted)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
