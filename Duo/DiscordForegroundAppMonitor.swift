@@ -21,8 +21,9 @@ final class DiscordForegroundAppMonitor: ObservableObject {
     private var pendingBundleID: String?
     private var pendingCount = 0
     private var reportedBundleID: String?
-    private var emptyPolls = 0
     private var isRunning = false
+    private var didLoadFramework = false
+    private var lastCreateAttempt: Date?
 
     private init() {}
 
@@ -31,12 +32,12 @@ final class DiscordForegroundAppMonitor: ObservableObject {
         isRunning = true
         createMonitorIfNeeded()
 
-        let timer = Timer(timeInterval: 0.6, repeats: true) { [weak self] _ in
+        let timer = Timer(timeInterval: 0.75, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 self?.poll()
             }
         }
-        timer.tolerance = 0.2
+        timer.tolerance = 0.25
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
         poll()
@@ -52,10 +53,18 @@ final class DiscordForegroundAppMonitor: ObservableObject {
 
     private func createMonitorIfNeeded() {
         guard monitor == nil else { return }
-        loadFramework([
-            "/System/Library/PrivateFrameworks/FrontBoardServices.framework/FrontBoardServices",
-            "/System/Library/Frameworks/FrontBoardServices.framework/FrontBoardServices"
-        ])
+        if let lastCreateAttempt, Date().timeIntervalSince(lastCreateAttempt) < 15 {
+            return
+        }
+        lastCreateAttempt = Date()
+
+        if !didLoadFramework {
+            didLoadFramework = true
+            loadFramework([
+                "/System/Library/PrivateFrameworks/FrontBoardServices.framework/FrontBoardServices",
+                "/System/Library/Frameworks/FrontBoardServices.framework/FrontBoardServices"
+            ])
+        }
         guard let configurationClass = NSClassFromString(
             "FBSDisplayLayoutMonitorConfiguration"
         ) as? NSObject.Type,
@@ -84,7 +93,6 @@ final class DiscordForegroundAppMonitor: ObservableObject {
         }
 
         monitor = created
-        emptyPolls = 0
     }
 
     private func poll() {
@@ -95,16 +103,9 @@ final class DiscordForegroundAppMonitor: ObservableObject {
         }
         guard let monitor else { return }
 
-        guard let layout = monitor.value(forKey: "currentLayout") as? NSObject else {
-            emptyPolls += 1
-            if emptyPolls == 12 {
-                // The layout service has not answered; start a fresh monitor.
-                self.monitor = nil
-                createMonitorIfNeeded()
-            }
+        guard let layout = callObject("currentLayout", on: monitor) as? NSObject else {
             return
         }
-        emptyPolls = 0
 
         if !isAvailable {
             isAvailable = true
@@ -115,16 +116,16 @@ final class DiscordForegroundAppMonitor: ObservableObject {
     }
 
     private func foregroundBundleIdentifier(from layout: NSObject) -> String? {
-        guard layout.responds(to: NSSelectorFromString("elements")),
-              let elements = layout.value(forKey: "elements") as? [AnyObject] else {
+        guard let elements = callObject("elements", on: layout) as? [AnyObject] else {
             return nil
         }
 
         var best: (bundleID: String, score: Double)?
         for case let element as NSObject in elements {
-            guard element.responds(to: NSSelectorFromString("bundleIdentifier")),
-                  let bundleID = element.value(forKey: "bundleIdentifier") as? String,
-                  !bundleID.isEmpty else {
+            guard let bundleID = callObject(
+                "bundleIdentifier",
+                on: element
+            ) as? String, !bundleID.isEmpty else {
                 continue
             }
 
@@ -165,6 +166,17 @@ final class DiscordForegroundAppMonitor: ObservableObject {
         return best?.bundleID
     }
 
+    /// Calls an object-returning method only when the receiver implements it,
+    /// so a missing private method returns nil instead of raising.
+    private func callObject(_ selectorName: String, on object: NSObject) -> AnyObject? {
+        let selector = NSSelectorFromString(selectorName)
+        guard object.responds(to: selector),
+              let result = object.perform(selector) else {
+            return nil
+        }
+        return result.takeUnretainedValue()
+    }
+
     private func boolValue(_ value: Any?) -> Bool? {
         if let bool = value as? Bool {
             return bool
@@ -200,17 +212,16 @@ final class DiscordForegroundAppMonitor: ObservableObject {
     }
 }
 
-/// Looks up an installed app's display name and whether it is a game through
-/// LaunchServices' private workspace, with every call guarded for devices
-/// where the sandbox hides it.
+/// Looks up an installed app's display name through LaunchServices' private
+/// workspace, with every call guarded for devices where the sandbox hides it.
 @MainActor
 enum DiscordInstalledAppLookup {
     struct Info {
         let name: String?
-        let isGame: Bool?
     }
 
     private static var cache: [String: Info] = [:]
+    private static var didLoadFramework = false
 
     static func info(for bundleID: String) -> Info {
         if let cached = cache[bundleID] {
@@ -222,24 +233,27 @@ enum DiscordInstalledAppLookup {
     }
 
     private static func load(bundleID: String) -> Info {
-        for path in [
-            "/System/Library/PrivateFrameworks/MobileCoreServices.framework/MobileCoreServices",
-            "/System/Library/Frameworks/MobileCoreServices.framework/MobileCoreServices",
-            "/System/Library/Frameworks/LaunchServices.framework/LaunchServices"
-        ] where dlopen(path, RTLD_LAZY) != nil {
-            break
+        if !didLoadFramework {
+            didLoadFramework = true
+            for path in [
+                "/System/Library/PrivateFrameworks/MobileCoreServices.framework/MobileCoreServices",
+                "/System/Library/Frameworks/MobileCoreServices.framework/MobileCoreServices",
+                "/System/Library/Frameworks/LaunchServices.framework/LaunchServices"
+            ] where dlopen(path, RTLD_LAZY) != nil {
+                break
+            }
         }
         guard let workspaceClass = NSClassFromString(
             "LSApplicationWorkspace"
         ) as? NSObject.Type else {
-            return Info(name: nil, isGame: nil)
+            return Info(name: nil)
         }
         let workspaceSelector = NSSelectorFromString("defaultWorkspace")
         guard workspaceClass.responds(to: workspaceSelector),
               let workspace = workspaceClass
                   .perform(workspaceSelector)?
                   .takeUnretainedValue() as? NSObject else {
-            return Info(name: nil, isGame: nil)
+            return Info(name: nil)
         }
 
         let proxySelector = NSSelectorFromString("applicationProxyForIdentifier:")
@@ -247,10 +261,9 @@ enum DiscordInstalledAppLookup {
               let proxy = workspace
                   .perform(proxySelector, with: bundleID as NSString)?
                   .takeUnretainedValue() as? NSObject else {
-            return Info(name: nil, isGame: nil)
+            return Info(name: nil)
         }
 
-        var name: String?
         for key in ["localizedName", "itemName", "displayName"] {
             let selector = NSSelectorFromString(key)
             guard proxy.responds(to: selector),
@@ -260,28 +273,10 @@ enum DiscordInstalledAppLookup {
             }
             let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmed.isEmpty {
-                name = trimmed
-                break
+                return Info(name: trimmed)
             }
         }
 
-        var isGame: Bool?
-        if proxy.responds(to: NSSelectorFromString("isGame")) {
-            isGame = (proxy.value(forKey: "isGame") as? Bool)
-                ?? (proxy.value(forKey: "isGame") as? NSNumber)?.boolValue
-        }
-
-        if isGame == nil,
-           proxy.responds(to: NSSelectorFromString("infoDictionary")),
-           let plist = proxy.perform(NSSelectorFromString("infoDictionary"))?
-               .takeUnretainedValue() as? [String: Any] {
-            if let category = plist["LSApplicationCategoryType"] as? String {
-                isGame = category.lowercased().contains("games")
-            } else if let capabilities = plist["UIRequiredDeviceCapabilities"] as? [String] {
-                isGame = capabilities.contains("gamekit")
-            }
-        }
-
-        return Info(name: name, isGame: isGame)
+        return Info(name: nil)
     }
 }

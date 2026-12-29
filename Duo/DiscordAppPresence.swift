@@ -544,7 +544,7 @@ final class DiscordAppPresence: ObservableObject {
 
         let info = DiscordInstalledAppLookup.info(for: bundleID)
         let name = info.name ?? Self.fallbackName(forBundleID: bundleID)
-        let isGame = info.isGame ?? Self.defaultIsGame(bundleID: bundleID)
+        let isGame = Self.defaultIsGame(bundleID: bundleID)
         let detected = DiscordAppPresenceCatalog.detectedApp(
             name: name,
             bundleID: bundleID,
