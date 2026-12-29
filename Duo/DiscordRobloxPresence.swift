@@ -31,10 +31,10 @@ final class DiscordRobloxPresence: ObservableObject {
     private static let gameBaseURL = "https://www.roblox.com/games/"
     private static let friendPresenceLimit = 50
     private static let defaultAPIBaseURLs = [
+        "https://uno-api-yymr.freemilk.app",
+        "https://uno-api-yymr--preview.freemilk.app",
         "https://uno-api.freemilk.app",
-        "https://unoapi.freemilk.app",
-        "https://uno-api--preview.freemilk.app",
-        "https://unoapi--preview.freemilk.app"
+        "https://unoapi.freemilk.app"
     ]
     private static let apiBaseURLDefaultsKey = "UnoRobloxAPIBaseURL"
     private static let roundAnchorDefaultsKey = "UnoRobloxRoundAnchors"
