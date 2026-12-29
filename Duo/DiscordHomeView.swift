@@ -4142,7 +4142,7 @@ private struct DiscordAccountSheet: View {
 
                         DiscordFallGuysPresencePreviewCard()
 
-                        Text("Uses your public Steam profile and Steam's live Fall Guys stats. Keep Fall Guys running on your PC while Uno stays open on your phone.")
+                        Text("Uses your Steam profile's public Game details and Steam's live Fall Guys stats. Add a Steam Web API key to include your playtime and achievements.")
                             .font(.system(size: 11))
                             .foregroundStyle(DiscordTheme.muted)
                             .fixedSize(horizontal: false, vertical: true)

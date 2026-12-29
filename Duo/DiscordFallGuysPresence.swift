@@ -61,9 +61,7 @@ final class DiscordFallGuysPresence: ObservableObject {
     var onActiveChange: ((Bool) -> Void)?
 
     var isConfigured: Bool {
-        let input = Self.profileInput
-        let key = ApiKeyManager.shared.get(key: Self.apiKeyName) ?? ""
-        return !input.isEmpty && !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !Self.profileInput.isEmpty
     }
 
     private var timer: Timer?
@@ -187,45 +185,18 @@ final class DiscordFallGuysPresence: ObservableObject {
                 }
                 let key = (ApiKeyManager.shared.get(key: Self.apiKeyName) ?? "")
                     .trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !key.isEmpty else {
-                    self.clearActivity(clearSession: true)
-                    self.setStatus(FallGuysError.missingKey.errorDescription ?? "")
-                    return
+                if key.isEmpty {
+                    try await self.pollPublicProfile(
+                        input: input,
+                        generation: generation
+                    )
+                } else {
+                    try await self.pollSteamAPI(
+                        input: input,
+                        key: key,
+                        generation: generation
+                    )
                 }
-                let steamID = try await self.resolveSteamID(input: input, key: key)
-                guard self.pollGeneration == generation else { return }
-                let player = try await self.fetchPlayerSummary(steamID: steamID, key: key)
-                guard self.pollGeneration == generation else { return }
-
-                let gameID = Self.stringValue(player["gameid"])
-                let gameName = (player["gameextrainfo"] as? String)?
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-                let playingFallGuys = gameID == Self.fallGuysAppID ||
-                    (gameName?.lowercased().contains("fall guys") == true)
-
-                if !playingFallGuys {
-                    self.clearActivity(clearSession: true)
-                    let visibility = (player["communityvisibilitystate"] as? NSNumber)?.intValue ?? 3
-                    if let gameName, !gameName.isEmpty {
-                        self.setStatus("Playing \(gameName) on Steam.")
-                    } else if visibility != 3 {
-                        self.setStatus("Make your Steam profile public to show Fall Guys.")
-                    } else {
-                        self.setStatus("Not playing Fall Guys.")
-                    }
-                    return
-                }
-
-                self.personaName = player["personaname"] as? String
-                if let url = player["profileurl"] as? String, !url.isEmpty {
-                    self.profileURLString = url
-                }
-
-                let startedAt = self.beginSessionIfNeeded()
-                await self.refreshLiveStats(steamID: steamID, key: key)
-                guard self.pollGeneration == generation else { return }
-
-                self.applyFallGuysActivity(startedAt: startedAt)
             } catch let error as FallGuysError {
                 guard self.pollGeneration == generation else { return }
                 if case .requestFailed = error {
@@ -239,6 +210,100 @@ final class DiscordFallGuysPresence: ObservableObject {
                 self.setStatus("Couldn't load Fall Guys presence.")
             }
         }
+    }
+
+    private func pollSteamAPI(
+        input: String,
+        key: String,
+        generation: Int
+    ) async throws {
+        let steamID = try await resolveSteamID(input: input, key: key)
+        guard pollGeneration == generation else { return }
+        let player = try await fetchPlayerSummary(steamID: steamID, key: key)
+        guard pollGeneration == generation else { return }
+        let visibility = (player["communityvisibilitystate"] as? NSNumber)?.intValue ?? 3
+        let profileURL = player["profileurl"] as? String
+        if let profileURL, !profileURL.isEmpty {
+            profileURLString = profileURL
+        }
+        try await applyGameState(
+            steamID: steamID,
+            personaName: player["personaname"] as? String,
+            profileURL: profileURL,
+            gameID: Self.stringValue(player["gameid"]),
+            gameName: (player["gameextrainfo"] as? String)?
+                .trimmingCharacters(in: .whitespacesAndNewlines),
+            profilePrivate: visibility != 3,
+            key: key,
+            generation: generation
+        )
+    }
+
+    private func pollPublicProfile(
+        input: String,
+        generation: Int
+    ) async throws {
+        guard let urlString = Self.xmlProfileURLString(from: input),
+              let url = URL(string: urlString) else {
+            throw FallGuysError.profileNotFound
+        }
+        let xml = try await fetchXML(url: url)
+        guard pollGeneration == generation else { return }
+        guard let steamID = Self.xmlTag("steamID64", in: xml) else {
+            throw FallGuysError.profileNotFound
+        }
+        resolvedInput = input
+        resolvedSteamID = steamID
+        let game = Self.xmlInGame(from: xml)
+        let persona = Self.xmlTag("steamID", in: xml)
+        let profileURL = "https://steamcommunity.com/profiles/\(steamID)"
+        profileURLString = profileURL
+        try await applyGameState(
+            steamID: steamID,
+            personaName: persona,
+            profileURL: profileURL,
+            gameID: game.gameID,
+            gameName: game.gameName,
+            profilePrivate: (Self.xmlTag("privacyState", in: xml) ?? "public") != "public",
+            key: nil,
+            generation: generation
+        )
+    }
+
+    private func applyGameState(
+        steamID: String,
+        personaName: String?,
+        profileURL: String?,
+        gameID: String?,
+        gameName: String?,
+        profilePrivate: Bool,
+        key: String?,
+        generation: Int
+    ) async throws {
+        let playingFallGuys = gameID == Self.fallGuysAppID ||
+            (gameName?.lowercased().contains("fall guys") == true)
+
+        if !playingFallGuys {
+            clearActivity(clearSession: true)
+            if let gameName, !gameName.isEmpty {
+                setStatus("Playing \(gameName) on Steam.")
+            } else if profilePrivate {
+                setStatus("Make your Steam profile public to show Fall Guys.")
+            } else {
+                setStatus("Not playing Fall Guys.")
+            }
+            return
+        }
+
+        self.personaName = personaName
+        if let profileURL, !profileURL.isEmpty {
+            profileURLString = profileURL
+        }
+        resolvedSteamID = steamID
+        let startedAt = beginSessionIfNeeded()
+        await refreshLiveStats(steamID: steamID, key: key)
+        guard pollGeneration == generation else { return }
+        applyFallGuysActivity(startedAt: startedAt)
     }
 
     private func resolveSteamID(input: String, key: String) async throws -> String {
@@ -300,7 +365,7 @@ final class DiscordFallGuysPresence: ObservableObject {
         return player
     }
 
-    private func refreshLiveStats(steamID: String, key: String) async {
+    private func refreshLiveStats(steamID: String, key: String?) async {
         let now = Date()
         if playerCount == nil ||
             playerCountFetchedAt == nil ||
@@ -311,6 +376,7 @@ final class DiscordFallGuysPresence: ObservableObject {
             }
         }
 
+        guard let key, !key.isEmpty else { return }
         let statsFresh = statsSteamID == steamID &&
             statsFetchedAt != nil &&
             now.timeIntervalSince(statsFetchedAt ?? .distantPast) < Self.statsTTL
@@ -397,6 +463,28 @@ final class DiscordFallGuysPresence: ObservableObject {
             (($0["achieved"] as? NSNumber)?.intValue ?? 0) == 1
         }.count
         return (unlocked, achievements.count)
+    }
+
+    private func fetchXML(url: URL) async throws -> String {
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.timeoutInterval = 10
+        request.setValue("Uno/1.0 (iOS)", forHTTPHeaderField: "User-Agent")
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse else {
+            throw FallGuysError.requestFailed
+        }
+        if http.statusCode == 404 {
+            throw FallGuysError.profileNotFound
+        }
+        guard (200..<300).contains(http.statusCode) else {
+            throw FallGuysError.requestFailed
+        }
+        guard let xml = String(data: data, encoding: .utf8)
+            ?? String(data: data, encoding: .isoLatin1) else {
+            throw FallGuysError.requestFailed
+        }
+        return xml
     }
 
     private func fetchJSON(url: URL, key: String?) async throws -> [String: Any] {
@@ -567,6 +655,72 @@ final class DiscordFallGuysPresence: ObservableObject {
             return "\(personaName) is playing Fall Guys · \(state)"
         }
         return "Playing Fall Guys · \(state)"
+    }
+
+    private static func xmlProfileURLString(from input: String) -> String? {
+        if input.lowercased().contains("steamcommunity.com") {
+            var url = input
+            if !url.lowercased().hasPrefix("http") {
+                url = "https://" + url
+            }
+            if let query = url.firstIndex(of: "?") {
+                url = String(url[..<query])
+            }
+            if let hash = url.firstIndex(of: "#") {
+                url = String(url[..<hash])
+            }
+            while url.hasSuffix("/") {
+                url.removeLast()
+            }
+            if url.contains("/id/") || url.contains("/profiles/") {
+                return url + "/?xml=1"
+            }
+            return nil
+        }
+        if let direct = directSteamID(from: input) {
+            return "https://steamcommunity.com/profiles/\(direct)/?xml=1"
+        }
+        if let vanity = vanityName(from: input) {
+            return "https://steamcommunity.com/id/\(vanity)/?xml=1"
+        }
+        return nil
+    }
+
+    private static func xmlInGame(from xml: String) -> (gameID: String?, gameName: String?) {
+        guard let start = xml.range(of: "<inGameInfo>"),
+              let end = xml.range(of: "</inGameInfo>", range: start.upperBound..<xml.endIndex) else {
+            return (nil, nil)
+        }
+        let block = String(xml[start.upperBound..<end.lowerBound])
+        let name = xmlTag("gameName", in: block)
+        var gameID: String?
+        if let link = xmlTag("gameLink", in: block),
+           let range = link.range(of: "steamcommunity.com/app/") {
+            let digits = link[range.upperBound...].prefix { $0.isNumber }
+            if !digits.isEmpty {
+                gameID = String(digits)
+            }
+        }
+        if gameID == nil,
+           let name,
+           name.lowercased().contains("fall guys") {
+            gameID = fallGuysAppID
+        }
+        return (gameID, name)
+    }
+
+    private static func xmlTag(_ tag: String, in xml: String) -> String? {
+        guard let start = xml.range(of: "<\(tag)>"),
+              let end = xml.range(of: "</\(tag)>", range: start.upperBound..<xml.endIndex) else {
+            return nil
+        }
+        var value = String(xml[start.upperBound..<end.lowerBound])
+        if let cdataStart = value.range(of: "<![CDATA["),
+           let cdataEnd = value.range(of: "]]>", range: cdataStart.upperBound..<value.endIndex) {
+            value = String(value[cdataStart.upperBound..<cdataEnd.lowerBound])
+        }
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
     }
 
     private static func directSteamID(from input: String) -> String? {
