@@ -1,6 +1,6 @@
 # Uno Fall Guys bridge (Windows PC)
 
-Fall Guys launched from Epic Games has no public presence API, so Uno reads your PC through a small bridge script. The bridge checks for `FallGuys_client_game.exe` every few seconds and reports your status to Uno API; Uno on your phone polls that status and shows the Fall Guys rich presence with live player counts.
+Fall Guys launched from Epic Games has no public presence API, so Uno reads your PC through a small bridge script. The bridge watches for the Fall Guys game window every few seconds and reports your status to Uno API; Uno on your phone polls that status and shows the Fall Guys rich presence with live player counts.
 
 ## Setup
 

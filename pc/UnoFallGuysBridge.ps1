@@ -42,7 +42,7 @@ $lastError = ''
 while ($true) {
     $playing = $false
     try {
-        $processes = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -like '*FallGuys*' })
+        $processes = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -like '*FallGuys*' -and $_.MainWindowHandle -ne 0 })
         $playing = $processes.Count -gt 0
     } catch {
         $playing = $false
