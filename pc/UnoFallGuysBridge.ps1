@@ -52,6 +52,9 @@ function Get-FallGuysMapName {
             @('gauntlet06', 'Skyline Stumble'),
             @('gauntlet07', 'Treetop Tumble'),
             @('gauntlet08', 'Party Promenade'),
+            @('gauntlet09', 'Track Attack'),
+            @('gauntlet10', 'Space Race'),
+            @('blunderblocks', 'Blunder Blocks'),
             @('hexaterrestrial', 'Hex-A-Terrestrial'),
             @('hexsnake', 'Hex-A-Terrestrial'),
             @('hexaring', 'Hex-A-Ring'),
@@ -160,12 +163,57 @@ function Get-FallGuysMapName {
     return $null
 }
 
+function Get-FallGuysSceneToken {
+    param([string]$Line)
+    $markers = @('Game level to load: ', 'Loading game level scene ', 'LoadGameLevelSceneASync COMPLETE for scene ')
+    foreach ($marker in $markers) {
+        $idx = $Line.IndexOf($marker)
+        if ($idx -lt 0) { continue }
+        $rest = $Line.Substring($idx + $marker.Length).Trim()
+        if (-not $rest) { continue }
+        $m = [regex]::Match($rest, '^([^\s,]+)')
+        if ($m.Success) {
+            $token = $m.Groups[1].Value.Trim()
+            if ($token) { return $token }
+        }
+    }
+    return ''
+}
+
+function Test-FallGuysFinalRound {
+    param([string]$RoundId, [string]$MapName)
+    if ($RoundId -and $RoundId -match '(?i)(^|_)(final|fn)($|_)') { return $true }
+    if ($MapName) {
+        $finals = @(
+            'Blast Ball', 'Blunder Blocks', 'Fall Mountain', 'Hex-A-Gone', 'Hex-A-Ring',
+            'Hex-A-Terrestrial', 'Jump Showdown', 'Kraken Slam', 'Lost Temple', 'Roll Off',
+            'Royal Fumble', 'Thin Ice', 'Tip Toe Finale'
+        )
+        if ($finals -contains $MapName) { return $true }
+    }
+    return $false
+}
+
+function Start-FallGuysRound {
+    param($S, [string]$RoundId, [string]$SceneName, [bool]$FromScene)
+    Reset-FallGuysRound $S
+    $S.roundNumber = [int]$S.roundNumber + 1
+    $S.roundId = $RoundId
+    $S.sceneName = $SceneName
+    $S.sceneRoundStarted = $FromScene
+    $S.map = Get-FallGuysMapName -RoundId $RoundId -SceneName $SceneName
+    $S.showCompleted = $false
+    if (Test-FallGuysFinalRound -RoundId $RoundId -MapName $S.map) {
+        $S.final = $true
+    }
+}
+
 function New-FallGuysState {
     return @{
         phase = $null
         roundId = ''
         map = $null
-        roundIndex = 0
+        roundNumber = 0
         final = $false
         duration = 0
         qualifyPct = -1
@@ -179,6 +227,11 @@ function New-FallGuysState {
         localId = ''
         localResult = ''
         roundStartedAt = $null
+        roundEnded = $false
+        sceneName = ''
+        sceneRoundStarted = $false
+        roundPendingLoad = $false
+        hadOptions = $false
         finishedMap = $null
         finishedLocalResult = ''
         showCompleted = $false
@@ -193,7 +246,6 @@ function New-FallGuysState {
 function Reset-FallGuysRound($S) {
     $S.roundId = ''
     $S.map = $null
-    $S.roundIndex = 0
     $S.final = $false
     $S.duration = 0
     $S.qualifyPct = -1
@@ -207,10 +259,16 @@ function Reset-FallGuysRound($S) {
     $S.localId = ''
     $S.localResult = ''
     $S.roundStartedAt = $null
+    $S.roundEnded = $false
+    $S.sceneName = ''
+    $S.sceneRoundStarted = $false
+    $S.roundPendingLoad = $false
+    $S.hadOptions = $false
 }
 
 function Reset-FallGuysShow($S) {
     Reset-FallGuysRound $S
+    $S.roundNumber = 0
     $S.finishedMap = $null
     $S.finishedLocalResult = ''
     $S.showCompleted = $false
@@ -433,11 +491,13 @@ while ($true) {
                                                 }
                                                 'StateQualificationScreen' {
                                                     $St.phase = 'leaderboard'
+                                                    $St.roundEnded = $true
                                                     if (-not $St.finishedMap) { $St.finishedMap = $St.map }
                                                     if (-not $St.finishedLocalResult) { $St.finishedLocalResult = $St.localResult }
                                                 }
                                                 'StateVictoryScreen' {
                                                     $St.phase = 'results'
+                                                    $St.roundEnded = $true
                                                 }
                                                 'StateWaitingForRewards' {
                                                     if ($St.showCompleted -or $St.phase -eq 'leaderboard' -or $St.phase -eq 'results' -or $St.phase -eq 'picking') {
@@ -458,19 +518,24 @@ while ($true) {
                                                   $line.Contains('[EOSPartyPlatformService.Base] Reset, reason: Shutdown')) {
                                             $St.phase = 'lobby'
                                             Reset-FallGuysShow $St
-                                        } elseif ($line.Contains('Received NetworkGameOptions') -and $line.Contains('roundID=')) {
+                                        } elseif ($line.Contains('roundID=') -and ($line.Contains('qualificationPercentage=') -or $line.Contains('durationInSeconds='))) {
                                             $roundIdMatch = [regex]::Match($line, 'roundID=([^\s,]+)')
                                             if ($roundIdMatch.Success) {
                                                 $rid = $roundIdMatch.Groups[1].Value
                                                 if ($rid -and $rid -ne 'Default') {
+                                                    $startedFromOptions = $false
                                                     if ($St.roundId -ne $rid) {
-                                                        Reset-FallGuysRound $St
-                                                        $St.roundId = $rid
-                                                        $St.map = Get-FallGuysMapName -RoundId $rid -SceneName ''
-                                                        $St.showCompleted = $false
-                                                        $St.finishedMap = $null
-                                                        $St.finishedLocalResult = ''
+                                                        $ridMap = Get-FallGuysMapName -RoundId $rid -SceneName ''
+                                                        if ($St.sceneRoundStarted -and -not $St.roundId -and $ridMap -and $St.map -and $ridMap -eq $St.map) {
+                                                            $St.roundId = $rid
+                                                            $St.sceneRoundStarted = $false
+                                                        } else {
+                                                            Start-FallGuysRound $St -RoundId $rid -SceneName '' -FromScene $false
+                                                            $startedFromOptions = $true
+                                                        }
                                                     }
+                                                    if ($startedFromOptions) { $St.roundPendingLoad = $true }
+                                                    $St.hadOptions = $true
                                                     $durM = [regex]::Match($line, 'durationInSeconds=(\d+)')
                                                     if ($durM.Success) { $St.duration = [int]$durM.Groups[1].Value }
                                                     $partM = [regex]::Match($line, 'currentParticipantCount=(\d+)')
@@ -489,44 +554,63 @@ while ($true) {
                                                     $roundM = [regex]::Match($line, 'RoundIndex=(\d+)')
                                                     if ($roundM.Success) {
                                                         $n = [int]$roundM.Groups[1].Value
-                                                        if ($n -gt 0) { $St.roundIndex = $n }
+                                                        if ($n -gt $St.roundNumber) { $St.roundNumber = $n }
                                                     }
                                                 }
                                             }
-                                        } elseif ($line.Contains('Loading game level scene ')) {
-                                            $scene = $line.Substring($line.IndexOf('Loading game level scene ') + 26).Trim()
-                                            $frameIdx = $scene.IndexOf(' - frame ')
-                                            if ($frameIdx -ge 0) { $scene = $scene.Substring(0, $frameIdx) }
-                                            if (-not $St.map) {
-                                                $St.map = Get-FallGuysMapName -RoundId '' -SceneName $scene.Trim()
+                                        } elseif ($line.Contains('Loading game level scene ') -or
+                                                  $line.Contains('Game level to load: ') -or
+                                                  $line.Contains('LoadGameLevelSceneASync COMPLETE for scene ')) {
+                                            $scene = Get-FallGuysSceneToken -Line $line
+                                            if ($scene) {
+                                                $sceneMap = Get-FallGuysMapName -RoundId '' -SceneName $scene
+                                                $newSceneRound = $false
+                                                if (-not $St.roundPendingLoad -and ($St.roundEnded -or $St.phase -eq 'picking' -or $St.phase -eq 'leaderboard' -or $St.phase -eq 'results')) {
+                                                    $newSceneRound = $true
+                                                } elseif (-not $St.roundId -and -not $St.sceneRoundStarted -and (-not $St.map -or $St.phase -eq 'preparing')) {
+                                                    $newSceneRound = $true
+                                                }
+                                                if ($newSceneRound) {
+                                                    Start-FallGuysRound $St -RoundId '' -SceneName $scene -FromScene $true
+                                                    $St.roundPendingLoad = $false
+                                                    $St.phase = 'preparing'
+                                                } else {
+                                                    if (-not $St.sceneName) { $St.sceneName = $scene }
+                                                    if (-not $St.map -and $sceneMap) { $St.map = $sceneMap }
+                                                }
                                             }
                                         } elseif ($line.Contains('Finished loading game level')) {
-                                            $St.phase = 'preparing'
-                                            if (-not $St.prepared) {
-                                                $St.eliminated = @{}
-                                                $St.qualified = @{}
-                                                $St.localResult = ''
-                                                $St.spawnCount = 0
-                                                $St.prepared = $true
+                                            $rid = ''
+                                            $marker = 'assumed to be '
+                                            $idx = $line.IndexOf($marker)
+                                            if ($idx -ge 0) {
+                                                $rest = $line.Substring($idx + $marker.Length)
+                                                $end = $rest.IndexOf('.')
+                                                if ($end -ge 0) { $rest = $rest.Substring(0, $end) }
+                                                $rid = $rest.Trim()
                                             }
-                                            if (-not $St.roundId -or -not $St.map) {
-                                                $rid = ''
-                                                $marker = 'assumed to be '
-                                                $idx = $line.IndexOf($marker)
-                                                if ($idx -ge 0) {
-                                                    $rest = $line.Substring($idx + $marker.Length)
-                                                    $end = $rest.IndexOf('.')
-                                                    if ($end -ge 0) { $rest = $rest.Substring(0, $end) }
-                                                    $rid = $rest.Trim()
-                                                }
+                                            $ridMap = Get-FallGuysMapName -RoundId $rid -SceneName $St.sceneName
+                                            if ($St.sceneRoundStarted -and -not $St.roundId) {
                                                 if ($rid) { $St.roundId = $rid }
-                                                if (-not $St.map) {
-                                                    $St.map = Get-FallGuysMapName -RoundId $rid -SceneName ''
-                                                }
-                                                if ($rid -and $rid -match '(?i)(^|_)final($|_)') {
-                                                    $St.final = $true
+                                                if ($ridMap) { $St.map = $ridMap }
+                                                $St.sceneRoundStarted = $false
+                                                if (-not $St.hadOptions -and (Test-FallGuysFinalRound -RoundId $St.roundId -MapName $St.map)) { $St.final = $true }
+                                            } else {
+                                                $isNewRound = (-not $St.roundId) -or ($rid -and $rid -ne $St.roundId) -or ($St.roundEnded -and -not $St.roundPendingLoad)
+                                                if ($isNewRound) {
+                                                    Start-FallGuysRound $St -RoundId $rid -SceneName $St.sceneName -FromScene $false
+                                                } else {
+                                                    if ($rid) { $St.roundId = $rid }
+                                                    if ($ridMap) { $St.map = $ridMap }
+                                                    if (-not $St.hadOptions -and (Test-FallGuysFinalRound -RoundId $St.roundId -MapName $St.map)) { $St.final = $true }
                                                 }
                                             }
+                                            $St.phase = 'preparing'
+                                            $St.prepared = $true
+                                            $St.roundEnded = $false
+                                            $St.roundPendingLoad = $false
+                                            $St.finishedMap = $null
+                                            $St.finishedLocalResult = ''
                                         } elseif ($line.Contains('[GameSession] Changing state from Countdown to Playing')) {
                                             $St.phase = 'playing'
                                             if (-not $St.roundStartedAt) { $St.roundStartedAt = Get-Date }
@@ -552,6 +636,7 @@ while ($true) {
                                                   $line.Contains('[GameSession] Changing state from Playing to GameOver')) {
                                             if ($St.phase -eq 'playing' -or $St.phase -eq 'preparing') {
                                                 $St.phase = 'leaderboard'
+                                                $St.roundEnded = $true
                                                 if (-not $St.finishedMap) { $St.finishedMap = $St.map }
                                                 if (-not $St.finishedLocalResult) { $St.finishedLocalResult = $St.localResult }
                                                 $St.roundStartedAt = $null
@@ -559,8 +644,10 @@ while ($true) {
                                         } elseif ($line.Contains('[GameSession] Changing state from GameOver to Results')) {
                                             if ($St.phase -ne 'results' -and $St.phase -ne 'picking') {
                                                 $St.phase = 'leaderboard'
+                                                $St.roundEnded = $true
                                             }
                                         } elseif ($line.Contains('[StateQualificationScreen] Reloading for next round')) {
+                                            $St.roundEnded = $true
                                             if (-not $St.finishedMap) { $St.finishedMap = $St.map }
                                             if (-not $St.finishedLocalResult) { $St.finishedLocalResult = $St.localResult }
                                         }
@@ -589,12 +676,12 @@ while ($true) {
             'preparing' {
                 if ($St.map) { $payload['map'] = $St.map }
                 if ($St.final) { $payload['final'] = $true }
-                if ($St.roundIndex -gt 0) { $payload['round'] = $St.roundIndex }
+                if ($St.roundNumber -gt 0) { $payload['round'] = $St.roundNumber }
             }
             'playing' {
                 if ($St.map) { $payload['map'] = $St.map }
                 if ($St.final) { $payload['final'] = $true }
-                if ($St.roundIndex -gt 0) { $payload['round'] = $St.roundIndex }
+                if ($St.roundNumber -gt 0) { $payload['round'] = $St.roundNumber }
                 if ($players -gt 0) {
                     $payload['players'] = $players
                     $alive = $players - $St.eliminated.Count - $St.qualified.Count
@@ -606,14 +693,20 @@ while ($true) {
                 $target = 0
                 if ($St.final) {
                     $target = 1
-                } else {
+                } elseif ($players -gt 0) {
                     $pct = $St.qualifyPct
                     if ($St.teamMode -and $St.teamMode -ne 'Solo' -and $St.squadsPct -ge 0) {
                         $pct = $St.squadsPct
                     }
-                    if ($pct -gt 0 -and $players -gt 0) {
+                    if ($pct -gt 0) {
                         $target = [int][Math]::Floor(($players * $pct) / 100)
+                    } elseif (-not $St.hadOptions) {
+                        $pct = 60
+                        if ($St.roundNumber -le 1) { $pct = 70 }
+                        $target = [int][Math]::Ceiling(($players * $pct) / 100)
                     }
+                    if ($target -gt $players) { $target = $players }
+                    if ($target -lt 0) { $target = 0 }
                 }
                 if ($target -gt 0) { $payload['qualify'] = $target }
                 if ($St.roundId) { $payload['roundId'] = $St.roundId }
@@ -631,7 +724,11 @@ while ($true) {
                 elseif ($St.localResult) { $payload['localResult'] = $St.localResult }
             }
             'picking' {
-                if ($St.roundIndex -gt 0) { $payload['round'] = $St.roundIndex }
+                if ($St.roundNumber -gt 0) {
+                    $nextRound = $St.roundNumber + 1
+                    if ($St.roundPendingLoad) { $nextRound = $St.roundNumber }
+                    $payload['round'] = $nextRound
+                }
                 if ($St.final) { $payload['final'] = $true }
             }
             'results' {
