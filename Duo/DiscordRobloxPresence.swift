@@ -760,23 +760,29 @@ final class DiscordRobloxPresence: ObservableObject {
         if let trimmedServer,
            !trimmedServer.isEmpty,
            !parsed.synced,
-           parsed.supported,
-           let anchor = savedRoundAnchor(for: trimmedServer) {
+           parsed.supported {
             let key = trimmedServer.lowercased()
             let lastAttempt = lastResyncAttempts[key] ?? .distantPast
-            if Date().timeIntervalSince(lastAttempt) > 30 {
+            if Date().timeIntervalSince(lastAttempt) > 20 {
                 lastResyncAttempts[key] = Date()
+                let savedAnchor = savedRoundAnchor(for: trimmedServer)
+                var body: [String: Any] = [
+                    "serverId": trimmedServer,
+                    "phase": "round"
+                ]
+                if let savedAnchor {
+                    body["roundStartedAt"] = savedAnchor
+                }
                 if let syncRoot = try? await requestJSON(
                     path: "v1/games/\(gameKey)/round/sync",
                     method: "POST",
-                    body: [
-                        "serverId": trimmedServer,
-                        "phase": "round",
-                        "roundStartedAt": anchor
-                    ],
+                    body: body,
                     cookie: cookie
                 ),
                    let syncState = syncRoot["state"] as? [String: Any] {
+                    if savedAnchor == nil {
+                        saveRoundAnchor(for: trimmedServer)
+                    }
                     return Self.parseRoundState(syncState)
                 }
             }
