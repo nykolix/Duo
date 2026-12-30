@@ -9,11 +9,14 @@ Fall Guys launched from Epic Games has no public presence API, so Uno reads your
 3. Paste the code into the window and press Enter. The bridge saves the code and remembers it next time.
 4. Keep the bridge window open while you play. It prints when Fall Guys is detected. Press Ctrl+C or close it to stop.
 
-You can also run the bridge from PowerShell without downloading anything:
+You can also run the bridge from PowerShell without downloading the `.bat` file:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -Command "Invoke-RestMethod 'https://raw.githubusercontent.com/nykolix/Uno/main/pc/UnoFallGuysBridge.ps1' | Invoke-Expression"
+curl.exe -4 --http1.1 -fsSL https://raw.githubusercontent.com/nykolix/Uno/main/pc/UnoFallGuysBridge.ps1 -o "$env:TEMP\UnoFallGuysBridge.ps1"
+powershell -NoProfile -ExecutionPolicy Bypass -File "$env:TEMP\UnoFallGuysBridge.ps1"
 ```
+
+If PowerShell's `Invoke-RestMethod` fails to connect to `raw.githubusercontent.com`, use the `.bat` file or the `curl.exe` commands above; the `.bat` also tries a CDN copy of the script.
 
 To change the code later, delete `%LOCALAPPDATA%\Uno\FallGuysBridgeCode.txt` and run the bridge again.
 
@@ -30,10 +33,11 @@ Roblox's public APIs don't expose Evade's map vote, current map, round timer or 
 
 You need the Evade bridge running on the same PC as Roblox and an English OCR language installed in Windows (Settings → Time & language → Language & region). OCR won't work in PowerShell 7, so use the `.bat` file or Windows PowerShell 5.1.
 
-You can also run the bridge from Windows PowerShell without downloading anything:
+You can also run the bridge from Windows PowerShell without downloading the `.bat` file:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -Command "Invoke-RestMethod 'https://raw.githubusercontent.com/nykolix/Uno/main/pc/UnoEvadeBridge.ps1' | Invoke-Expression"
+curl.exe -4 --http1.1 -fsSL https://raw.githubusercontent.com/nykolix/Uno/main/pc/UnoEvadeBridge.ps1 -o "$env:TEMP\UnoEvadeBridge.ps1"
+powershell -NoProfile -ExecutionPolicy Bypass -File "$env:TEMP\UnoEvadeBridge.ps1"
 ```
 
 If Evade is running in front but the bridge still says "Waiting for Evade...", check that Uno API is published and reachable, and run the bridge from a terminal with `set UNO_EVADE_DEBUG=1` to print the OCR text it reads from the Roblox window.
