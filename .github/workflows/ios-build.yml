@@ -1,0 +1,80 @@
+name: iOS Build
+
+# Compiles the app and widget for the simulator on pull requests, so cloud
+# agents and contributors get build feedback before merging. The unsigned IPA
+# release build lives in uno-ipa.yml.
+on:
+  pull_request:
+    paths:
+      - "Duo/**"
+      - "DuoWidgetExtension/**"
+      - "Packages/**"
+      - "Duo.xcodeproj/**"
+      - ".github/workflows/ios-build.yml"
+  push:
+    paths:
+      # Runs the check once when the workflow itself changes.
+      - ".github/workflows/ios-build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-26-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode 26 or newer
+        run: |
+          set -euo pipefail
+          chosen=""
+          if [ -d /Applications/Xcode.app ]; then
+            version="$(/Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild -version 2>/dev/null | head -n 1 || true)"
+            case "$version" in
+              "Xcode 26"*|"Xcode 27"*|"Xcode 28"*) chosen="/Applications/Xcode.app" ;;
+            esac
+          fi
+          if [ -z "$chosen" ]; then
+            for path in /Applications/Xcode_26*.app; do
+              if [ -d "$path" ]; then
+                chosen="$path"
+              fi
+            done
+          fi
+          if [ -z "$chosen" ]; then
+            for path in /Applications/Xcode_27*.app; do
+              if [ -d "$path" ]; then
+                chosen="$path"
+              fi
+            done
+          fi
+          if [ -z "$chosen" ]; then
+            echo "Xcode 26 or newer is not installed on this runner." >&2
+            ls -d /Applications/Xcode*.app 2>/dev/null || true
+            exit 1
+          fi
+          echo "Using $chosen"
+          sudo xcode-select -s "$chosen/Contents/Developer"
+          xcodebuild -version
+
+      - name: Build for the simulator
+        run: |
+          set -o pipefail
+          DERIVED="$RUNNER_TEMP/DerivedData"
+          xcodebuild build \
+            -project Duo.xcodeproj \
+            -scheme Duo \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$DERIVED" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" \
+            | tee "$RUNNER_TEMP/build.log"
