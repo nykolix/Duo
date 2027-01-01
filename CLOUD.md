@@ -37,4 +37,4 @@ https://github.com/nykolix/Uno-API has the same kind of setup: its own `.devcont
 
 ## Keeping the phone copy in sync
 
-The copy of this repo kept on the phone has two remotes: `origin` (the storage remote) and `github` (https://github.com/nykolix/Uno). Work done in the cloud lands on `github` (`main`). When you come back to the on-device project, pull from `github` so it catches up.
+`origin` is https://github.com/nykolix/Uno, so the on-device copy and the cloud workspace share the same `main`. When you come back to the on-device project, pull `origin` to catch up.
